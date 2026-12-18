@@ -10,40 +10,40 @@
   *{box-sizing:border-box}
   [hidden]{display:none!important}
   html,body{margin:0;height:100%}
-  body{display:flex;flex-direction:column;height:100dvh;background:#0a0a0b;color:#f4f4f5;font:16px Montserrat,system-ui,sans-serif}
+  body{display:flex;flex-direction:column;height:100dvh;background:#3b4048;color:#f5f6f8;font:16px Montserrat,system-ui,sans-serif}
   button,input{font-family:inherit}
   :focus-visible{outline:2px solid #fafafa;outline-offset:2px}
 
   .centro{flex:1;display:grid;place-items:center;padding:24px 16px;overflow:auto}
   .caja{width:min(380px,100%)}
   h1{margin:0 0 4px;font-size:24px;font-weight:800;color:#fafafa}
-  .sub{margin:0 0 22px;color:#a1a1aa;font-size:14px;line-height:1.5}
+  .sub{margin:0 0 22px;color:#cfd4dc;font-size:14px;line-height:1.5}
   label{display:block;font-size:13px;font-weight:700;margin-bottom:6px}
-  input{width:100%;height:48px;padding:0 16px;border-radius:12px;border:1px solid #3f3f46;background:#18181b;color:#f4f4f5;font-size:16px;margin-bottom:14px}
-  .boton{width:100%;height:50px;border:0;border-radius:12px;background:#fafafa;color:#0a0a0b;font-size:16px;font-weight:700;cursor:pointer}
+  input{width:100%;height:48px;padding:0 16px;border-radius:12px;border:1px solid #8a93a1;background:#4a505a;color:#fff;font-size:16px;margin-bottom:14px}
+  .boton{width:100%;height:50px;border:0;border-radius:12px;background:#fff;color:#0d1d35;font-size:16px;font-weight:700;cursor:pointer}
   .boton:disabled{opacity:.6;cursor:default}
-  .error{min-height:20px;margin:0 0 10px;color:#f87171;font-size:14px;font-weight:600}
+  .error{min-height:20px;margin:0 0 10px;color:#ffb9b0;font-size:14px;font-weight:600}
 
   #elegir .caja{width:min(760px,100%)}
   .opciones{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
-  .opcion{display:flex;flex-direction:column;justify-content:flex-end;min-height:150px;padding:20px;text-align:left;border:1px solid #3f3f46;border-radius:14px;background:#18181b;color:#fafafa;cursor:pointer}
-  .opcion:hover{border-color:#fafafa}
+  .opcion{display:flex;flex-direction:column;justify-content:flex-end;min-height:150px;padding:20px;text-align:left;border:2px solid transparent;border-radius:14px;background:#4a505a;color:#fff;cursor:pointer}
+  .opcion:hover{border-color:#fff}
   .opcion b{font:italic 600 24px/1.15 "Playfair Display",serif}
-  .opcion span{margin-top:8px;color:#a1a1aa;font-size:13px;line-height:1.4}
-  .opcion[data-id=aura]{background:#000}
-  .opcion[data-id=italiana]{background:#0c2415;border-color:#1f5a35}
-  .opcion[data-id=ganga]{background:#1d1a33;border-color:#4a4285}
+  .opcion span{margin-top:8px;font-size:13px;line-height:1.4}
+  .opcion[data-id=aura]{background:#8ec5ee;color:#0d1d35}
+  .opcion[data-id=italiana]{background:#0b7a2e}
+  .opcion[data-id=ganga]{background:#6a5bd0}
   .opcion[data-id=ganga] b{font:800 22px/1.15 Montserrat,sans-serif}
-  .opcion.falta{border-style:dashed}
+  .opcion.falta{border:2px dashed #cfd4dc}
 
-  #barra{display:flex;align-items:center;gap:4px;height:44px;padding:0 8px;background:#000;border-bottom:1px solid #27272a;overflow-x:auto}
-  #barra button{flex:none;height:32px;padding:0 12px;border:0;border-radius:8px;background:transparent;color:#d4d4d8;font-size:13px;font-weight:600;cursor:pointer}
-  #barra button:hover{background:#27272a}
-  #barra button[aria-pressed=true]{background:#fafafa;color:#0a0a0b}
+  #barra{display:flex;align-items:center;gap:4px;height:44px;padding:0 8px;background:#2f333a;border-bottom:1px solid #565d68;overflow-x:auto}
+  #barra button{flex:none;height:32px;padding:0 12px;border:0;border-radius:8px;background:transparent;color:#e4e7ec;font-size:13px;font-weight:600;cursor:pointer}
+  #barra button:hover{background:#4a505a}
+  #barra button[aria-pressed=true]{background:#fff;color:#0d1d35}
   #barra .empuja{flex:1}
-  #barra .quien{flex:none;color:#a1a1aa;font-size:12px;padding:0 6px}
+  #barra .quien{flex:none;color:#cfd4dc;font-size:12px;padding:0 6px}
   #marcos{flex:1;position:relative;min-height:0}
-  #marcos iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#0a0a0b}
+  #marcos iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#3b4048}
   @media(max-width:560px){#barra .quien{display:none}#barra button{padding:0 9px;font-size:12px}}
 </style>
 </head>
