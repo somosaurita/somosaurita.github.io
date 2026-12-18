@@ -16,9 +16,10 @@ window.Ceniza = (function () {
     '--anf-s1': '0 6px 18px rgba(' + N + ',.12)', '--anf-s2': '0 16px 38px rgba(' + N + ',.2)'
   };
   var BASE =
-    'html{color-scheme:light;scrollbar-color:#6d737d transparent}' +
+    'html{color-scheme:light;background:' + PAGINA + '!important;scrollbar-color:#6d737d transparent}' +
     'body{background:' + PAGINA + '!important}';
   var COLOR = /#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/gi;
+  var FOTO = /url\((?!\s*["']?data:image\/svg)/i;
   var CAPA_NEGRA = /--bg:\s*#0a0a0b/i;
 
   // ---------- color ----------
@@ -34,7 +35,7 @@ window.Ceniza = (function () {
   }
   function info(c) {
     var v = leer(c), a = Math.max(v[0], v[1], v[2]), b = Math.min(v[0], v[1], v[2]);
-    return { v: v, al: v[3], l: (a + b) / 510, neutro: a - b <= 16 };
+    return { v: v, al: v[3], l: (a + b) / 510, tono: a - b, neutro: a - b <= 16 };
   }
   function oscurecer(v) {
     var r = v[0] / 255, g = v[1] / 255, b = v[2] / 255, a = Math.max(r, g, b), d = a - Math.min(r, g, b), h = 0;
@@ -60,7 +61,8 @@ window.Ceniza = (function () {
   function texto(c) {
     var i = info(c);
     if (i.al < 0.2) return c;
-    if (i.neutro) return i.l > 0.8 ? TINTA : i.l > 0.35 ? SUAVE : c;
+    // Los grises azulados o rosados muy claros del diseño negro también cuentan como gris.
+    if (i.neutro || (i.l > 0.7 && i.tono <= 45)) return i.l > 0.8 ? TINTA : i.l > 0.35 ? SUAVE : c;
     return i.l > 0.55 ? oscurecer(i.v) : c;
   }
   function linea(c) {
@@ -119,20 +121,31 @@ window.Ceniza = (function () {
   function contraste(a, b) { a = luz(a); b = luz(b); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }
   function sobre(v, base) { return [0, 1, 2].map(function (i) { return v[i] * v[3] + base[i] * (1 - v[3]); }).concat(1); }
 
+  // Foto puesta como capa detrás del contenido (un <img> o un div con imagen que llena la caja).
+  function tieneFoto(w, el) {
+    return Array.prototype.some.call(el.children, function (h) {
+      var cs = w.getComputedStyle(h);
+      if (cs.position !== 'absolute' || cs.visibility === 'hidden' || cs.opacity === '0') return false;
+      if (!/^(IMG|PICTURE|VIDEO|CANVAS)$/.test(h.tagName) && !FOTO.test(cs.backgroundImage)) return false;
+      return h.offsetWidth >= el.clientWidth * 0.85 && h.offsetHeight >= el.clientHeight * 0.85;
+    }) || FOTO.test(w.getComputedStyle(el, '::before').backgroundImage);
+  }
+
   // Color real que queda detrás de un elemento; null si es una foto.
   function detras(w, el, memoria) {
     if (!el || el.nodeType !== 1) return leer(PAGINA);
     if (memoria.has(el)) return memoria.get(el);
     var cs = w.getComputedStyle(el), propio = leer(cs.backgroundColor), img = cs.backgroundImage, r;
-    if (/url\(/.test(img)) r = null;
+    if (FOTO.test(img) || (cs.position !== 'static' && tieneFoto(w, el))) r = null;
     else {
+      img = img.replace(/url\("[^"]*"\)/g, 'none');
       var pila = img === 'none' ? [] : colores(img).map(leer);
       if (pila.length) {
         var suma = [0, 0, 0, 0];
         pila.forEach(function (v) { suma[0] += v[0] * v[3]; suma[1] += v[1] * v[3]; suma[2] += v[2] * v[3]; suma[3] += v[3]; });
         pila = suma[3] ? [[suma[0] / suma[3], suma[1] / suma[3], suma[2] / suma[3], suma[3] / pila.length]] : [];
       }
-      var opaco = propio[3] >= 0.99 || (pila[0] && pila[0][3] >= 0.99);
+      var opaco = propio[3] >= 0.85 || (pila[0] && pila[0][3] >= 0.85);
       var base = opaco ? [255, 255, 255, 1] : detras(w, el.parentElement, memoria);
       if (!base) r = null;
       else { r = sobre(propio, base); if (pila[0]) r = sobre(pila[0], r); }
@@ -142,13 +155,15 @@ window.Ceniza = (function () {
   }
 
   function revisar(w, raices) {
-    var memoria = new Map(), lista = [], cambios = [];
+    var memoria = new Map(), lista = [], cambios = [], barras;
     raices.forEach(function (raiz) {
       if (!raiz.isConnected || raiz.nodeType !== 1) return;
       lista.push(raiz);
       Array.prototype.push.apply(lista, raiz.querySelectorAll('*'));
     });
-    lista = Array.from(new Set(lista)).filter(function (el) {
+    lista = Array.from(new Set(lista));
+    barras = lista.filter(function (el) { return /^(I|B|SPAN|DIV)$/.test(el.tagName) && !el.firstChild && !el.__cenizaBarra; });
+    lista = lista.filter(function (el) {
       if (el.namespaceURI !== 'http://www.w3.org/1999/xhtml' || /^(SCRIPT|STYLE|OPTION|IMG|BR|CANVAS)$/.test(el.tagName)) return false;
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return true;
       for (var n = el.firstChild; n; n = n.nextSibling) {
@@ -166,9 +181,10 @@ window.Ceniza = (function () {
     });
     lista.forEach(function (el) {
       var b = detras(w, el, memoria);
-      if (!b) return;
       var cs = w.getComputedStyle(el), c = leer(cs.color);
       if (c[3] < 0.2 || /text/.test(cs.webkitBackgroundClip || '')) return;
+      // Sobre una foto el diseño original siempre escribe en claro.
+      if (!b) { if (luz(c) < 0.4) cambios.push([el, '#fff']); return; }
       if (contraste(sobre(c, b), b) >= 4) return;
       var claro = contraste([255, 255, 255], b), oscuro = contraste(leer(TINTA), b), i = info(cs.color);
       cambios.push([el, oscuro >= claro ? (i.neutro || luz(b) < 0.3 ? TINTA : oscurecer(i.v)) : '#fff']);
@@ -176,6 +192,16 @@ window.Ceniza = (function () {
     cambios.forEach(function (x) {
       x[0].__cenizaColor = [x[0].style.getPropertyValue('color'), x[0].style.getPropertyPriority('color')];
       x[0].style.setProperty('color', x[1], 'important');
+    });
+    // Barras de avance que eran blancas sobre un fondo con color oscuro (la tarjeta de GangaBeast).
+    barras.forEach(function (el) {
+      if (leer(w.getComputedStyle(el).backgroundColor).join() !== leer(TINTA).join()) return;
+      var riel = el.parentElement, fino = riel && riel.offsetHeight <= 20 && riel.parentElement;
+      var b = detras(w, fino || riel, memoria);
+      if (!b || luz(b) > 0.16) return;
+      if (fino) riel.style.setProperty('background', 'rgba(255,255,255,.22)', 'important');
+      el.__cenizaBarra = true;
+      el.style.setProperty('background', '#fff', 'important');
     });
     return cambios.length;
   }

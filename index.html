@@ -176,6 +176,7 @@
 
 <main id="marcos" hidden></main>
 
+<script src="tema.js"></script>
 <script>
 (function () {
   'use strict';
@@ -339,8 +340,27 @@
     return f;
   }
 
+  // Pasa el panel a gris ceniza. Queda oculto hasta estar listo, para que no se vea el negro;
+  // sigue pendiente porque el panel se recarga solo cuando hay versión nueva.
+  // Vista previa: por ahora solo con ?gris en la dirección. Para dárselo a todo el equipo, quitar VISTA_GRIS.
+  var VISTA_GRIS = /[?&]gris\b/.test(location.search);
+  function vestir(id, f) {
+    if (!VISTA_GRIS || f.dataset.tema || !window.Ceniza) return;
+    f.dataset.tema = 'si';
+    f.style.opacity = 0;
+    var desde = Date.now(), reloj = setInterval(function () {
+      if (!f.isConnected) return clearInterval(reloj);
+      try {
+        var w = MARCAS[id].ventana(f.contentWindow);
+        if (w && window.Ceniza.listo(w)) { window.Ceniza.vestir(w); f.style.opacity = 1; }
+      } catch (x) { if (window.console) console.error('Tema del panel', x); f.style.opacity = 1; }
+      if (Date.now() - desde > 5000) f.style.opacity = 1;
+    }, 150);
+  }
+
   function abrirPanel(id, seccion) {
     var f = mostrarMarco(id, MARCAS[id].nombre, MARCAS[id].url);
+    vestir(id, f);
     if (seccion) irA(id, f, seccion);
   }
 
