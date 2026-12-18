@@ -78,7 +78,7 @@ window.Ceniza = (function () {
   }
 
   // Degradado que se funde con la página (las barras que quedan fijas al bajar).
-  var velo = /gradient\(.*(transparent|,\s*0\))/i;
+  var velo = /^linear-gradient\((?!.*radial).*(transparent|,\s*0\))/i;
 
   function regla(r) {
     if (r.cssRules && r.cssRules.length) Array.prototype.forEach.call(r.cssRules, regla);
@@ -93,7 +93,7 @@ window.Ceniza = (function () {
       if (p === 'color-scheme') { if (/dark/.test(x)) s.setProperty(p, 'light', pr); return; }
       if (p.slice(0, 2) === '--') { if (VARS[p]) s.setProperty(p, VARS[p], pr); return; }
       if (!colores(x).length) return;
-      if (/^background/.test(p)) { if (propio) return; f = velo.test(x) ? function (c) { var i = info(c); return i.neutro && i.l < 0.3 ? (i.al ? PAGINA : 'rgba(161,164,169,0)') : fondo(c); } : fondo; }
+      if (/^background/.test(p)) { if (propio) return; f = velo.test(x) ? function (c) { var i = info(c); return i.neutro && i.l < 0.3 && i.al > 0.99 ? PAGINA : i.al === 0 ? 'rgba(161,164,169,0)' : fondo(c); } : fondo; }
       else if (/^(color|fill|stroke|caret-color|stop-color|-webkit-text-fill-color)$/.test(p)) {
         if (propio) return;
         f = p === 'color' && blanco ? function (c) { var i = info(c); return i.neutro && i.l < 0.3 ? '#fff' : texto(c); } : texto;
