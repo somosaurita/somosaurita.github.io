@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Somos Aurita</title>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&family=Playfair+Display:ital,wght@1,600&display=swap" rel="stylesheet">
+<style>
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  html,body{margin:0;height:100%}
+  body{display:flex;flex-direction:column;height:100dvh;background:#0a0a0b;color:#f4f4f5;font:16px Montserrat,system-ui,sans-serif}
+  button,input{font-family:inherit}
+  :focus-visible{outline:2px solid #fafafa;outline-offset:2px}
+
+  .centro{flex:1;display:grid;place-items:center;padding:24px 16px;overflow:auto}
+  .caja{width:min(380px,100%)}
+  h1{margin:0 0 4px;font-size:24px;font-weight:800;color:#fafafa}
+  .sub{margin:0 0 22px;color:#a1a1aa;font-size:14px;line-height:1.5}
+  label{display:block;font-size:13px;font-weight:700;margin-bottom:6px}
+  input{width:100%;height:48px;padding:0 16px;border-radius:12px;border:1px solid #3f3f46;background:#18181b;color:#f4f4f5;font-size:16px;margin-bottom:14px}
+  .boton{width:100%;height:50px;border:0;border-radius:12px;background:#fafafa;color:#0a0a0b;font-size:16px;font-weight:700;cursor:pointer}
+  .boton:disabled{opacity:.6;cursor:default}
+  .error{min-height:20px;margin:0 0 10px;color:#f87171;font-size:14px;font-weight:600}
+
+  #elegir .caja{width:min(760px,100%)}
+  .opciones{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
+  .opcion{display:flex;flex-direction:column;justify-content:flex-end;min-height:150px;padding:20px;text-align:left;border:1px solid #3f3f46;border-radius:14px;background:#18181b;color:#fafafa;cursor:pointer}
+  .opcion:hover{border-color:#fafafa}
+  .opcion b{font:italic 600 24px/1.15 "Playfair Display",serif}
+  .opcion span{margin-top:8px;color:#a1a1aa;font-size:13px;line-height:1.4}
+  .opcion[data-id=aura]{background:#000}
+  .opcion[data-id=italiana]{background:#0c2415;border-color:#1f5a35}
+  .opcion[data-id=ganga]{background:#1d1a33;border-color:#4a4285}
+  .opcion[data-id=ganga] b{font:800 22px/1.15 Montserrat,sans-serif}
+  .opcion.falta{border-style:dashed}
+
+  #barra{display:flex;align-items:center;gap:4px;height:44px;padding:0 8px;background:#000;border-bottom:1px solid #27272a;overflow-x:auto}
+  #barra button{flex:none;height:32px;padding:0 12px;border:0;border-radius:8px;background:transparent;color:#d4d4d8;font-size:13px;font-weight:600;cursor:pointer}
+  #barra button:hover{background:#27272a}
+  #barra button[aria-pressed=true]{background:#fafafa;color:#0a0a0b}
+  #barra .empuja{flex:1}
+  #barra .quien{flex:none;color:#a1a1aa;font-size:12px;padding:0 6px}
+  #marcos{flex:1;position:relative;min-height:0}
+  #marcos iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#0a0a0b}
+  @media(max-width:560px){#barra .quien{display:none}#barra button{padding:0 9px;font-size:12px}}
+</style>
+</head>
+<body>
+
+<nav id="barra" aria-label="Paneles" hidden></nav>
+
+<section id="entrar" class="centro" hidden>
+  <form id="f" class="caja">
+    <h1>Somos Aurita</h1>
+    <p class="sub">Entra una sola vez con tu usuario y clave.</p>
+    <label for="u">Usuario</label>
+    <input id="u" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+    <label for="p">Clave</label>
+    <input id="p" type="password" autocomplete="current-password" autocapitalize="none" required>
+    <p id="e" class="error" role="alert"></p>
+    <button id="b" class="boton">Entrar</button>
+  </form>
+</section>
+
+<section id="elegir" class="centro" hidden>
+  <div class="caja">
+    <h1 id="saludo"></h1>
+    <p class="sub">¿Qué quieres ver?</p>
+    <div id="opciones" class="opciones"></div>
+  </div>
+</section>
+
+<section id="enlazar" class="centro" hidden>
+  <form id="f2" class="caja">
+    <h1 id="t2"></h1>
+    <p class="sub">Tu clave de esta marca es distinta. Escríbela esta vez y queda guardada en este dispositivo.</p>
+    <label for="p2">Clave</label>
+    <input id="p2" type="password" autocomplete="off" autocapitalize="none" required>
+    <p id="e2" class="error" role="alert"></p>
+    <button id="b2" class="boton">Abrir</button>
+  </form>
+</section>
+
+<main id="marcos" hidden></main>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var S = window.crypto && crypto.subtle, TE = new TextEncoder();
+
+  // Cada panel guarda su sesión en estas claves del navegador. El hub las llena al entrar
+  // y el panel, al abrirse, ya reconoce a la persona.
+  var MARCAS = {
+    aura: {
+      nombre: 'AURA MARKET', prefijo: 'aura-equipo:', url: 'aura/?equipo', llave: 'aura_eq_k',
+      claves: ['aura_eq_k', 'aura_eq_u', 'aura_eq_kp'],
+      guardar: function (u, k, e, abrir) {
+        return (e[2] ? abrir(e[2]) : Promise.resolve('')).then(function (kp) {
+          localStorage.setItem('aura_eq_u', u);
+          if (kp) localStorage.setItem('aura_eq_kp', kp); else localStorage.removeItem('aura_eq_kp');
+          localStorage.setItem('aura_eq_k', k);
+        });
+      },
+      // El panel de AURA vive en un marco propio dentro de su página.
+      ventana: function (w) { var f = w.document.getElementById('aura-equipo'); return f && f.contentWindow; }
+    },
+    italiana: {
+      nombre: 'Italiana de Fragancias', prefijo: 'italiana-equipo:', url: 'italiana/', llave: 'ita_eq_k',
+      claves: ['ita_eq_k', 'ita_eq_u', 'ita_eq_n', 'ita_eq_v'],
+      guardar: function (u, k, e) {
+        localStorage.setItem('ita_eq_u', u);
+        localStorage.setItem('ita_eq_n', e[2] || '');
+        localStorage.setItem('ita_eq_v', e[3] || '');
+        localStorage.setItem('ita_eq_k', k);
+        return Promise.resolve();
+      },
+      ventana: function (w) { return w; }
+    }
+  };
+  var IDS = Object.keys(MARCAS), YO = 'hub_usuario', FALTAN = 'hub_faltan';
+  var porEnlazar = null;
+
+  function u8(s) { return Uint8Array.from(atob(s), function (c) { return c.charCodeAt(0); }); }
+  function b64(b) { return btoa(String.fromCharCode.apply(null, new Uint8Array(b))); }
+  function limpio(u) { return u.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+  function tiene(id) { return !!localStorage.getItem(MARCAS[id].llave); }
+  function faltan() { return (localStorage.getItem(FALTAN) || '').split(',').filter(function (id) { return MARCAS[id] && !tiene(id); }); }
+  function ver(id) { ['entrar', 'elegir', 'enlazar', 'marcos'].forEach(function (x) { $(x).hidden = x !== id; }); }
+
+  function usuarios() {
+    return fetch('llaves.json', { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw 'red';
+      return r.json();
+    }).catch(function () { throw 'red'; });
+  }
+
+  // 'no' = la persona no está en esa marca; 'clave' = está, pero la clave no abre; 'si' = entró.
+  function abrirMarca(id, mapa, u, p) {
+    var m = MARCAS[id];
+    return S.digest('SHA-256', TE.encode(m.prefijo + limpio(u))).then(function (h) {
+      var hex = Array.prototype.map.call(new Uint8Array(h), function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+      var e = mapa[id][hex];
+      if (!e) return 'no';
+      return S.importKey('raw', TE.encode(p.trim()), 'PBKDF2', false, ['deriveKey']).then(function (pk) {
+        return S.deriveKey({ name: 'PBKDF2', salt: u8(e[0]), iterations: 310000, hash: 'SHA-256' }, pk, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+      }).then(function (kek) {
+        function abrir(w) { w = u8(w); return S.decrypt({ name: 'AES-GCM', iv: w.slice(0, 12) }, kek, w.slice(12)).then(b64); }
+        return abrir(e[1]).then(function (k) {
+          return m.guardar(u, k, e, abrir).then(function () { return 'si'; });
+        }, function () { return 'clave'; });
+      });
+    });
+  }
+
+  function cerrar() {
+    IDS.forEach(function (id) { MARCAS[id].claves.forEach(function (c) { localStorage.removeItem(c); }); });
+    localStorage.removeItem(YO);
+    localStorage.removeItem(FALTAN);
+    $('marcos').textContent = '';
+  }
+
+  function boton(texto, alTocar, activo) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = texto;
+    if (activo !== undefined) b.setAttribute('aria-pressed', activo);
+    b.addEventListener('click', alTocar);
+    return b;
+  }
+
+  function pintarBarra(actual) {
+    var barra = $('barra');
+    barra.textContent = '';
+    barra.hidden = false;
+    barra.appendChild(boton('Inicio', elegir));
+    IDS.filter(tiene).forEach(function (id) {
+      barra.appendChild(boton(MARCAS[id].nombre, function () { abrirPanel(id); }, id === actual));
+    });
+    barra.appendChild(boton('GangaBeast', abrirGanga));
+    var hueco = document.createElement('span'); hueco.className = 'empuja'; barra.appendChild(hueco);
+    var quien = document.createElement('span'); quien.className = 'quien'; quien.textContent = localStorage.getItem(YO) || ''; barra.appendChild(quien);
+    barra.appendChild(boton('Salir', function () { cerrar(); inicio(); }));
+  }
+
+  function opcion(id, titulo, detalle, alTocar, falta) {
+    var b = boton('', alTocar), t = document.createElement('b'), d = document.createElement('span');
+    b.className = 'opcion' + (falta ? ' falta' : '');
+    b.dataset.id = id;
+    t.textContent = titulo;
+    d.textContent = detalle;
+    b.append(t, d);
+    $('opciones').appendChild(b);
+  }
+
+  function elegir() {
+    $('barra').hidden = true;
+    $('saludo').textContent = 'Hola, ' + (localStorage.getItem('ita_eq_n') || localStorage.getItem(YO) || 'equipo');
+    $('opciones').textContent = '';
+    IDS.forEach(function (id) {
+      if (tiene(id)) opcion(id, MARCAS[id].nombre, 'Abrir el panel del equipo', function () { abrirPanel(id); });
+    });
+    faltan().forEach(function (id) {
+      opcion(id, MARCAS[id].nombre, 'Falta tu clave de esta marca (solo una vez)', function () { pedirClave(id); }, true);
+    });
+    opcion('ganga', 'GangaBeast', 'Tu criatura, gangas y tareas', abrirGanga);
+    ver('elegir');
+  }
+
+  function pedirClave(id) {
+    porEnlazar = id;
+    $('t2').textContent = MARCAS[id].nombre;
+    $('e2').textContent = '';
+    $('p2').value = '';
+    ver('enlazar');
+    $('p2').focus();
+  }
+
+  function abrirPanel(id, seccion) {
+    var f = $('marco-' + id), nuevo = !f;
+    if (nuevo) {
+      f = document.createElement('iframe');
+      f.id = 'marco-' + id;
+      f.title = MARCAS[id].nombre;
+      f.allow = 'clipboard-read; clipboard-write; camera';
+      f.src = MARCAS[id].url;
+      $('marcos').appendChild(f);
+    }
+    Array.prototype.forEach.call($('marcos').children, function (x) { x.hidden = x !== f; });
+    pintarBarra(id);
+    ver('marcos');
+    if (seccion) irA(id, f, seccion);
+  }
+
+  // Espera a que el panel esté descifrado y lo lleva a la sección.
+  function irA(id, f, seccion) {
+    var intentos = 0, reloj = setInterval(function () {
+      var w = null;
+      try { w = MARCAS[id].ventana(f.contentWindow); } catch (x) {}
+      if (w && (w.AURA_K || w.ITA_K) && w.document.readyState === 'complete') {
+        clearInterval(reloj);
+        w.location.hash = seccion;
+      } else if (++intentos > 100) clearInterval(reloj);
+    }, 200);
+  }
+
+  function abrirGanga() {
+    var abierto = IDS.filter(function (id) { var f = $('marco-' + id); return f && !f.hidden && tiene(id); })[0];
+    abrirPanel(abierto || IDS.filter(tiene)[0], '#/gangabeast');
+  }
+
+  function dentro() {
+    var con = IDS.filter(tiene);
+    // Con una sola marca no hay nada que elegir.
+    if (con.length === 1 && !faltan().length) abrirPanel(con[0]); else elegir();
+  }
+
+  function inicio(mensaje) {
+    $('barra').hidden = true;
+    $('e').textContent = mensaje || '';
+    if (IDS.some(tiene)) return dentro();
+    ver('entrar');
+    $('u').focus();
+  }
+
+  function aviso(x) { return x === 'red' ? 'No se pudo cargar. Revisa tu conexión.' : 'Usuario o clave incorrectos.'; }
+
+  $('f').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var u = $('u').value.trim(), p = $('p').value, b = $('b');
+    b.disabled = true; b.textContent = 'Entrando…'; $('e').textContent = '';
+    usuarios().then(function (mapa) {
+      cerrar();
+      return Promise.all(IDS.map(function (id) { return abrirMarca(id, mapa, u, p); }));
+    }).then(function (r) {
+      if (r.indexOf('si') < 0) throw 'cred';
+      localStorage.setItem(YO, u);
+      localStorage.setItem(FALTAN, IDS.filter(function (id, i) { return r[i] === 'clave'; }).join(','));
+      $('p').value = '';
+      dentro();
+    }).catch(function (x) { $('e').textContent = aviso(x); })
+      .then(function () { b.disabled = false; b.textContent = 'Entrar'; });
+  });
+
+  $('f2').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var id = porEnlazar, b = $('b2');
+    b.disabled = true; b.textContent = 'Abriendo…'; $('e2').textContent = '';
+    usuarios().then(function (mapa) { return abrirMarca(id, mapa, localStorage.getItem(YO) || '', $('p2').value); })
+      .then(function (r) {
+        if (r !== 'si') throw 'cred';
+        $('p2').value = '';
+        abrirPanel(id);
+      }).catch(function (x) { $('e2').textContent = x === 'red' ? aviso(x) : 'Esa clave no abre esta marca.'; })
+      .then(function () { b.disabled = false; b.textContent = 'Abrir'; });
+  });
+
+  // Si un panel cierra la sesión por su cuenta (o cambió la llave), el hub lo nota y vuelve a pedirla.
+  window.addEventListener('storage', function (ev) {
+    IDS.forEach(function (id) {
+      if (ev.key !== MARCAS[id].llave || ev.newValue) return;
+      var f = $('marco-' + id);
+      if (f) f.remove();
+      if (IDS.some(tiene)) {
+        var lista = faltan();
+        if (lista.indexOf(id) < 0) lista.push(id);
+        localStorage.setItem(FALTAN, lista.join(','));
+        elegir();
+      } else { cerrar(); inicio(); }
+    });
+  });
+
+  if (!S || !window.DecompressionStream) {
+    ver('entrar');
+    $('f').textContent = 'Este navegador es muy viejo. Ábrelo en Chrome o Safari actualizado.';
+  } else inicio();
+})();
+</script>
+</body>
+</html>
