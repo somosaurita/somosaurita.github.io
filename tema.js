@@ -1,0 +1,218 @@
+/**
+ * Tema gris ceniza para los paneles abiertos dentro del hub.
+ *
+ * Los paneles de AURA e Italiana traen un diseño negro. Aquí no se tocan: cuando el hub abre uno,
+ * Ceniza.vestir(ventana) convierte sus estilos a gris ceniza y después revisa el contraste
+ * de lo que se va pintando, para que ningún texto quede claro sobre claro u oscuro sobre oscuro.
+ */
+window.Ceniza = (function () {
+  'use strict';
+  var PAGINA = '#a1a4a9', TINTA = '#0d1d35', SUAVE = '#3a4558', TARJETA = '#f1f2f4', N = '13,29,53';
+  var VARS = {
+    '--bg': PAGINA, '--ink': TINTA, '--soft': SUAVE, '--sup': TINTA, '--card': TARJETA, '--card2': '#ffffff',
+    '--line': 'rgba(' + N + ',.16)', '--sky': '#24405f',
+    '--sxc': TARJETA, '--sxl': 'rgba(' + N + ',.14)', '--sxm': SUAVE,
+    '--sh': '0 10px 28px rgba(' + N + ',.14)',
+    '--anf-s1': '0 6px 18px rgba(' + N + ',.12)', '--anf-s2': '0 16px 38px rgba(' + N + ',.2)'
+  };
+  var BASE =
+    'html{color-scheme:light;scrollbar-color:#6d737d transparent}' +
+    'body{background:' + PAGINA + '!important}';
+  var COLOR = /#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/gi;
+  var CAPA_NEGRA = /--bg:\s*#0a0a0b/i;
+
+  // ---------- color ----------
+  function leer(c) {
+    if (c[0] === '#') {
+      c = c.slice(1);
+      if (c.length < 5) c = c.replace(/./g, '$&$&');
+      return [0, 2, 4].map(function (i) { return parseInt(c.substr(i, 2), 16); })
+        .concat(c.length > 6 ? parseInt(c.substr(6, 2), 16) / 255 : 1);
+    }
+    var m = (c.match(/[\d.]+/g) || [0, 0, 0, 0]).map(Number);
+    return [m[0], m[1], m[2], m[3] === undefined ? 1 : m[3]];
+  }
+  function info(c) {
+    var v = leer(c), a = Math.max(v[0], v[1], v[2]), b = Math.min(v[0], v[1], v[2]);
+    return { v: v, al: v[3], l: (a + b) / 510, neutro: a - b <= 16 };
+  }
+  function oscurecer(v) {
+    var r = v[0] / 255, g = v[1] / 255, b = v[2] / 255, a = Math.max(r, g, b), d = a - Math.min(r, g, b), h = 0;
+    if (d) h = a === r ? ((g - b) / d + 6) % 6 : a === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return 'hsl(' + Math.round(h * 60) + ' 80% 25%)';
+  }
+  function colores(x) { return (x || '').match(COLOR) || []; }
+
+  // ---------- reglas de estilo ----------
+  function fondo(c) {
+    var i = info(c);
+    if (!i.neutro) return c;
+    if (i.l > 0.8) {
+      if (i.al < 0.45) return 'rgba(255,255,255,' + Math.min(0.92, 0.5 + i.al * 2.2).toFixed(2) + ')';
+      return i.al > 0.9 ? TINTA : c;
+    }
+    if (i.l < 0.3) {
+      if (i.al < 0.6) return c;
+      return i.al < 1 ? 'rgba(176,179,184,' + Math.max(0.92, i.al) + ')' : TARJETA;
+    }
+    return i.al > 0.9 && i.l < 0.5 ? '#c9ccd1' : c;
+  }
+  function texto(c) {
+    var i = info(c);
+    if (i.al < 0.2) return c;
+    if (i.neutro) return i.l > 0.8 ? TINTA : i.l > 0.35 ? SUAVE : c;
+    return i.l > 0.55 ? oscurecer(i.v) : c;
+  }
+  function linea(c) {
+    var i = info(c);
+    if (!i.neutro || i.l <= 0.8) return c;
+    return i.al > 0.9 ? TINTA : 'rgba(' + N + ',' + Math.min(0.5, i.al * 1.3 + 0.05).toFixed(2) + ')';
+  }
+  function sombra(c) {
+    var i = info(c);
+    return i.neutro && i.l < 0.2 ? 'rgba(' + N + ',' + (i.al * 0.35).toFixed(2) + ')' : c;
+  }
+
+  function regla(r) {
+    if (r.cssRules && r.cssRules.length) Array.prototype.forEach.call(r.cssRules, regla);
+    if (!r.style || !r.selectorText) return;
+    var s = r.style, bg = colores(s.getPropertyValue('background') || s.getPropertyValue('background-image') || s.getPropertyValue('background-color')).map(info);
+    // Un fondo con color propio (el morado de GangaBeast, un botón verde) se respeta con su texto.
+    var propio = bg.some(function (i) { return !i.neutro && i.al > 0.55; });
+    var blanco = !propio && bg.some(function (i) { return i.neutro && i.l > 0.8 && i.al > 0.9; });
+    Array.prototype.slice.call(s).forEach(function (p) {
+      var x = s.getPropertyValue(p), pr = s.getPropertyPriority(p), f;
+      if (!x) return;
+      if (p.slice(0, 2) === '--') { if (VARS[p]) s.setProperty(p, VARS[p], pr); return; }
+      if (!colores(x).length) return;
+      if (/^background/.test(p)) { if (propio) return; f = fondo; }
+      else if (/^(color|fill|stroke|caret-color|stop-color|-webkit-text-fill-color)$/.test(p)) {
+        if (propio) return;
+        f = p === 'color' && blanco ? function (c) { var i = info(c); return i.neutro && i.l < 0.3 ? '#fff' : texto(c); } : texto;
+      } else if (/^(border|outline|column-rule)/.test(p)) f = linea;
+      else if (/shadow/.test(p)) f = sombra;
+      else return;
+      var n = x.replace(COLOR, f);
+      if (n !== x) s.setProperty(p, n, pr);
+    });
+  }
+
+  function hojas(d) {
+    var empezo = d.__cenizaEmpezo;
+    Array.prototype.forEach.call(d.styleSheets, function (h) {
+      var nodo = h.ownerNode, rr;
+      if (!nodo || nodo.__ceniza) return;
+      try { rr = Array.prototype.slice.call(h.cssRules); } catch (e) { return; }
+      var i = empezo ? 0 : rr.findIndex(function (x) { return CAPA_NEGRA.test(x.cssText); });
+      nodo.__ceniza = true;
+      if (i < 0) return;
+      empezo = d.__cenizaEmpezo = true;
+      rr.slice(i).forEach(regla);
+    });
+  }
+
+  // ---------- contraste de lo ya pintado ----------
+  function luz(v) {
+    var t = [0, 1, 2].map(function (i) { var c = v[i] / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); });
+    return 0.2126 * t[0] + 0.7152 * t[1] + 0.0722 * t[2];
+  }
+  function contraste(a, b) { a = luz(a); b = luz(b); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }
+  function sobre(v, base) { return [0, 1, 2].map(function (i) { return v[i] * v[3] + base[i] * (1 - v[3]); }).concat(1); }
+
+  // Color real que queda detrás de un elemento; null si es una foto.
+  function detras(w, el, memoria) {
+    if (!el || el.nodeType !== 1) return leer(PAGINA);
+    if (memoria.has(el)) return memoria.get(el);
+    var cs = w.getComputedStyle(el), propio = leer(cs.backgroundColor), img = cs.backgroundImage, r;
+    if (/url\(/.test(img)) r = null;
+    else {
+      var pila = img === 'none' ? [] : colores(img).map(leer);
+      if (pila.length) {
+        var suma = [0, 0, 0, 0];
+        pila.forEach(function (v) { suma[0] += v[0] * v[3]; suma[1] += v[1] * v[3]; suma[2] += v[2] * v[3]; suma[3] += v[3]; });
+        pila = suma[3] ? [[suma[0] / suma[3], suma[1] / suma[3], suma[2] / suma[3], suma[3] / pila.length]] : [];
+      }
+      var opaco = propio[3] >= 0.99 || (pila[0] && pila[0][3] >= 0.99);
+      var base = opaco ? [255, 255, 255, 1] : detras(w, el.parentElement, memoria);
+      if (!base) r = null;
+      else { r = sobre(propio, base); if (pila[0]) r = sobre(pila[0], r); }
+    }
+    memoria.set(el, r);
+    return r;
+  }
+
+  function revisar(w, raices) {
+    var memoria = new Map(), lista = [], cambios = [];
+    raices.forEach(function (raiz) {
+      if (!raiz.isConnected || raiz.nodeType !== 1) return;
+      lista.push(raiz);
+      Array.prototype.push.apply(lista, raiz.querySelectorAll('*'));
+    });
+    lista = Array.from(new Set(lista)).filter(function (el) {
+      if (el.namespaceURI !== 'http://www.w3.org/1999/xhtml' || /^(SCRIPT|STYLE|OPTION|IMG|BR|CANVAS)$/.test(el.tagName)) return false;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return true;
+      for (var n = el.firstChild; n; n = n.nextSibling) {
+        if (n.nodeType === 3 && n.nodeValue.trim()) return true;
+        if (n.nodeName.toLowerCase() === 'svg') return true;
+      }
+      return false;
+    });
+    lista.forEach(function (el) {
+      if (el.__cenizaColor !== undefined) {
+        el.style.setProperty('color', el.__cenizaColor[0], el.__cenizaColor[1]);
+        if (!el.__cenizaColor[0]) el.style.removeProperty('color');
+        el.__cenizaColor = undefined;
+      }
+    });
+    lista.forEach(function (el) {
+      var b = detras(w, el, memoria);
+      if (!b) return;
+      var cs = w.getComputedStyle(el), c = leer(cs.color);
+      if (c[3] < 0.2 || /text/.test(cs.webkitBackgroundClip || '')) return;
+      if (contraste(sobre(c, b), b) >= 4) return;
+      var claro = contraste([255, 255, 255], b), oscuro = contraste(leer(TINTA), b), i = info(cs.color);
+      cambios.push([el, oscuro >= claro ? (i.neutro || luz(b) < 0.3 ? TINTA : oscurecer(i.v)) : '#fff']);
+    });
+    cambios.forEach(function (x) {
+      x[0].__cenizaColor = [x[0].style.getPropertyValue('color'), x[0].style.getPropertyPriority('color')];
+      x[0].style.setProperty('color', x[1], 'important');
+    });
+    return cambios.length;
+  }
+
+  // ---------- entrada ----------
+  function listo(w) {
+    var d = w.document;
+    if (!d || !d.body || d.readyState === 'loading') return false;
+    return d.__ceniza || Array.prototype.some.call(d.querySelectorAll('style'), function (s) { return CAPA_NEGRA.test(s.textContent); });
+  }
+
+  function vestir(w) {
+    var d = w.document;
+    if (d.__ceniza) return;
+    d.__ceniza = true;
+    hojas(d);
+    var e = d.createElement('style');
+    e.__ceniza = true;
+    e.textContent = BASE;
+    d.head.appendChild(e);
+
+    var sucios = new Set([d.body]), reloj = 0;
+    function pasar() { reloj = 0; var r = Array.from(sucios); sucios.clear(); revisar(w, r); }
+    function pedir(el) { if (el && el.nodeType === 1) sucios.add(el); if (!reloj) reloj = w.setTimeout(pasar, 60); }
+    new w.MutationObserver(function (ms) {
+      var hoja = false;
+      ms.forEach(function (m) {
+        if (m.type === 'attributes') return pedir(m.target);
+        m.addedNodes.forEach(function (n) {
+          if (n.nodeName === 'STYLE') hoja = true;
+          pedir(n.nodeType === 3 ? m.target : n);
+        });
+      });
+      if (hoja) { hojas(d); pedir(d.body); }
+    }).observe(d.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'aria-pressed', 'aria-selected'] });
+    pasar();
+  }
+
+  return { listo: listo, vestir: vestir };
+})();

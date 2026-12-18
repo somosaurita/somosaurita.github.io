@@ -68,6 +68,7 @@ function escribir(salida, aura, italiana) {
     fs.writeFileSync(destino, texto);
   };
   poner('index.html', fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8'));
+  poner('tema.js', fs.readFileSync(path.join(__dirname, 'tema.js'), 'utf8'));
   fs.cpSync(path.join(__dirname, 'img'), path.join(salida, 'img'), { recursive: true });
   fs.cpSync(path.join(__dirname, 'crm'), path.join(salida, 'crm'), { recursive: true });
   poner('aura/index.html', aura.pagina);
