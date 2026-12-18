@@ -1,5 +1,5 @@
-// Entra al CRM con el usuario y la clave de Somos Aurita. Lo usan la portada y la pantalla del CRM.
-// La clave no sale del navegador: se envía la llave que resulta de ella.
+// Entra al CRM con la sesión ya abierta en Somos Aurita, sin pedir nada.
+// Si no hay sesión, entra con usuario y clave; la clave no sale del navegador, se envía la llave que resulta de ella.
 (function () {
   'use strict';
   var TE = new TextEncoder(), PREFIJOS = { aura: 'aura-equipo:', italiana: 'italiana-equipo:' };
@@ -18,21 +18,31 @@
     });
   }
 
+  function pedir(servidor, cuerpo) {
+    return fetch(servidor + '/api/entrar', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cuerpo) }).catch(red).then(function (r) {
+      return r.json().then(function (j) {
+        if (!r.ok) throw new Error(j.error);
+        localStorage.setItem(window.AccesoCrm.LLAVE, j.llave);
+      });
+    });
+  }
+
   window.AccesoCrm = {
     LLAVE: 'aurita_crm_llave',
+    conSesion: function (servidor) {
+      var L = localStorage, sesion = {}, u = L.getItem('hub_usuario') || L.getItem('aura_eq_u') || L.getItem('ita_eq_u');
+      if (L.getItem('aura_eq_k')) sesion.aura = L.getItem('aura_eq_k');
+      if (L.getItem('ita_eq_k')) sesion.italiana = L.getItem('ita_eq_k');
+      return u && Object.keys(sesion).length ? pedir(servidor, { usuario: u, sesion: sesion }) : Promise.reject(new Error(''));
+    },
     entrar: function (servidor, u, p) {
-      var marcas = Object.keys(PREFIJOS), guardar = this.LLAVE;
+      var marcas = Object.keys(PREFIJOS);
       return fetch('/llaves.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).catch(red).then(function (mapa) {
         return Promise.all(marcas.map(function (m) { return llaveDe(m, mapa, u, p); }));
       }).then(function (l) {
         var llaves = {};
         marcas.forEach(function (m, i) { if (l[i]) llaves[m] = l[i]; });
-        return fetch(servidor + '/api/entrar', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ usuario: u, llaves: llaves }) }).catch(red);
-      }).then(function (r) {
-        return r.json().then(function (j) {
-          if (!r.ok) throw new Error(j.error);
-          localStorage.setItem(guardar, j.llave);
-        });
+        return pedir(servidor, { usuario: u, llaves: llaves });
       });
     }
   };

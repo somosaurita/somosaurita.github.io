@@ -177,7 +177,6 @@
 <main id="marcos" hidden></main>
 
 <script src="tema.js"></script>
-<script src="crm/acceso.js"></script>
 <script>
 (function () {
   'use strict';
@@ -406,11 +405,6 @@
     if (f && !$('marcos').hidden) pintarBarra(f.id.replace('marco-', ''));
   });
 
-  // Con el mismo inicio de sesión queda abierto el CRM. Si falla, el CRM pide la clave al abrirlo.
-  function entrarCrm(u, p) {
-    servidorCrm.then(function (s) { return s && AccesoCrm.entrar(s, u, p); }).catch(function () {});
-  }
-
   function aviso(x) { return x === 'red' ? 'No se pudo cargar. Revisa tu conexión.' : 'Usuario o clave incorrectos.'; }
 
   $('f').addEventListener('submit', function (ev) {
@@ -425,7 +419,6 @@
       localStorage.setItem(YO, u);
       localStorage.setItem(FALTAN, IDS.filter(function (id, i) { return r[i] === 'clave'; }).join(','));
       $('p').value = '';
-      entrarCrm(u, p);
       dentro();
     }).catch(function (x) { $('e').textContent = aviso(x); })
       .then(function () { b.disabled = false; b.textContent = 'Entrar'; });
@@ -439,6 +432,9 @@
       .then(function (r) {
         if (r !== 'si') throw 'cred';
         $('p2').value = '';
+        // El CRM vuelve a entrar solo, ya con las dos marcas.
+        localStorage.removeItem('aurita_crm_llave');
+        if ($('marco-crm')) $('marco-crm').remove();
         abrirPanel(id);
       }).catch(function (x) { $('e2').textContent = x === 'red' ? aviso(x) : 'Esa clave no abre esta marca.'; })
       .then(function () { b.disabled = false; b.textContent = 'Abrir'; });

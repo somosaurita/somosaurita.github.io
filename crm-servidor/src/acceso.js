@@ -1,4 +1,7 @@
-// El CRM reconoce el usuario y la clave de Somos Aurita, sin guardarlos.
+// El CRM reconoce a quien ya entró a Somos Aurita, sin guardar sus claves. Hay dos formas:
+// 1. Con la sesión abierta: la llave del panel abre el candado de esa marca (candados/, lo publica armar.js).
+//    Esa llave es igual para todo el equipo, así que el usuario es el que dice el navegador, como en los paneles.
+// 2. Con usuario y clave, si alguien abre el CRM sin pasar por la portada.
 // El navegador convierte la clave en una llave; si esa llave abre la entrada de la persona
 // en llaves.json, es quien dice ser. La clave misma nunca llega aquí.
 import { sha256, aleatoria } from './cripto.js';
@@ -21,12 +24,17 @@ async function entradas(env, usuario) {
 
 const marcasDe = async (env, usuario) => Object.keys(await entradas(env, usuario));
 
-async function abre(llave, entrada) {
+async function abre(llave, w) {
   try {
-    const k = await crypto.subtle.importKey('raw', u8(llave), 'AES-GCM', false, ['decrypt']), w = u8(entrada[1]);
+    const k = await crypto.subtle.importKey('raw', u8(llave), 'AES-GCM', false, ['decrypt']);
     await crypto.subtle.decrypt({ name: 'AES-GCM', iv: w.slice(0, 12) }, k, w.slice(12));
     return true;
   } catch { return false; }
+}
+
+async function abreCandado(env, marca, llave) {
+  const r = await fetch((env.CANDADOS_URL || env.ORIGEN + '/candados/') + marca + '.bin');
+  return r.ok && abre(llave, new Uint8Array(await r.arrayBuffer()));
 }
 
 const aparato = (ua) => [
@@ -39,25 +47,27 @@ const aparato = (ua) => [
  * Devuelve la llave de la sesión nueva, o nada si la clave no es la suya.
  */
 export async function entrar(env, cuerpo, ua) {
-  const usuario = limpio(cuerpo.usuario), llaves = cuerpo.llaves || {}, propias = await entradas(env, usuario);
-  let es = false;
-  for (const m in propias) if (!es && typeof llaves[m] === 'string') es = await abre(llaves[m], propias[m]);
-  if (!es) return null;
+  const usuario = limpio(cuerpo.usuario), llaves = cuerpo.llaves || {}, sesion = cuerpo.sesion || {}, propias = await entradas(env, usuario);
+  const abiertas = [];
+  for (const m in propias) {
+    if ((typeof llaves[m] === 'string' && await abre(llaves[m], u8(propias[m][1]))) || (typeof sesion[m] === 'string' && await abreCandado(env, m, sesion[m]))) abiertas.push(m);
+  }
+  if (!abiertas.length) return null;
   const nombre = (propias.italiana && propias.italiana[2]) || usuario[0].toUpperCase() + usuario.slice(1);
   const admin = (env.ADMINS || '').split(',').includes(await sha256(PREFIJOS.aura + usuario));
   const llave = aleatoria(), ahora = Date.now();
   await env.DB.batch([
     env.DB.prepare('INSERT INTO personas (usuario, nombre, marcas, admin) VALUES (?,?,?,?) ON CONFLICT (usuario) DO UPDATE SET marcas=excluded.marcas, activo=1')
       .bind(usuario, nombre, Object.keys(propias).join(','), admin ? 1 : 0),
-    env.DB.prepare('INSERT INTO sesiones (llave_hash, usuario, equipo, creado, visto) VALUES (?,?,?,?,?)')
-      .bind(await sha256(llave), usuario, aparato(ua || ''), ahora, ahora),
+    env.DB.prepare('INSERT INTO sesiones (llave_hash, usuario, equipo, marcas, creado, visto) VALUES (?,?,?,?,?,?)')
+      .bind(await sha256(llave), usuario, aparato(ua || ''), abiertas.join(','), ahora, ahora),
   ]);
   return { llave };
 }
 
 /** Persona dueña de la llave. Cada 10 minutos anota que sigue ahí y comprueba que no la sacaron de Somos Aurita. */
 export async function persona(env, hash) {
-  const u = await env.DB.prepare(`SELECT p.usuario, p.nombre, p.marcas, p.admin, s.visto FROM sesiones s JOIN personas p ON p.usuario=s.usuario
+  const u = await env.DB.prepare(`SELECT p.usuario, p.nombre, p.marcas, p.admin, s.visto, s.marcas AS abiertas FROM sesiones s JOIN personas p ON p.usuario=s.usuario
     WHERE s.llave_hash=? AND s.activa=1 AND p.activo=1`).bind(hash).first();
   if (!u) return null;
   let marcas = u.marcas.split(',');
@@ -76,5 +86,6 @@ export async function persona(env, hash) {
       env.DB.prepare('UPDATE personas SET marcas=? WHERE usuario=?').bind(marcas.join(','), u.usuario),
     ]);
   }
-  return { usuario: u.usuario, nombre: u.nombre, marcas, admin: !!u.admin };
+  const abiertas = u.abiertas.split(',');
+  return { usuario: u.usuario, nombre: u.nombre, marcas: marcas.filter((m) => abiertas.includes(m)), admin: !!u.admin };
 }

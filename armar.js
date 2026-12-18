@@ -6,6 +6,7 @@
  *   aura/index.html   panel de AURA, sin la tienda alrededor
  *   italiana/index.html  panel de Italiana
  *   crm/              pantalla del CRM (su servidor está en crm-servidor/)
+ *   candados/         algo ya público y cifrado de cada panel: el CRM comprueba con él una sesión abierta
  *   llaves.json       mapa cifrado de usuarios (el mismo que ya publica cada panel)
  * Si algo no cuadra termina con error, y queda publicada la versión anterior.
  */
@@ -61,7 +62,17 @@ function armarItaliana(html) {
   return { pagina, usuarios: leerUsuarios(html, 'Italiana') };
 }
 
-function escribir(salida, aura, italiana) {
+/** Si falta un candado el hub se publica igual; el CRM pedirá la clave en esa marca. */
+async function candados(aura, italiana) {
+  const c = {};
+  const kpk = /var KPK="([^"]+)"/.exec(aura), url = /EURL="([^"]+)"/.exec(italiana);
+  if (kpk) c.aura = kpk[1];
+  if (url) c.italiana = await traer(new URL(url[1], ITALIANA).href).catch(() => '');
+  for (const m of ['aura', 'italiana']) if (!c[m]) console.warn('::warning::Falta el candado de ' + m);
+  return c;
+}
+
+function escribir(salida, aura, italiana, cerrados = {}) {
   const poner = (nombre, texto) => {
     const destino = path.join(salida, nombre);
     fs.mkdirSync(path.dirname(destino), { recursive: true });
@@ -73,6 +84,7 @@ function escribir(salida, aura, italiana) {
   fs.cpSync(path.join(__dirname, 'crm'), path.join(salida, 'crm'), { recursive: true });
   poner('aura/index.html', aura.pagina);
   poner('italiana/index.html', italiana.pagina);
+  for (const m in cerrados) if (cerrados[m]) poner('candados/' + m + '.bin', Buffer.from(cerrados[m].trim(), 'base64'));
   poner('llaves.json', JSON.stringify({ aura: aura.usuarios, italiana: italiana.usuarios }));
 }
 
@@ -84,7 +96,7 @@ async function principal(salida) {
   ]);
   const aura = armarAura(a);
   const italiana = armarItaliana(i);
-  escribir(salida, aura, italiana);
+  escribir(salida, aura, italiana, await candados(a, i));
   console.log(
     'Hub armado: AURA ' + Object.keys(aura.usuarios).length +
     ' usuarios, Italiana ' + Object.keys(italiana.usuarios).length + ' usuarios'

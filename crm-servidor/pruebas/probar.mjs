@@ -13,7 +13,7 @@ const S = 'http://127.0.0.1:8787', FALSO = 'http://127.0.0.1:8799';
 const V = {
   CRM_SECRETO: 'prueba-secreto', CRM_ADMIN: 'prueba-admin-0123456789-0123456789-abc', META_APP: '1', META_SECRETO: 'prueba-meta', META_VERIFICACION: 'prueba-ver',
   META_API: FALSO + '/meta', WAHA_URL: FALSO + '/waha', WAHA_CLAVE: 'prueba-waha', TIKTOK_APP: 'app', TIKTOK_SECRETO: 'prueba-tiktok', TIKTOK_API: FALSO + '/tiktok',
-  LLAVES_URL: FALSO + '/llaves.json', ORIGEN: process.env.ORIGEN || 'http://localhost:8788',
+  LLAVES_URL: FALSO + '/llaves.json', CANDADOS_URL: FALSO + '/candados/', ORIGEN: process.env.ORIGEN || 'http://localhost:8788',
   ADMINS: 'x,' + createHash('sha256').update('aura-equipo:jefe').digest('hex'), REVISAR_MS: '1500',
 };
 let fallas = 0, hechas = 0;
@@ -22,10 +22,14 @@ const firmar = (clave, t, alg = 'sha256') => createHmac(alg, clave).update(t).di
 
 /* ---------- equipo de mentira, con el mismo formato de Somos Aurita ---------- */
 const PRE = { aura: 'aura-equipo:', italiana: 'italiana-equipo:' }, mapa = { aura: {}, italiana: {} }, llaves = {};
+// La llave de cada panel es una sola para todo su equipo, y abre también su candado.
+const PANEL = { aura: randomBytes(32), italiana: randomBytes(32) }, candado = {};
+for (const m in PANEL) { const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', PANEL[m], iv); candado[m] = Buffer.concat([iv, c.update('panel ' + m), c.final(), c.getAuthTag()]); }
+const sesionDe = (...ms) => Object.fromEntries(ms.map((m) => [m, PANEL[m].toString('base64')]));
 for (const [u, clave, marcas] of [['vendeaura', 'clave-aura', ['aura']], ['vendeita', 'clave-ita', ['italiana']], ['jefe', 'clave-jefe', ['aura', 'italiana']], ['vende2', 'clave-dos', ['aura']], ['sale', 'clave-sale', ['aura']]])
   for (const m of marcas) {
     const sal = randomBytes(16), iv = randomBytes(12), k = pbkdf2Sync(clave, sal, 310000, 32, 'sha256'), c = createCipheriv('aes-256-gcm', k, iv);
-    const w = Buffer.concat([iv, c.update(randomBytes(32)), c.final(), c.getAuthTag()]);
+    const w = Buffer.concat([iv, c.update(PANEL[m]), c.final(), c.getAuthTag()]);
     mapa[m][createHash('sha256').update(PRE[m] + u).digest('hex')] = [sal.toString('base64'), w.toString('base64'), m === 'italiana' ? 'Nombre ' + u : w.toString('base64')];
     (llaves[u] ??= {})[m] = k.toString('base64');
   }
@@ -37,6 +41,7 @@ const falso = createServer((q, r) => {
   let b = '';
   q.on('data', (d) => (b += d)).on('end', () => {
     const c = b ? JSON.parse(b) : null, u = new URL(q.url, FALSO), p = u.pathname;
+    if (p.startsWith('/candados/')) return r.end(candado[p.slice(10, -4)]);
     if (p !== '/llaves.json') pedidos.push({ m: q.method, p, c, h: q.headers });
     if (p === '/llaves.json') { r.writeHead(200); return r.end(JSON.stringify(mapa)); }
     const di = (j, e = 200) => { r.writeHead(e, { 'content-type': 'application/json' }); r.end(JSON.stringify(j)); };
@@ -102,7 +107,7 @@ try {
   ok(deAura?.length === 64 && deIta?.length === 64, 'cada persona entra con su usuario y clave de Somos Aurita');
   ok((await entrar('jefe', llaves.vendeaura)).e === 401, 'nadie entra con el usuario de otra persona');
   ok((await entrar('vendeaura', {})).e === 401 && (await entrar('noexiste', llaves.jefe)).e === 401 && (await entrar('vendeaura', { aura: 'basura' })).e === 401, 'sin la clave correcta no se entra');
-  const delJefe = (await entrar('jefe', { italiana: llaves.jefe.italiana })).j.llave, de2 = (await entrar('vende2', llaves.vende2)).j.llave, deSale = (await entrar('sale', llaves.sale)).j.llave;
+  const delJefe = (await entrar('jefe', llaves.jefe)).j.llave, de2 = (await entrar('vende2', llaves.vende2)).j.llave, deSale = (await entrar('sale', llaves.sale)).j.llave;
   const yoJefe = (await api(delJefe, 'GET', 'yo')).j, yoAura = (await api(deAura, 'GET', 'yo')).j;
   ok(yoJefe.admin && yoJefe.marcas.length === 2 && yoJefe.nombre === 'Nombre jefe' && !yoAura.admin && yoAura.nombre === 'Vendeaura', 'cada persona queda registrada sola, con su perfil');
   ok((await api(deAura, 'GET', 'personas')).e === 403 && (await api(deAura, 'POST', 'persona', { usuario: 'vendeaura', nombre: 'x', admin: true })).e === 403, 'un vendedor no se sube sus permisos');
@@ -111,6 +116,11 @@ try {
   await entrar('vendeaura', llaves.vendeaura);
   const gente = (await api(delJefe, 'GET', 'personas')).j, va = gente.find((x) => x.usuario === 'vendeaura');
   ok(gente.length === 5 && va.sesiones.length === 2 && va.sesiones[0].creado > 0 && va.nombre === 'Vendedor Aura', 'guarda las sesiones que abre cada persona y conserva su nombre');
+  const conSesion = async (usuario, sesion) => (await api('', 'POST', 'entrar', { usuario, sesion })).j.llave;
+  const yaDentro = await conSesion('jefe', sesionDe('aura', 'italiana')), soloAura = await conSesion('jefe', sesionDe('aura'));
+  ok((await api(yaDentro, 'GET', 'yo')).j.marcas.length === 2 && (await api(yaDentro, 'GET', 'yo')).j.admin, 'con la sesión abierta en Somos Aurita entra sin clave');
+  ok((await api(soloAura, 'GET', 'yo')).j.marcas.join() === 'aura', 'la sesión solo abre las marcas en las que ya entró');
+  ok(!(await conSesion('vendeaura', sesionDe('italiana'))) && !(await conSesion('noexiste', sesionDe('aura'))) && !(await conSesion('jefe', { aura: PANEL.italiana.toString('base64') })) && !(await conSesion('jefe', {})), 'una sesión inventada o de otra marca no entra');
   delete mapa.aura[createHash('sha256').update('aura-equipo:sale').digest('hex')];
   await new Promise((r) => setTimeout(r, 1600));
   ok((await api(deSale, 'GET', 'yo')).e === 401 && (await entrar('sale', llaves.sale)).e === 401, 'quien sale de Somos Aurita pierde el CRM');
@@ -266,6 +276,7 @@ if (dejar && !fallas) {
     let p = new URL(q.url, S).pathname;
     if (p.endsWith('/')) p += 'index.html';
     if (p === '/llaves.json') return r.end(JSON.stringify(mapa));
+    if (p.startsWith('/candados/')) return r.end(candado[p.slice(10, -4)]);
     if (p === '/crm/config.json') return r.end(JSON.stringify({ servidor: S }));
     try {
       if (!/^\/(index\.html|tema\.js|img\/[\w.-]+|crm\/[\w.]+)$/.test(p)) throw 0;

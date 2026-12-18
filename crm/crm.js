@@ -70,7 +70,7 @@
       body: cuerpo && JSON.stringify(cuerpo)
     }).catch(function () { throw new Error('Sin conexión. Revisa tu internet.'); }).then(function (r) {
       return r.json().then(function (j) {
-        if (r.status === 401) { localStorage.removeItem(LLAVE); yo = null; puerta(); }
+        if (r.status === 401) { localStorage.removeItem(LLAVE); if (yo) { yo = null; entrar(); } }
         if (!r.ok) throw new Error(j.error || 'Algo falló. Intenta de nuevo.');
         return j;
       });
@@ -88,7 +88,7 @@
     $('app').hidden = true;
     $('puerta').hidden = false;
     $('f-llave').hidden = !servidor;
-    $('puerta-texto').textContent = servidor ? 'Usa tu mismo usuario y clave de Somos Aurita. Solo hace falta una vez en este dispositivo.' : 'El CRM todavía no está encendido.';
+    $('puerta-texto').textContent = servidor ? 'Entra con tu usuario y clave de Somos Aurita.' : 'El CRM todavía no está encendido.';
     if (!$('usuario').value) $('usuario').value = localStorage.getItem('hub_usuario') || '';
     $('puerta-error').textContent = error || '';
   }
@@ -620,9 +620,10 @@
   $('zona').addEventListener('click', function () { $('aviso').hidden = true; }, true);
 
   /* ---------- inicio ---------- */
-  function entrar() {
-    if (!servidor || !localStorage.getItem(LLAVE)) return puerta();
-    return pedir('GET', 'yo').then(function (r) {
+  function entrar(repetida) {
+    if (!servidor) return puerta();
+    var tenia = !!localStorage.getItem(LLAVE);
+    return (tenia ? Promise.resolve() : AccesoCrm.conSesion(servidor)).then(function () { return pedir('GET', 'yo'); }).then(function (r) {
       yo = r;
       $('puerta').hidden = true;
       $('app').hidden = false;
@@ -631,7 +632,11 @@
       seccion = 'chats';
       elegirMarca(yo.marcas.indexOf(m) >= 0 ? m : yo.marcas[0]);
       return ir('chats').then(alDia);
-    }).catch(function (e) { puerta(e.message); });
+    }).catch(function (e) {
+      // La llave guardada ya no sirve: se pide otra con la sesión de Somos Aurita.
+      if (tenia && !repetida && !localStorage.getItem(LLAVE)) return entrar(true);
+      puerta(tenia ? '' : e.message);
+    });
   }
   $('f-llave').onsubmit = function (ev) {
     ev.preventDefault();
@@ -642,7 +647,7 @@
       return listo.then(function () { $('llave').value = ''; return entrar(); });
     });
   };
-  // La portada consigue el acceso al iniciar sesión; si esta pantalla ya estaba abierta, entra sola.
-  window.addEventListener('storage', function (ev) { if (ev.key === LLAVE && ev.newValue && !yo) entrar(); });
+  // Si se inicia sesión en otra pestaña, esta entra sola.
+  window.addEventListener('storage', function (ev) { if (/^(aurita_crm_llave|aura_eq_k|ita_eq_k)$/.test(ev.key) && ev.newValue && !yo) entrar(); });
   fetch('config.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (c) { servidor = c.servidor.replace(/\/$/, ''); entrar(); }, function () { puerta('No se pudo cargar. Revisa tu conexión.'); });
 })();
