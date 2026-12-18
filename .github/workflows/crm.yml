@@ -1,0 +1,84 @@
+name: Publicar servidor del CRM
+
+# Sube crm-servidor/ a Cloudflare (plan gratis). Si faltan las claves de Cloudflare, no hace nada.
+on:
+  push:
+    branches: [main]
+    paths: ['crm-servidor/**', '.github/workflows/crm.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: crm
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: crm-servidor
+    env:
+      WRANGLER: npx --yes wrangler@4.176.0
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Probar
+        run: node pruebas/probar.mjs
+
+      - name: Publicar
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CRM_ADMIN: ${{ secrets.CRM_ADMIN }}
+          META_APP: ${{ secrets.META_APP }}
+          META_SECRETO: ${{ secrets.META_SECRETO }}
+          META_VERIFICACION: ${{ secrets.META_VERIFICACION }}
+          TIKTOK_APP: ${{ secrets.TIKTOK_APP }}
+          TIKTOK_SECRETO: ${{ secrets.TIKTOK_SECRETO }}
+          WAHA_URL: ${{ secrets.WAHA_URL }}
+          WAHA_CLAVE: ${{ secrets.WAHA_CLAVE }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice::Faltan CLOUDFLARE_API_TOKEN y CLOUDFLARE_ACCOUNT_ID. El CRM sigue apagado."; exit 0
+          fi
+          if [ "${#CRM_ADMIN}" -lt 32 ]; then echo "::error::CRM_ADMIN debe tener 32 letras o más."; exit 1; fi
+
+          base() { $WRANGLER d1 list --json | jq -r '.[] | select(.name=="aurita-crm") | .uuid'; }
+          ID=$(base)
+          if [ -z "$ID" ]; then $WRANGLER d1 create aurita-crm; ID=$(base); fi
+          test -n "$ID"
+          sed -i "s/PENDIENTE/$ID/" wrangler.jsonc
+          $WRANGLER d1 migrations apply aurita-crm --remote
+          $WRANGLER deploy | tee /tmp/salida.txt
+
+          # La clave que cifra todo se crea una sola vez y nadie la ve.
+          if ! $WRANGLER secret list --format json | jq -e 'any(.[]; .name=="CRM_SECRETO")' >/dev/null; then
+            openssl rand -hex 32 | tr -d '\n' | $WRANGLER secret put CRM_SECRETO
+          fi
+          jq -n '[env | to_entries[] | select(.key | test("^(CRM_ADMIN|META_|TIKTOK_|WAHA_)")) | select(.value != "")] | from_entries' > /tmp/claves.json
+          $WRANGLER secret bulk /tmp/claves.json
+          rm /tmp/claves.json
+
+          # Enciende el botón del CRM en el hub.
+          URL=$(grep -oE 'https://aurita-crm\.[a-z0-9-]+\.workers\.dev' /tmp/salida.txt | head -1)
+          test -n "$URL"
+          git checkout wrangler.jsonc
+          echo "{ \"servidor\": \"$URL\" }" > ../crm/config.json
+          if ! git diff --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -am "Encender el CRM"
+            git pull --rebase && git push
+            gh workflow run "Publicar hub"
+          fi

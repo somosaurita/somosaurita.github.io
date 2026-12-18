@@ -1,0 +1,27 @@
+# WhatsApp por QR para el CRM. WAHA: github.com/devlikeapro/waha (Apache-2.0)
+services:
+  waha:
+    image: devlikeapro/waha:${WAHA_IMAGEN}
+    restart: always
+    environment:
+      WAHA_API_KEY: ${WAHA_CLAVE}
+      WHATSAPP_RESTART_ALL_SESSIONS: "True"
+      WAHA_DASHBOARD_ENABLED: "false"
+      WHATSAPP_SWAGGER_ENABLED: "false"
+    volumes:
+      - sesiones:/app/.sessions
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: "3"
+  caddy:
+    image: caddy:2
+    restart: always
+    ports: ["80:80", "443:443"]
+    command: caddy reverse-proxy --from ${DOMINIO} --to waha:3000
+    volumes:
+      - caddy:/data
+volumes:
+  sesiones:
+  caddy:

@@ -1,0 +1,11 @@
+{
+  "name": "aurita-crm",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "ai": { "binding": "AI" },
+  // El flujo de GitHub crea la base la primera vez y pone aquí su número al publicar.
+  "d1_databases": [{ "binding": "DB", "database_name": "aurita-crm", "database_id": "PENDIENTE", "migrations_dir": "migraciones" }],
+  "vars": { "ORIGEN": "https://somosaurita.github.io" }
+}

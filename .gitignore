@@ -1,2 +1,8 @@
 publico/
 backend/
+node_modules/
+.wrangler/
+.dev.vars
+.prueba/
+wrangler.prueba.jsonc
+crm-whatsapp/.env

@@ -5,6 +5,7 @@
  *   index.html        portada: un solo inicio de sesión y selector de marca
  *   aura/index.html   panel de AURA, sin la tienda alrededor
  *   italiana/index.html  panel de Italiana
+ *   crm/              pantalla del CRM (su servidor está en crm-servidor/)
  *   llaves.json       mapa cifrado de usuarios (el mismo que ya publica cada panel)
  * Si algo no cuadra termina con error, y queda publicada la versión anterior.
  */
@@ -67,6 +68,7 @@ function escribir(salida, aura, italiana) {
     fs.writeFileSync(destino, texto);
   };
   poner('index.html', fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8'));
+  fs.cpSync(path.join(__dirname, 'crm'), path.join(salida, 'crm'), { recursive: true });
   poner('aura/index.html', aura.pagina);
   poner('italiana/index.html', italiana.pagina);
   poner('llaves.json', JSON.stringify({ aura: aura.usuarios, italiana: italiana.usuarios }));
