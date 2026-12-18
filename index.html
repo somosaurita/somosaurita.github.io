@@ -363,7 +363,7 @@
     if (seccion) irA(id, f, seccion);
   }
 
-  function abrirCrm() { mostrarMarco('crm', 'CRM', 'crm/'); }
+  function abrirCrm() { mostrarMarco('crm', 'CRM', 'crm/?v=' + Date.now()); }
 
   // Espera a que el panel esté descifrado y lo lleva a la sección.
   function irA(id, f, seccion) {

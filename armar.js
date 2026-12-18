@@ -82,6 +82,9 @@ function escribir(salida, aura, italiana, cerrados = {}) {
   poner('tema.js', fs.readFileSync(path.join(__dirname, 'tema.js'), 'utf8'));
   fs.cpSync(path.join(__dirname, 'img'), path.join(salida, 'img'), { recursive: true });
   fs.cpSync(path.join(__dirname, 'crm'), path.join(salida, 'crm'), { recursive: true });
+  // Cada publicación cambia la dirección de los archivos del CRM, para que nadie se quede con una copia vieja.
+  const crm = fs.readFileSync(path.join(__dirname, 'crm/index.html'), 'utf8');
+  poner('crm/index.html', crm.replace(/(src|href)="((?:crm|acceso)\.(?:js|css))"/g, '$1="$2?v=' + Date.now() + '"'));
   poner('aura/index.html', aura.pagina);
   poner('italiana/index.html', italiana.pagina);
   for (const m in cerrados) if (cerrados[m]) poner('candados/' + m + '.bin', Buffer.from(cerrados[m].trim(), 'base64'));
