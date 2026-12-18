@@ -19,6 +19,8 @@ window.Ceniza = (function () {
     'html{color-scheme:light;background:' + PAGINA + '!important;scrollbar-color:#6d737d transparent}' +
     'body{background:' + PAGINA + '!important}' +
     // El logo oficial de AURA trae letras claras: va sobre una placa azul noche para que se lea.
+    '.mbar img{filter:none!important}' +
+    'html[data-ceniza=aura] .mbar img{box-sizing:border-box;height:42px!important;padding:5px 8px;border-radius:10px;background:' + TINTA + '}' +
     'html[data-ceniza=aura] .sx-logo img{background:' + TINTA + ';border-radius:10px;padding:6px 8px;box-sizing:content-box}';
   var COLOR = /#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/gi;
   var FOTO = /url\((?!\s*["']?data:image\/svg)/i;
@@ -186,6 +188,10 @@ window.Ceniza = (function () {
       }
     });
     lista.forEach(function (el) {
+      // Mi mes explica una marca que en negro era blanca y aquí es oscura.
+      el.childNodes.forEach(function (n) {
+        if (n.nodeType === 3 && n.nodeValue.indexOf('rayita blanca') >= 0) n.nodeValue = n.nodeValue.replace('rayita blanca', 'rayita oscura');
+      });
       var b = detras(w, el, memoria);
       var cs = w.getComputedStyle(el), c = leer(cs.color);
       if (c[3] < 0.2 || /text/.test(cs.webkitBackgroundClip || '')) return;
