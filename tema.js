@@ -7,7 +7,7 @@
  */
 window.Ceniza = (function () {
   'use strict';
-  var PAGINA = '#a1a4a9', TINTA = '#0d1d35', SUAVE = '#3a4558', TARJETA = '#f1f2f4', N = '13,29,53';
+  var PAGINA = '#a1a4a9', TINTA = '#0d1d35', SUAVE = '#2c3648', TARJETA = '#f1f2f4', N = '13,29,53';
   var VARS = {
     '--bg': PAGINA, '--ink': TINTA, '--soft': SUAVE, '--sup': TINTA, '--card': TARJETA, '--card2': '#ffffff',
     '--line': 'rgba(' + N + ',.16)', '--sky': '#24405f',
@@ -17,7 +17,9 @@ window.Ceniza = (function () {
   };
   var BASE =
     'html{color-scheme:light;background:' + PAGINA + '!important;scrollbar-color:#6d737d transparent}' +
-    'body{background:' + PAGINA + '!important}';
+    'body{background:' + PAGINA + '!important}' +
+    // El logo oficial de AURA trae letras claras: va sobre una placa azul noche para que se lea.
+    'html[data-ceniza=aura] .sx-logo img{background:' + TINTA + ';border-radius:10px;padding:6px 8px;box-sizing:content-box}';
   var COLOR = /#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/gi;
   var FOTO = /url\((?!\s*["']?data:image\/svg)/i;
   var CAPA_NEGRA = /--bg:\s*#0a0a0b/i;
@@ -75,6 +77,9 @@ window.Ceniza = (function () {
     return i.neutro && i.l < 0.2 ? 'rgba(' + N + ',' + (i.al * 0.35).toFixed(2) + ')' : c;
   }
 
+  // Degradado que se funde con la página (las barras que quedan fijas al bajar).
+  var velo = /gradient\(.*(transparent|,\s*0\))/i;
+
   function regla(r) {
     if (r.cssRules && r.cssRules.length) Array.prototype.forEach.call(r.cssRules, regla);
     if (!r.style || !r.selectorText) return;
@@ -85,9 +90,10 @@ window.Ceniza = (function () {
     Array.prototype.slice.call(s).forEach(function (p) {
       var x = s.getPropertyValue(p), pr = s.getPropertyPriority(p), f;
       if (!x) return;
+      if (p === 'color-scheme') { if (/dark/.test(x)) s.setProperty(p, 'light', pr); return; }
       if (p.slice(0, 2) === '--') { if (VARS[p]) s.setProperty(p, VARS[p], pr); return; }
       if (!colores(x).length) return;
-      if (/^background/.test(p)) { if (propio) return; f = fondo; }
+      if (/^background/.test(p)) { if (propio) return; f = velo.test(x) ? function (c) { var i = info(c); return i.neutro && i.l < 0.3 ? (i.al ? PAGINA : 'rgba(161,164,169,0)') : fondo(c); } : fondo; }
       else if (/^(color|fill|stroke|caret-color|stop-color|-webkit-text-fill-color)$/.test(p)) {
         if (propio) return;
         f = p === 'color' && blanco ? function (c) { var i = info(c); return i.neutro && i.l < 0.3 ? '#fff' : texto(c); } : texto;
@@ -187,7 +193,7 @@ window.Ceniza = (function () {
       if (!b) { if (luz(c) < 0.4) cambios.push([el, '#fff']); return; }
       if (contraste(sobre(c, b), b) >= 4) return;
       var claro = contraste([255, 255, 255], b), oscuro = contraste(leer(TINTA), b), i = info(cs.color);
-      cambios.push([el, oscuro >= claro ? (i.neutro || luz(b) < 0.3 ? TINTA : oscurecer(i.v)) : '#fff']);
+      cambios.push([el, oscuro >= claro ? (i.tono <= 60 || luz(b) < 0.3 ? TINTA : oscurecer(i.v)) : '#fff']);
     });
     cambios.forEach(function (x) {
       x[0].__cenizaColor = [x[0].style.getPropertyValue('color'), x[0].style.getPropertyPriority('color')];
@@ -213,9 +219,10 @@ window.Ceniza = (function () {
     return d.__ceniza || Array.prototype.some.call(d.querySelectorAll('style'), function (s) { return CAPA_NEGRA.test(s.textContent); });
   }
 
-  function vestir(w) {
+  function vestir(w, marca) {
     var d = w.document;
     if (d.__ceniza) return;
+    if (marca) d.documentElement.dataset.ceniza = marca;
     d.__ceniza = true;
     hojas(d);
     var e = d.createElement('style');

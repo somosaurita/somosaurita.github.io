@@ -352,7 +352,7 @@
       if (!f.isConnected) return clearInterval(reloj);
       try {
         var w = MARCAS[id].ventana(f.contentWindow);
-        if (w && window.Ceniza.listo(w)) { window.Ceniza.vestir(w); f.style.opacity = 1; }
+        if (w && window.Ceniza.listo(w)) { window.Ceniza.vestir(w, id); f.style.opacity = 1; }
       } catch (x) { if (window.console) console.error('Tema del panel', x); f.style.opacity = 1; }
       if (Date.now() - desde > 5000) f.style.opacity = 1;
     }, 150);
