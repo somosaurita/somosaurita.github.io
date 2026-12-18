@@ -17,9 +17,15 @@ Este repositorio es público: las claves van solo en los secretos de GitHub, nun
 Los secretos se agregan en GitHub: Settings, Secrets and variables, Actions.
 
 1. **Cloudflare.** Crear la cuenta, abrir Workers una vez para elegir el subdominio `workers.dev` y crear una clave con permiso de edición en Workers Scripts, D1 y lectura de la cuenta. Secretos: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`.
-2. **Llave de administrador.** Secreto `CRM_ADMIN`: 32 letras y números o más, sin espacios. Con ella se entra la primera vez.
+2. **Llave de emergencia.** Secreto `CRM_ADMIN`: 64 letras (a-f) y números. Abre el CRM si fallara el acceso normal.
 3. En Actions, correr «Publicar servidor del CRM». Al terminar, el botón CRM aparece en el hub.
-4. Entrar con la llave y crear en «Canales y equipo» un enlace para cada persona.
+4. Cada persona entra con su mismo usuario y clave de Somos Aurita; la primera vez queda registrada sola, con sus marcas. Quien sale de `llaves.json` pierde el CRM en unos 10 minutos.
+
+Quien administra ve todos los leads, a qué hora entra cada persona y desde qué equipo. Los demás ven sus leads y los que nadie atiende. Cada cuenta puede tener una o varias personas que la atienden: los leads nuevos se reparten por turnos. Cada quien puede conectar su propio WhatsApp y lo que llegue ahí es suyo.
+
+Hay tres embudos: ventas, cruce de pagos y logística. Cuando un lead pasa a «Pago reportado» nace su tarjeta en el cruce de pagos, y cuando pasa a «Preparación y logística», su tarjeta de logística; todo el equipo de la marca las ve. Para marcar un pago como «Cruzado» hace falta el N° de recibo, y el CRM avisa si la referencia ya está en otro pago. Cada cambio queda con quién y cuándo.
+
+La clave nunca llega al servidor: el navegador envía la llave que resulta de ella y el servidor comprueba que abre la entrada de esa persona en `llaves.json`.
 
 Si se cambia un secreto, hay que volver a correr ese flujo.
 

@@ -16,106 +16,168 @@
     <h1>CRM de Somos Aurita</h1>
     <p id="puerta-texto" class="suave"></p>
     <form id="f-llave">
-      <label for="llave">Enlace de acceso</label>
-      <input id="llave" type="password" autocomplete="off" required>
+      <label for="usuario">Usuario</label>
+      <input id="usuario" autocomplete="username" autocapitalize="none" spellcheck="false">
+      <label for="llave">Clave</label>
+      <input id="llave" type="password" autocomplete="current-password" required>
       <p id="puerta-error" class="error" role="alert"></p>
-      <button class="principal">Entrar</button>
+      <button id="b-entrar" class="principal">Entrar</button>
     </form>
   </div>
 </section>
 
 <div id="app" hidden>
-  <aside id="lista">
-    <header>
-      <div class="fila">
-        <h1>Mensajes</h1>
-        <button id="abrir-ajustes" class="plano" hidden>Canales y equipo</button>
-      </div>
-      <div id="redes" class="redes" role="group" aria-label="Red"></div>
-      <div class="fila filtros">
-        <select id="f-canal" aria-label="Cuenta o número"></select>
-        <select id="f-etapa" aria-label="Etapa"></select>
-      </div>
-      <input id="buscar" type="search" placeholder="Buscar cliente o mensaje" aria-label="Buscar">
-    </header>
-    <p id="aviso" class="aviso" role="status" hidden></p>
-    <div id="conversaciones"></div>
-    <button id="mas" class="plano" hidden>Ver más</button>
-  </aside>
-
-  <main id="chat">
-    <div id="vacio" class="centro"><p class="suave">Elige una conversación para leerla y responder.</p></div>
-    <div id="abierto" hidden>
-      <header>
-        <button id="volver" class="plano" aria-label="Volver a la lista">←</button>
-        <div class="quien"><b id="c-nombre"></b><span id="c-canal"></span></div>
-        <button id="ver-ficha" class="plano">Ficha</button>
-      </header>
-      <div id="mensajes" aria-live="polite"></div>
-      <form id="f-enviar">
-        <p id="e-enviar" class="error" role="alert"></p>
-        <textarea id="texto" rows="2" maxlength="1000" placeholder="Escribe tu respuesta" aria-label="Respuesta"></textarea>
-        <div class="fila">
-          <button type="button" id="sugerir" class="plano">Sugerir respuesta</button>
-          <button id="enviar" class="principal">Enviar</button>
-        </div>
-      </form>
+  <nav id="menu" aria-label="CRM">
+    <div id="cuenta">
+      <button id="b-marca" aria-haspopup="true" aria-expanded="false"><b id="marca-nombre"></b><span id="marca-yo"></span></button>
+      <div id="marcas" hidden></div>
     </div>
-  </main>
+    <div id="secciones"></div>
+  </nav>
 
-  <aside id="ficha" hidden>
-    <form id="f-ficha">
-      <div class="fila"><h2>Ficha del cliente</h2><button type="button" id="cerrar-ficha" class="plano" aria-label="Cerrar ficha">✕</button></div>
-      <label for="p-nombre">Nombre</label><input id="p-nombre" maxlength="120">
-      <label for="p-etapa">Etapa</label><select id="p-etapa"></select>
-      <label for="p-asignado">Lo atiende</label><select id="p-asignado"></select>
-      <label for="p-notas">Notas</label><textarea id="p-notas" rows="7" maxlength="4000"></textarea>
-      <p id="e-ficha" class="error" role="status"></p>
-      <button class="principal">Guardar</button>
-    </form>
-  </aside>
+  <div id="zona">
+    <p id="aviso" role="status" hidden></p>
+
+    <section id="s-tablero" class="pagina" hidden>
+      <header class="cabeza"><h1>Tablero</h1>
+        <select id="t-dias" aria-label="Período"><option value="7">Últimos 7 días</option><option value="30" selected>Últimos 30 días</option><option value="90">Últimos 90 días</option><option value="">Todo</option></select>
+      </header>
+      <div id="t-cifras" class="cifras"></div>
+      <div class="dos">
+        <div class="tarjeta"><h2>Embudo de ventas</h2><div id="t-embudo"></div></div>
+        <div class="tarjeta"><h2>De dónde llegan los leads</h2><div class="rueda"><table id="t-origen"></table></div></div>
+      </div>
+      <div class="tarjeta"><h2>Leads de cada persona</h2><div class="rueda"><table id="t-personas"></table></div></div>
+    </section>
+
+    <section id="s-chats" hidden>
+      <aside id="lista">
+        <header>
+          <h1>Conversaciones</h1>
+          <div id="vistas" class="pastillas" role="group" aria-label="Cuáles ver"></div>
+          <div class="fila"><select id="f-canal" aria-label="Cuenta o número"></select><select id="f-etapa" aria-label="Etapa"></select></div>
+          <input id="buscar" type="search" placeholder="Buscar cliente o mensaje" aria-label="Buscar">
+        </header>
+        <div id="conversaciones"></div>
+        <button id="mas" class="plano" hidden>Ver más</button>
+      </aside>
+      <main id="chat">
+        <div id="vacio" class="centro"><p class="suave">Elige una conversación para leerla y responder.</p></div>
+        <div id="abierto" hidden>
+          <header>
+            <button id="volver" class="plano" aria-label="Volver a la lista">←</button>
+            <div class="quien"><b id="c-nombre"></b><span id="c-canal"></span></div>
+            <span id="c-espera"></span>
+            <button id="ver-ficha" class="plano">Ficha</button>
+          </header>
+          <div id="mensajes" aria-live="polite"></div>
+          <form id="f-enviar">
+            <p id="e-enviar" class="error" role="alert"></p>
+            <textarea id="texto" rows="2" maxlength="1000" placeholder="Escribir un mensaje" aria-label="Respuesta"></textarea>
+            <div class="fila"><button type="button" id="sugerir" class="plano">Sugerir respuesta</button><button id="enviar" class="principal">Enviar</button></div>
+          </form>
+        </div>
+      </main>
+      <aside id="ficha" hidden>
+        <div class="fila"><h2>Detalles del lead</h2><button id="cerrar-ficha" class="plano" aria-label="Cerrar ficha">✕</button></div>
+        <dl id="p-origen"></dl>
+        <form id="f-ficha">
+          <label for="p-nombre">Nombre</label><input id="p-nombre" maxlength="120">
+          <label for="p-telefono">Teléfono</label><input id="p-telefono" maxlength="40" inputmode="tel">
+          <label for="p-correo">Correo</label><input id="p-correo" maxlength="120" inputmode="email">
+          <label for="p-etapa">Etapa</label><select id="p-etapa"></select>
+          <label for="p-estado">Estado</label><select id="p-estado"></select>
+          <label for="p-valor">Valor en USD</label><input id="p-valor" type="number" min="0" step="0.01" inputmode="decimal">
+          <label for="p-asignado">Lo atiende</label><select id="p-asignado"></select>
+          <p id="e-ficha" class="error" role="status"></p>
+          <button class="principal">Guardar</button>
+        </form>
+        <h3>Notas</h3>
+        <form id="f-nota" class="nota-nueva"><textarea id="p-nota" rows="2" maxlength="2000" aria-label="Nota nueva" required></textarea><button class="plano">Añadir nota</button></form>
+        <ul id="p-notas" class="notas"></ul>
+      </aside>
+    </section>
+
+    <section id="s-contactos" class="pagina" hidden>
+      <header class="cabeza"><h1>Contactos <span id="k-cuenta" class="cuenta"></span></h1><input id="k-buscar" type="search" placeholder="Buscar contacto" aria-label="Buscar contacto"></header>
+      <div class="tarjeta rueda"><table id="k-tabla"></table></div>
+    </section>
+
+    <section id="s-embudos" class="pagina alto" hidden>
+      <header class="cabeza">
+        <h1>Oportunidades</h1>
+        <div id="o-embudos" class="pastillas" role="group" aria-label="Embudo"></div>
+        <select id="o-estado" aria-label="Estado"></select>
+        <input id="o-buscar" type="search" placeholder="Buscar" aria-label="Buscar en el embudo">
+        <button id="o-nueva" class="principal">Añadir</button>
+      </header>
+      <div id="columnas"></div>
+    </section>
+
+    <section id="s-equipo" class="pagina" hidden>
+      <header class="cabeza"><h1>Equipo</h1></header>
+      <p class="suave">Quien tiene usuario en Somos Aurita entra aquí con su misma clave y aparece la primera vez que abre el CRM.</p>
+      <p id="e-equipo" class="error" role="alert"></p>
+      <div class="tarjeta rueda"><table id="q-tabla"></table></div>
+    </section>
+
+    <section id="s-ajustes" class="pagina" hidden>
+      <header class="cabeza"><h1>Configuración</h1></header>
+      <p id="e-ajustes" class="error" role="alert"></p>
+      <h2>Conectar redes</h2>
+      <div class="redes">
+        <form id="f-wa" class="tarjeta">
+          <h3>WhatsApp</h3><p class="suave" id="wa-texto"></p>
+          <label for="n-wa">Nombre del número</label><input id="n-wa" maxlength="60" placeholder="Ventas 1" required>
+          <button class="principal">Mostrar QR</button>
+          <div id="qr" hidden><img id="qr-img" alt="Código QR para vincular WhatsApp" hidden><p id="qr-texto" role="status"></p></div>
+        </form>
+        <form id="f-meta" class="tarjeta solo-admin">
+          <h3>Instagram y Facebook</h3><p class="suave">Una sola clave conecta la página y su Instagram.</p>
+          <label for="n-meta">Clave de la página</label><input id="n-meta" type="password" autocomplete="off" required>
+          <button class="principal">Conectar</button><div id="paginas"></div>
+        </form>
+        <div class="tarjeta solo-admin">
+          <h3>TikTok</h3><p class="suave">Se puede conectar cuando TikTok apruebe la aplicación.</p>
+          <button id="n-tiktok" class="principal">Conectar</button>
+        </div>
+      </div>
+      <h2>Cuentas conectadas</h2>
+      <div id="l-canales" class="tarjeta"></div>
+    </section>
+  </div>
 </div>
 
-<dialog id="ajustes" aria-labelledby="t-ajustes">
-  <div class="fila"><h2 id="t-ajustes">Canales y equipo</h2><button id="cerrar-ajustes" class="plano" aria-label="Cerrar">✕</button></div>
-  <p id="e-ajustes" class="error" role="alert"></p>
-
-  <h3>Cuentas conectadas</h3>
-  <ul id="l-canales" class="tabla"></ul>
-
-  <h3>Conectar una cuenta</h3>
-  <label for="n-marca">Marca</label>
-  <select id="n-marca"><option value="aura">AURA MARKET</option><option value="italiana">Italiana de Fragancias</option></select>
-
-  <form id="f-wa">
-    <label for="n-wa">Número de WhatsApp: ponle un nombre (por ejemplo, Ventas 1)</label>
-    <div class="fila"><input id="n-wa" maxlength="60" required><button class="principal">Mostrar QR</button></div>
-  </form>
-  <div id="qr" hidden><img id="qr-img" alt="Código QR para vincular WhatsApp" hidden><p id="qr-texto" role="status"></p></div>
-
-  <form id="f-meta">
-    <label for="n-meta">Instagram y Facebook: pega la clave de la página</label>
-    <div class="fila"><input id="n-meta" type="password" autocomplete="off" required><button class="principal">Conectar</button></div>
-    <div id="paginas"></div>
-  </form>
-
-  <p class="fila"><span>TikTok (cuando aprueben la app)</span><button id="n-tiktok" class="plano">Conectar TikTok</button></p>
-
-  <h3>Equipo</h3>
-  <ul id="l-equipo" class="tabla"></ul>
-  <form id="f-usuario">
-    <label for="n-usuario">Agregar a una persona</label>
-    <input id="n-usuario" maxlength="60" placeholder="Nombre" required>
-    <div class="fila marcas">
-      <label><input type="checkbox" value="aura"> AURA</label>
-      <label><input type="checkbox" value="italiana"> Italiana</label>
-      <label><input type="checkbox" id="n-admin"> Administra</label>
-      <button class="principal">Crear enlace</button>
+<dialog id="d-tarjeta" aria-labelledby="d-titulo">
+  <form id="f-tarjeta">
+    <div class="fila"><h2 id="d-titulo"></h2><button type="button" id="d-cerrar" class="plano" aria-label="Cerrar">✕</button></div>
+    <p id="d-repetido" class="alerta" hidden></p>
+    <div class="rejilla">
+      <div class="ancho"><label for="d-nombre">Cliente</label><input id="d-nombre" maxlength="120" required></div>
+      <div><label for="d-op">N° de OP</label><input id="d-op" maxlength="120"></div>
+      <div><label for="d-etapa">Etapa</label><select id="d-etapa"></select></div>
+      <div class="de-pago"><label for="d-tipo_pago">Tipo de pago</label><select id="d-tipo_pago"></select></div>
+      <div class="de-pago"><label for="d-metodo">Método de pago</label><select id="d-metodo"></select></div>
+      <div><label for="d-valor">Monto USD</label><input id="d-valor" type="number" min="0" step="0.01" inputmode="decimal"></div>
+      <div class="de-pago"><label for="d-tasa">Tasa</label><input id="d-tasa" type="number" min="0" step="any" inputmode="decimal"></div>
+      <div class="de-pago"><label for="d-monto_bs">Monto Bs</label><input id="d-monto_bs" type="number" min="0" step="0.01" inputmode="decimal"></div>
+      <div class="de-pago"><label for="d-referencia">Referencia</label><input id="d-referencia" maxlength="120"></div>
+      <div><label for="d-asesor">Asesor</label><select id="d-asesor"></select></div>
+      <div class="de-pago"><label for="d-recibo">N° de recibo del cruce</label><input id="d-recibo" maxlength="120" placeholder="RCBN"></div>
+      <div class="de-pago"><label for="d-comision">Comisión Bs</label><input id="d-comision" type="number" min="0" step="0.01" inputmode="decimal"></div>
     </div>
-    <div id="enlace" hidden><label for="enlace-texto">Envíale este enlace solo a esa persona. No se vuelve a mostrar.</label><input id="enlace-texto" readonly></div>
+    <p id="d-error" class="error" role="alert"></p>
+    <div class="fila"><button type="button" id="d-quitar" class="plano peligro">Quitar</button><button type="button" id="d-chat" class="plano">Ver chat</button><button class="principal">Guardar</button></div>
   </form>
+  <div id="d-mas">
+    <div class="de-pago"><h3>Comprobante</h3><a id="d-foto" target="_blank" rel="noopener" hidden><img alt="Comprobante de pago"></a><label for="d-archivo">Subir foto</label><input id="d-archivo" type="file" accept="image/*"></div>
+    <h3>Notas</h3>
+    <form id="d-fnota" class="nota-nueva"><textarea id="d-nota" rows="2" maxlength="2000" aria-label="Nota nueva" required></textarea><button class="plano">Añadir nota</button></form>
+    <ul id="d-notas" class="notas"></ul>
+  </div>
 </dialog>
 
+<script src="acceso.js"></script>
 <script src="crm.js"></script>
 </body>
 </html>

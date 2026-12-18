@@ -1,67 +1,103 @@
 // CRM de Somos Aurita: recibe los mensajes de las redes, los guarda y los entrega a la pantalla del equipo.
-import { sha256, iguales, aleatoria, descifrar } from './cripto.js';
-import { guardarMensaje } from './datos.js';
+import { sha256, iguales, descifrar } from './cripto.js';
+import { Falla, exigir } from './falla.js';
+import { guardarMensaje, anotar, notasDe } from './datos.js';
+import * as acceso from './acceso.js';
+import * as tarjetas from './tarjetas.js';
 import * as meta from './meta.js';
 import * as whatsapp from './whatsapp.js';
 import * as tiktok from './tiktok.js';
 
 const MARCAS = ['aura', 'italiana'];
-const ETAPAS = ['nuevo', 'interesado', 'cotizado', 'seguimiento', 'compró', 'perdido'];
+const ETAPAS = ['Lead entrante', 'Diagnóstico y calificación', 'Cotización entregada', 'Datos de envío y orden', 'Pendiente de pago',
+  'Pago reportado', 'Preparación y logística', 'Despachado', 'Posventa y recompra'];
+const ESTADOS = ['abierto', 'ganado', 'perdido', 'abandonado'];
 const ENVIAR = { instagram: meta.enviar, facebook: meta.enviar, whatsapp: whatsapp.enviar, tiktok: tiktok.enviar };
 
-class Falla extends Error {
-  constructor(estado, mensaje) { super(mensaje); this.estado = estado; }
-}
-const exigir = (ok, estado, mensaje) => { if (!ok) throw new Falla(estado, mensaje); };
 const huecos = (l) => l.map(() => '?').join(',');
 
 async function quien(env, req) {
   const llave = (req.headers.get('authorization') || '').replace(/^Bearer /, '');
-  exigir(llave.length >= 32, 401, 'Necesitas tu enlace de acceso.');
+  exigir(llave.length >= 32, 401, 'Entra con tu usuario de Somos Aurita.');
   const hash = await sha256(llave);
-  if (env.CRM_ADMIN && iguales(hash, await sha256(env.CRM_ADMIN))) return { nombre: 'Administrador', marcas: MARCAS, admin: true };
-  const u = await env.DB.prepare('SELECT nombre, marcas, admin FROM usuarios WHERE llave_hash=? AND activo=1').bind(hash).first();
-  exigir(u, 401, 'Tu acceso ya no sirve. Pide un enlace nuevo.');
-  return { nombre: u.nombre, marcas: u.marcas.split(','), admin: !!u.admin };
+  if (env.CRM_ADMIN && iguales(hash, await sha256(env.CRM_ADMIN))) return { usuario: '', nombre: 'Administrador', marcas: MARCAS, admin: true };
+  const u = await acceso.persona(env, hash);
+  exigir(u, 401, 'Entra de nuevo con tu usuario de Somos Aurita.');
+  return u;
 }
 
-/** Toda conversación se busca junto con la marca de su canal: nadie abre la de una marca que no le toca. */
+/** Lo que cada quien puede ver: su marca y, si no administra, sus leads y los que nadie atiende todavía. */
+function alcance(u) {
+  const f = [`c.marca IN (${huecos(u.marcas)})`, 'c.activo=1'], v = [...u.marcas];
+  if (!u.admin) { f.push("v.asignado IN ('',?)"); v.push(u.usuario); }
+  return { f, v };
+}
+
 async function buscarConversacion(env, u, id) {
+  const { f, v } = alcance(u);
   const c = await env.DB.prepare(`SELECT v.*, c.tipo, c.marca, c.nombre AS canal, c.datos, c.ext_id AS canal_ext FROM conversaciones v
-    JOIN canales c ON c.id=v.canal_id WHERE v.id=? AND c.activo=1 AND c.marca IN (${huecos(u.marcas)})`).bind(Number(id), ...u.marcas).first();
+    JOIN canales c ON c.id=v.canal_id WHERE v.id=? AND ${f.join(' AND ')}`).bind(Number(id), ...v).first();
   exigir(c, 404, 'No encontré esa conversación.');
+  return c;
+}
+
+/** Una cuenta la maneja un administrador o quien la conectó. */
+async function buscarCanal(env, u, cual, valor) {
+  const c = await env.DB.prepare(`SELECT * FROM canales WHERE ${cual}=? AND activo=1`).bind(valor).first();
+  exigir(c && (u.admin || (u.usuario && c.abrio === u.usuario)), 404, 'No encontré esa cuenta.');
   return c;
 }
 
 const ultimos = async (env, conv, n) =>
   (await env.DB.prepare('SELECT id, entrante, texto, adjunto, autor, fecha FROM mensajes WHERE conv_id=? ORDER BY fecha DESC, id DESC LIMIT ?').bind(conv, n).all()).results.reverse();
 
+async function atiendeMarca(env, usuario, marca) {
+  const x = await env.DB.prepare('SELECT marcas FROM personas WHERE usuario=? AND activo=1').bind(usuario).first();
+  return !!x && x.marcas.split(',').includes(marca);
+}
+
 const RUTAS = {
   'GET yo': async (env, u) => ({
     ...u,
-    etapas: ETAPAS,
-    canales: (await env.DB.prepare(`SELECT id, marca, tipo, nombre FROM canales WHERE activo=1 AND marca IN (${huecos(u.marcas)}) ORDER BY marca, tipo, nombre`).bind(...u.marcas).all()).results,
-    equipo: (await env.DB.prepare('SELECT nombre, marcas FROM usuarios WHERE activo=1 ORDER BY nombre').all()).results
-      .filter((x) => x.marcas.split(',').some((m) => u.marcas.includes(m))).map((x) => x.nombre),
+    embudos: { ventas: ETAPAS, ...tarjetas.EMBUDOS },
+    estados: ESTADOS,
+    tiposPago: tarjetas.TIPOS,
+    metodos: tarjetas.METODOS,
+    canales: (await env.DB.prepare(`SELECT id, marca, tipo, nombre, abrio, atiende FROM canales WHERE activo=1 AND marca IN (${huecos(u.marcas)}) ORDER BY marca, tipo, nombre`).bind(...u.marcas).all()).results
+      .map((c) => ({ ...c, atiende: c.atiende ? c.atiende.split(',') : [] })),
+    equipo: (await env.DB.prepare('SELECT usuario, nombre, marcas FROM personas WHERE activo=1 ORDER BY nombre').all()).results
+      .map((x) => ({ ...x, marcas: x.marcas.split(',') })).filter((x) => x.marcas.some((m) => u.marcas.includes(m))),
   }),
 
   // Consulta barata: la pantalla solo vuelve a pedir la lista cuando este número cambia.
-  'GET cambio': async (env) => ({ cambio: (await env.DB.prepare('SELECT MAX(cambio) AS n FROM conversaciones').first()).n || 0 }),
+  'GET cambio': async (env) => ({ cambio: (await env.DB.prepare('SELECT MAX(IFNULL((SELECT MAX(cambio) FROM conversaciones),0), IFNULL((SELECT MAX(cambio) FROM tarjetas),0)) AS n').first()).n }),
 
   'GET conversaciones': async (env, u, p) => {
-    const filtros = [`c.marca IN (${huecos(u.marcas)})`, 'c.activo=1'], v = [...u.marcas];
-    for (const [k, col] of [['marca', 'c.marca'], ['tipo', 'c.tipo'], ['canal', 'c.id'], ['etapa', 'v.etapa'], ['asignado', 'v.asignado']])
+    const { f: filtros, v } = alcance(u);
+    for (const [k, col] of [['marca', 'c.marca'], ['tipo', 'c.tipo'], ['canal', 'c.id'], ['etapa', 'v.etapa'], ['estado', 'v.estado'], ['asignado', 'v.asignado']])
       if (p.get(k)) { filtros.push(col + '=?'); v.push(p.get(k)); }
+    if (p.get('sinleer')) filtros.push('v.sin_leer>0');
+    if (p.get('espera')) filtros.push('v.espera>0');
     const b = (p.get('buscar') || '').toLowerCase();
     if (b) { filtros.push('(instr(lower(v.nombre),?)>0 OR instr(lower(v.ultimo_texto),?)>0)'); v.push(b, b); }
     if (Number(p.get('antes'))) { filtros.push('v.ultimo<?'); v.push(Number(p.get('antes'))); }
-    return (await env.DB.prepare(`SELECT v.id, v.nombre, v.etapa, v.asignado, v.sin_leer, v.ultimo, v.ultimo_texto, c.tipo, c.marca, c.nombre AS canal
-      FROM conversaciones v JOIN canales c ON c.id=v.canal_id WHERE ${filtros.join(' AND ')} ORDER BY v.ultimo DESC LIMIT 50`).bind(...v).all()).results;
+    return (await env.DB.prepare(`SELECT v.id, v.nombre, v.etapa, v.asignado, v.sin_leer, v.ultimo, v.ultimo_texto, v.creado, v.valor, v.anuncio, v.estado, v.telefono, v.espera, c.tipo, c.marca, c.nombre AS canal
+      FROM conversaciones v JOIN canales c ON c.id=v.canal_id WHERE ${filtros.join(' AND ')} ORDER BY v.ultimo DESC LIMIT ${p.get('muchas') ? 300 : 50}`).bind(...v).all()).results;
+  },
+
+  // Un solo resumen del que la pantalla saca el embudo, los leads por origen y los de cada persona.
+  'GET tablero': async (env, u, p) => {
+    const { f, v } = alcance(u), dias = Number(p.get('dias'));
+    if (p.get('marca')) { f.push('c.marca=?'); v.push(p.get('marca')); }
+    if (dias) { f.push('v.creado>=?'); v.push(Date.now() - dias * 86400000); }
+    return (await env.DB.prepare(`SELECT c.tipo, c.nombre AS canal, v.anuncio, v.etapa, v.asignado, v.estado, COUNT(*) AS n, SUM(v.valor) AS valor,
+        SUM(v.espera>0) AS esperan, SUM(v.espera>0 AND v.espera<${Date.now() - 900000}) AS atrasados, SUM(v.respuesta) AS respuesta, SUM(v.respuesta>0) AS respondidos
+      FROM conversaciones v JOIN canales c ON c.id=v.canal_id WHERE ${f.join(' AND ')} GROUP BY 1,2,3,4,5,6`).bind(...v).all()).results;
   },
 
   'GET conversacion': async (env, u, p) => {
     const { datos, canal_ext, ext_id, ...c } = await buscarConversacion(env, u, p.get('id'));
-    return { ...c, mensajes: await ultimos(env, c.id, 80) };
+    return { ...c, mensajes: await ultimos(env, c.id, 80), notas: await notasDe(env, 'lead', c.id) };
   },
 
   'POST leido': async (env, u, p, b) => {
@@ -72,13 +108,36 @@ const RUTAS = {
 
   'POST ficha': async (env, u, p, b) => {
     const c = await buscarConversacion(env, u, b.id);
-    const n = { etapa: c.etapa, asignado: c.asignado, notas: c.notas, nombre: c.nombre };
-    for (const k in n) if (typeof b[k] === 'string') n[k] = b[k].slice(0, k === 'notas' ? 4000 : 120);
+    const n = { etapa: c.etapa, estado: c.estado, asignado: c.asignado, nombre: c.nombre, telefono: c.telefono, correo: c.correo };
+    for (const k in n) if (typeof b[k] === 'string') n[k] = b[k].trim().slice(0, 120);
+    exigir(ESTADOS.includes(n.estado), 400, 'Ese estado no existe.');
     exigir(ETAPAS.includes(n.etapa), 400, 'Esa etapa no existe.');
-    await env.DB.prepare('UPDATE conversaciones SET etapa=?, asignado=?, notas=?, nombre=?, cambio=? WHERE id=?')
-      .bind(n.etapa, n.asignado, n.notas, n.nombre, Date.now(), c.id).run();
+    const valor = b.valor === undefined ? c.valor : Number(b.valor);
+    exigir(valor >= 0 && valor < 1e7, 400, 'Revisa el monto.');
+    if (n.asignado && n.asignado !== c.asignado) exigir(await atiendeMarca(env, n.asignado, c.marca), 400, 'Esa persona no atiende esta marca.');
+    await env.DB.prepare('UPDATE conversaciones SET etapa=?, estado=?, asignado=?, nombre=?, telefono=?, correo=?, valor=?, cambio=? WHERE id=?')
+      .bind(n.etapa, n.estado, n.asignado, n.nombre, n.telefono, n.correo, valor, Date.now(), c.id).run();
+    const cambios = [n.etapa !== c.etapa && `Etapa: ${n.etapa}`, n.estado !== c.estado && `Estado: ${n.estado}`, n.asignado !== c.asignado && `Lo atiende: ${n.asignado || 'nadie'}`].filter(Boolean);
+    if (cambios.length) await anotar(env, 'lead', c.id, u.nombre, cambios.join(' · '), 1);
+    // Como en Next: al reportar el pago nace su cruce, y al preparar el pedido nace su logística.
+    const nace = n.etapa !== c.etapa && { 'Pago reportado': 'pagos', 'Preparación y logística': 'logistica' }[n.etapa];
+    if (nace) return { ok: true, creada: await tarjetas.nacer(env, u, nace, { ...c, ...n, valor }) };
     return { ok: true };
   },
+
+  'POST nota': async (env, u, p, b) => {
+    const texto = String(b.texto || '').trim().slice(0, 2000);
+    exigir(texto, 400, 'Escribe la nota.');
+    const ref = b.de === 'tarjeta' ? (await tarjetas.buscar(env, u, b.id)).id : (await buscarConversacion(env, u, b.id)).id;
+    await anotar(env, b.de === 'tarjeta' ? 'tarjeta' : 'lead', ref, u.nombre, texto);
+    return { ok: true };
+  },
+
+  'GET tarjetas': tarjetas.lista,
+  'GET tarjeta': tarjetas.abrir,
+  'POST tarjeta': tarjetas.guardar,
+  'POST quitar-tarjeta': tarjetas.quitar,
+  'POST comprobante': tarjetas.ponerComprobante,
 
   'POST enviar': async (env, u, p, b) => {
     const c = await buscarConversacion(env, u, b.id), texto = String(b.texto || '').trim();
@@ -92,6 +151,8 @@ const RUTAS = {
     await guardarMensaje(env, { id: c.canal_id }, { id, contacto: c.ext_id, entrante: false, texto, autor: u.nombre });
     // Si el aviso del propio mensaje llegó antes, igual queda el nombre de quien respondió.
     await env.DB.prepare("UPDATE mensajes SET autor=? WHERE conv_id=? AND ext_id=? AND autor=''").bind(u.nombre, c.id, id).run();
+    // Un lead sin dueño queda con la primera persona que le responde.
+    if (u.usuario) await env.DB.prepare("UPDATE conversaciones SET asignado=? WHERE id=? AND asignado=''").bind(u.usuario, c.id).run();
     return { ok: true };
   },
 
@@ -112,46 +173,57 @@ const RUTAS = {
     }).catch(() => { throw new Falla(503, 'La sugerencia no está disponible ahora.'); });
     return { texto: String(r.response || '').trim() };
   },
+
+  // Cada quien puede abrir su propio WhatsApp: los leads que lleguen ahí son suyos.
+  'POST conectar-whatsapp': async (env, u, p, b, origen) => {
+    const nombre = String(b.nombre || '').trim().slice(0, 60);
+    exigir(nombre, 400, 'Ponle un nombre al número.');
+    const r = await whatsapp.agregar(env, b.marca, nombre, origen);
+    await env.DB.prepare("UPDATE canales SET abrio=?, atiende=? WHERE tipo='whatsapp' AND ext_id=?").bind(u.usuario, u.admin ? '' : u.usuario, r.sesion).run();
+    return r;
+  },
+
+  'GET whatsapp': async (env, u, p) => {
+    const c = p.get('sesion') ? await buscarCanal(env, u, 'ext_id', p.get('sesion')) : await buscarCanal(env, u, 'id', Number(p.get('id')));
+    exigir(c.tipo === 'whatsapp', 404, 'No encontré ese número.');
+    return whatsapp.estado(env, c.ext_id);
+  },
+
+  'POST quitar-canal': async (env, u, p, b) => {
+    const c = await buscarCanal(env, u, 'id', Number(b.id));
+    if (c.tipo === 'whatsapp') await whatsapp.quitar(env, c.ext_id);
+    await env.DB.prepare('UPDATE canales SET activo=0 WHERE id=?').bind(c.id).run();
+    return { ok: true };
+  },
 };
 
 const ADMIN = {
-  'GET usuarios': async (env) => (await env.DB.prepare('SELECT id, nombre, marcas, admin FROM usuarios WHERE activo=1 ORDER BY nombre').all()).results,
-
-  'POST usuario': async (env, u, p, b) => {
-    const marcas = MARCAS.filter((m) => (b.marcas || []).includes(m)), nombre = String(b.nombre || '').trim().slice(0, 60);
-    exigir(nombre && marcas.length, 400, 'Falta el nombre o la marca.');
-    const llave = aleatoria();
-    await env.DB.prepare('INSERT INTO usuarios (nombre, marcas, admin, llave_hash, creado) VALUES (?,?,?,?,?)')
-      .bind(nombre, marcas.join(','), b.admin === true ? 1 : 0, await sha256(llave), Date.now()).run();
-    return { enlace: env.ORIGEN + '/crm/#llave=' + llave };
+  // Quién entra, desde qué equipo y cuándo.
+  'GET personas': async (env) => {
+    const s = (await env.DB.prepare(`SELECT usuario, equipo, creado, visto FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY usuario ORDER BY creado DESC) AS n FROM sesiones) WHERE n<=5`).all()).results;
+    return (await env.DB.prepare('SELECT usuario, nombre, marcas, admin FROM personas WHERE activo=1 ORDER BY nombre').all()).results
+      .map((x) => ({ ...x, marcas: x.marcas.split(','), admin: !!x.admin, sesiones: s.filter((y) => y.usuario === x.usuario).map(({ usuario, ...y }) => y) }));
   },
 
-  'POST quitar-usuario': async (env, u, p, b) => {
-    await env.DB.prepare('UPDATE usuarios SET activo=0 WHERE id=?').bind(Number(b.id)).run();
+  'POST persona': async (env, u, p, b) => {
+    const nombre = String(b.nombre || '').trim().slice(0, 60);
+    exigir(nombre, 400, 'Falta el nombre.');
+    exigir(b.usuario !== u.usuario || b.admin === true, 400, 'No puedes quitarte la administración a ti mismo.');
+    const r = await env.DB.prepare('UPDATE personas SET nombre=?, admin=? WHERE usuario=?').bind(nombre, b.admin === true ? 1 : 0, String(b.usuario)).run();
+    exigir(r.meta.changes, 404, 'Esa persona todavía no ha entrado.');
+    return { ok: true };
+  },
+
+  // Quiénes reciben los leads de una cuenta. Con varias personas se reparten por turnos.
+  'POST canal': async (env, u, p, b) => {
+    const c = await buscarCanal(env, u, 'id', Number(b.id)), lista = [...new Set((b.atiende || []).map(String))];
+    for (const x of lista) exigir(await atiendeMarca(env, x, c.marca), 400, 'Esa persona no atiende esta marca.');
+    await env.DB.prepare('UPDATE canales SET atiende=? WHERE id=?').bind(lista.join(','), c.id).run();
     return { ok: true };
   },
 
   'POST conectar-meta': (env, u, p, b) => meta.conectar(env, b.marca, String(b.token || '').trim(), b.pagina),
   'POST conectar-tiktok': (env, u, p, b, origen) => tiktok.enlace(env, b.marca, origen),
-  'POST conectar-whatsapp': (env, u, p, b, origen) => {
-    const nombre = String(b.nombre || '').trim().slice(0, 60);
-    exigir(nombre, 400, 'Ponle un nombre al número.');
-    return whatsapp.agregar(env, b.marca, nombre, origen);
-  },
-
-  'GET whatsapp': async (env, u, p) => {
-    const c = await env.DB.prepare("SELECT ext_id FROM canales WHERE tipo='whatsapp' AND activo=1 AND (id=? OR ext_id=?)").bind(Number(p.get('id')) || 0, p.get('sesion') || '').first();
-    exigir(c, 404, 'No encontré ese número.');
-    return whatsapp.estado(env, c.ext_id);
-  },
-
-  'POST quitar-canal': async (env, u, p, b) => {
-    const c = await env.DB.prepare('SELECT * FROM canales WHERE id=? AND activo=1').bind(Number(b.id)).first();
-    exigir(c, 404, 'No encontré ese canal.');
-    if (c.tipo === 'whatsapp') await whatsapp.quitar(env, c.ext_id);
-    await env.DB.prepare('UPDATE canales SET activo=0 WHERE id=?').bind(c.id).run();
-    return { ok: true };
-  },
 };
 
 async function atender(req, env, ctx) {
@@ -160,13 +232,18 @@ async function atender(req, env, ctx) {
   if (post && ruta === '/entrada/whatsapp') return whatsapp.recibir(env, req);
   if (post && ruta === '/entrada/tiktok') return tiktok.recibir(env, req);
   if (ruta === '/tiktok/vuelta') return tiktok.vuelta(env, url);
+  if (post && ruta === '/api/entrar') {
+    const s = await acceso.entrar(env, await req.json().catch(() => ({})), req.headers.get('user-agent'));
+    exigir(s, 401, 'Usuario o clave incorrectos.');
+    return Response.json(s);
+  }
   const clave = req.method + ' ' + ruta.replace(/^\/api\//, '');
   const soloAdmin = Object.hasOwn(ADMIN, clave);
   exigir(ruta.startsWith('/api/') && (soloAdmin || Object.hasOwn(RUTAS, clave)), 404, 'No existe.');
   const u = await quien(env, req);
   exigir(!soloAdmin || u.admin, 403, 'Solo un administrador puede hacer eso.');
   const cuerpo = post ? await req.json().catch(() => ({})) : {};
-  if (clave.startsWith('POST conectar-')) exigir(MARCAS.includes(cuerpo.marca), 400, 'Elige la marca.');
+  if (clave.startsWith('POST conectar-')) exigir(u.marcas.includes(cuerpo.marca), 400, 'Elige una de tus marcas.');
   return Response.json(await (soloAdmin ? ADMIN : RUTAS)[clave](env, u, url.searchParams, cuerpo, url.origin));
 }
 

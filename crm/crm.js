@@ -2,9 +2,22 @@
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var REDES = { whatsapp: 'WhatsApp', instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok' };
-  var MARCAS = { aura: 'AURA', italiana: 'Italiana' };
-  var LLAVE = 'aurita_crm_llave';
-  var servidor = '', yo = null, red = '', abierta = null, cambio = -1, lista = [], relojQr = 0, turno = 0;
+  var MARCAS = { aura: 'AURA MARKET', italiana: 'Italiana de Fragancias' };
+  var CORTAS = { aura: 'AURA', italiana: 'Italiana' };
+  var EMBUDOS = { ventas: 'Ventas', pagos: 'Cruce de pagos', logistica: 'Logística' };
+  var ESTADOS = { abierto: 'Abierto', ganado: 'Ganado', perdido: 'Perdido', abandonado: 'Abandonado' };
+  var VISTAS = [['', 'Todo'], ['sinleer', 'No leído'], ['espera', 'Por responder'], ['mias', 'Míos']];
+  var SECCIONES = [
+    ['tablero', 'Tablero', 'M4 4h7v7H4zM13 4h7v4h-7zM13 11h7v9h-7zM4 14h7v6H4z', 'Tablero'],
+    ['chats', 'Conversaciones', 'M4 5h16v11H9l-5 4z', 'Chats'],
+    ['contactos', 'Contactos', 'M5 3h14v18H5zM9 17c0-4 6-4 6 0M12 11.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4z', 'Clientes'],
+    ['embudos', 'Oportunidades', 'M3 5h18l-7 8v7l-4-2v-5z', 'Embudos'],
+    ['equipo', 'Equipo', 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20c0-6 12-6 12 0M16 5.5a3 3 0 0 1 0 5.5M18 14c2 .7 3 2.500 3 5', 'Equipo'],
+    ['ajustes', 'Configuración', 'M4 7h9M17 7h3M4 17h3M11 17h9M15 9.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM9 19.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z', 'Ajustes']
+  ];
+  var LLAVE = AccesoCrm.LLAVE, MARCA = 'aurita_crm_marca';
+  var servidor = '', yo = null, marca = '', seccion = '', vista = '', embudo = 'ventas', abierta = null, tarjeta = null;
+  var cambio = -1, lista = [], fichas = [], relojQr = 0, turno = 0, ocupado = false;
 
   // Todo lo que escribe un cliente entra como texto, nunca como HTML.
   function crear(etiqueta, clase, texto) {
@@ -13,15 +26,41 @@
     if (texto !== undefined) e.textContent = texto;
     return e;
   }
+  function con(e) { [].slice.call(arguments, 1).forEach(function (h) { if (h) e.appendChild(h); }); return e; }
   function opciones(select, pares, valor) {
     select.textContent = '';
     pares.forEach(function (p) { var o = crear('option', '', p[1]); o.value = p[0]; select.appendChild(o); });
     select.value = valor || '';
   }
-  function mayuscula(t) { return t.charAt(0).toUpperCase() + t.slice(1); }
+  function iguales(l) { return l.map(function (x) { return [x, x]; }); }
+  function pastillas(caja, pares, actual, alTocar) {
+    caja.textContent = '';
+    pares.forEach(function (p) {
+      var b = crear('button', '', p[1]);
+      b.setAttribute('aria-pressed', p[0] === actual);
+      b.onclick = function () { alTocar(p[0]); };
+      caja.appendChild(b);
+    });
+  }
   function hora(n) {
     var d = new Date(n), hoy = new Date().toDateString() === d.toDateString();
     return d.toLocaleString('es-VE', hoy ? { hour: 'numeric', minute: '2-digit' } : { day: 'numeric', month: 'short' });
+  }
+  function fecha(n) { return new Date(n).toLocaleString('es-VE', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }); }
+  function dinero(n) { return '$' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function bolivares(n) { return 'Bs ' + Number(n || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function duracion(ms) { var m = Math.round(ms / 60000); return m < 1 ? '< 1 min' : m < 60 ? m + ' min' : m < 1440 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' d'; }
+  function iniciales(n) { return (String(n).split(' · ')[0].match(/[\p{L}\p{N}]+/gu) || ['?']).slice(0, 2).map(function (x) { return Array.from(x)[0]; }).join('').toUpperCase(); }
+  function cara(nombre, chica) { var c = crear('span', 'cara' + (chica ? ' chica' : ''), iniciales(nombre)); c.title = nombre; return c; }
+  function nombreDe(usuario) { var x = yo.equipo.filter(function (p) { return p.usuario === usuario; })[0]; return x ? x.nombre : usuario; }
+  function companeros() { return yo.equipo.filter(function (p) { return p.marcas.indexOf(marca) >= 0; }); }
+  function origen(c) { return REDES[c.tipo] + ' · ' + c.canal; }
+  // Igual que en Next: avisa a los 5 minutos y marca atraso a los 15.
+  function reloj(desde) {
+    if (!desde) return null;
+    var ms = Date.now() - desde, e = crear('span', 'reloj' + (ms > 900000 ? ' tarde' : ms > 300000 ? ' pronto' : ''), duracion(ms));
+    e.title = 'Tiempo esperando respuesta';
+    return e;
   }
 
   function pedir(metodo, ruta, cuerpo) {
@@ -31,7 +70,7 @@
       body: cuerpo && JSON.stringify(cuerpo)
     }).catch(function () { throw new Error('Sin conexión. Revisa tu internet.'); }).then(function (r) {
       return r.json().then(function (j) {
-        if (r.status === 401) { localStorage.removeItem(LLAVE); puerta(j.error); }
+        if (r.status === 401) { localStorage.removeItem(LLAVE); yo = null; puerta(); }
         if (!r.ok) throw new Error(j.error || 'Algo falló. Intenta de nuevo.');
         return j;
       });
@@ -43,76 +82,173 @@
     donde.textContent = '';
     return tarea().catch(function (e) { donde.textContent = e.message; }).then(function () { boton.disabled = false; });
   }
+  function avisar(e) { $('aviso').textContent = e.message; $('aviso').hidden = false; }
 
   function puerta(error) {
     $('app').hidden = true;
     $('puerta').hidden = false;
     $('f-llave').hidden = !servidor;
-    $('puerta-texto').textContent = servidor ? 'Abre el enlace que te dio el administrador, o pégalo aquí. Solo hace falta una vez en este dispositivo.' : 'El CRM todavía no está encendido.';
+    $('puerta-texto').textContent = servidor ? 'Usa tu mismo usuario y clave de Somos Aurita. Solo hace falta una vez en este dispositivo.' : 'El CRM todavía no está encendido.';
+    if (!$('usuario').value) $('usuario').value = localStorage.getItem('hub_usuario') || '';
     $('puerta-error').textContent = error || '';
   }
 
-  /* ---------- lista ---------- */
-  function pintarRedes() {
-    var hay = {};
-    yo.canales.forEach(function (c) { hay[c.tipo] = 1; });
-    $('redes').textContent = '';
-    [''].concat(Object.keys(REDES).filter(function (t) { return hay[t]; })).forEach(function (t) {
-      var b = crear('button', '', t ? REDES[t] : 'Todas');
-      b.setAttribute('aria-pressed', t === red);
-      b.onclick = function () { red = t; pintarRedes(); cargarLista(); };
-      $('redes').appendChild(b);
+  /* ---------- marca y menú ---------- */
+  function elegirMarca(m) {
+    marca = m;
+    localStorage.setItem(MARCA, m);
+    $('marca-nombre').textContent = '';
+    con($('marca-nombre'), crear('span', 'largo', MARCAS[m]), crear('span', 'corto', CORTAS[m]));
+    $('marca-yo').textContent = yo.nombre;
+    $('marcas').hidden = true;
+    $('b-marca').setAttribute('aria-expanded', false);
+    $('b-marca').disabled = yo.marcas.length < 2;
+    $('marcas').textContent = '';
+    yo.marcas.forEach(function (x) {
+      var b = crear('button', '', MARCAS[x]);
+      b.setAttribute('aria-current', x === m);
+      b.onclick = function () { elegirMarca(x); ir(seccion); };
+      $('marcas').appendChild(b);
     });
-    var propios = yo.canales.filter(function (c) { return !red || c.tipo === red; });
-    opciones($('f-canal'), [['', 'Cuentas']].concat(propios.map(function (c) { return [c.id, MARCAS[c.marca] + ' · ' + c.nombre + (red ? '' : ' · ' + REDES[c.tipo])]; })));
+    cerrarChat();
+    pintarFiltros();
+  }
+  $('b-marca').onclick = function () { var v = $('marcas').hidden; $('marcas').hidden = !v; this.setAttribute('aria-expanded', v); };
+  document.addEventListener('click', function (ev) { if (!$('cuenta').contains(ev.target)) { $('marcas').hidden = true; $('b-marca').setAttribute('aria-expanded', false); } });
+
+  function pintarMenu() {
+    $('secciones').textContent = '';
+    SECCIONES.forEach(function (s) {
+      if (s[0] === 'equipo' && !yo.admin) return;
+      var b = crear('button'), svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('aria-hidden', 'true');
+      p.setAttribute('d', s[2]);
+      svg.appendChild(p);
+      con(b, svg, crear('span', 'largo', s[1]), crear('span', 'corto', s[3]));
+      b.title = s[1];
+      b.setAttribute('aria-current', s[0] === seccion);
+      b.onclick = function () { ir(s[0]); };
+      $('secciones').appendChild(b);
+    });
+  }
+  var CARGAR = { tablero: cargarTablero, chats: function () { return cargarLista(); }, contactos: cargarContactos, embudos: cargarEmbudo, equipo: cargarEquipo, ajustes: cargarAjustes };
+  function ir(s) {
+    seccion = s;
+    SECCIONES.forEach(function (x) { $('s-' + x[0]).hidden = x[0] !== s; });
+    pintarMenu();
+    relojQr++;
+    $('qr').hidden = true;
+    return CARGAR[s]().catch(avisar);
   }
 
+  /* ---------- tablero ---------- */
+  function fila(celdas, cabeza) {
+    var tr = crear('tr');
+    celdas.forEach(function (c, i) { tr.appendChild(con(crear(cabeza ? 'th' : 'td', i ? 'num' : '', c.nodeType ? undefined : c), c.nodeType ? c : null)); });
+    return tr;
+  }
+  function juntar(filas, por) {
+    var g = {};
+    filas.forEach(function (x) {
+      var k = por(x), a = g[k] || (g[k] = { k: k, n: 0, abierto: 0, ganado: 0, perdido: 0, abandonado: 0, valor: 0, esperan: 0, atrasados: 0, respuesta: 0, respondidos: 0, vendido: 0 });
+      a.n += x.n; a[x.estado] += x.n; a.valor += x.valor;
+      if (x.estado === 'ganado') a.vendido += x.valor;
+      ['esperan', 'atrasados', 'respuesta', 'respondidos'].forEach(function (c) { a[c] += x[c]; });
+    });
+    return Object.keys(g).map(function (k) { return g[k]; }).sort(function (a, b) { return b.n - a.n; });
+  }
+  function cargarTablero() {
+    var de = marca;
+    return pedir('GET', 'tablero?marca=' + marca + '&dias=' + $('t-dias').value).then(function (r) {
+      if (de !== marca) return;
+      var t = juntar(r, function () { return 'todo'; })[0] || juntar([{ n: 0, estado: 'abierto', valor: 0, esperan: 0, atrasados: 0, respuesta: 0, respondidos: 0 }], function () { return ''; })[0];
+      var cerrados = t.ganado + t.perdido + t.abandonado;
+      $('t-cifras').textContent = '';
+      [[t.n, 'Leads'], [t.abierto, 'Abiertos'], [t.ganado, 'Ganados'], [cerrados ? Math.round(t.ganado / cerrados * 100) + '%' : '—', 'Ganados de los cerrados'], [dinero(t.vendido), 'Vendido'], [t.esperan, 'Esperan respuesta'], [t.atrasados, 'Con más de 15 min'], [t.respondidos ? duracion(t.respuesta / t.respondidos) : '—', 'Primera respuesta']].forEach(function (c) {
+        $('t-cifras').appendChild(con(crear('div', c[1] === 'Con más de 15 min' && t.atrasados ? 'mal' : ''), crear('b', '', c[0]), crear('span', '', c[1])));
+      });
+      var abiertos = r.filter(function (x) { return x.estado === 'abierto'; }), porEtapa = {};
+      juntar(abiertos, function (x) { return x.etapa; }).forEach(function (x) { porEtapa[x.k] = x; });
+      var tope = Math.max.apply(null, [1].concat(Object.keys(porEtapa).map(function (k) { return porEtapa[k].n; })));
+      $('t-embudo').textContent = '';
+      yo.embudos.ventas.forEach(function (e) {
+        var x = porEtapa[e] || { n: 0, valor: 0 }, i = crear('i');
+        i.style.width = x.n / tope * 100 + '%';
+        $('t-embudo').appendChild(con(crear('div', 'barra'), crear('span', '', e), con(crear('span'), x.n ? i : null), crear('span', '', x.n + (x.valor ? ' · ' + dinero(x.valor).replace(/\.\d\d$/, '') : ''))));
+      });
+      tabla($('t-origen'), ['Llegó por', 'Total', 'Abiertos', 'Ganados', 'Perdidos', 'Vendido'], juntar(r, function (x) { return origen(x) + (x.anuncio ? ' · Anuncio: ' + x.anuncio : ''); }).map(function (x) { return [x.k, x.n, x.abierto, x.ganado, x.perdido + x.abandonado, dinero(x.vendido)]; }));
+      tabla($('t-personas'), ['Persona', 'Leads', 'Por responder', 'Primera respuesta', 'Ganados', 'Vendido'], juntar(r, function (x) { return x.asignado; }).map(function (x) { return [x.k ? nombreDe(x.k) : 'Sin asignar', x.n, x.esperan, x.respondidos ? duracion(x.respuesta / x.respondidos) : '—', x.ganado, dinero(x.vendido)]; }));
+    });
+  }
+  function tabla(donde, cabeza, filas) {
+    donde.textContent = '';
+    donde.appendChild(con(crear('thead'), fila(cabeza, true)));
+    var b = donde.appendChild(crear('tbody'));
+    filas.forEach(function (f) { b.appendChild(fila(f)); });
+    if (!filas.length) b.appendChild(fila(['Todavía no hay leads en este período.'])).firstChild.colSpan = cabeza.length;
+  }
+  $('t-dias').onchange = function () { cargarTablero().catch(avisar); };
+
+  /* ---------- conversaciones ---------- */
+  function pintarFiltros() {
+    pastillas($('vistas'), VISTAS.filter(function (v) { return v[0] !== 'mias' || yo.usuario; }), vista, function (v) { vista = v; pintarFiltros(); cargarLista().catch(avisar); });
+    opciones($('f-canal'), [['', 'Cuentas']].concat(yo.canales.filter(function (c) { return c.marca === marca; }).map(function (c) { return [c.id, REDES[c.tipo] + ' · ' + c.nombre]; })), $('f-canal').value);
+    if ($('f-canal').selectedIndex < 0) $('f-canal').value = '';
+  }
   function cargarLista(antes) {
-    var mio = ++turno;
-    var q = new URLSearchParams({ tipo: red, canal: $('f-canal').value, etapa: $('f-etapa').value, buscar: $('buscar').value.trim(), antes: antes || '' });
-    return pedir('GET', 'conversaciones?' + q).then(function (r) {
+    var mio = ++turno, q = { marca: marca, canal: $('f-canal').value, etapa: $('f-etapa').value, buscar: $('buscar').value.trim(), antes: antes || '' };
+    if (vista === 'mias') q.asignado = yo.usuario; else if (vista) q[vista] = 1;
+    return pedir('GET', 'conversaciones?' + new URLSearchParams(q)).then(function (r) {
       if (mio !== turno) return;
       lista = antes ? lista.concat(r) : r;
       $('mas').hidden = r.length < 50;
       pintarLista();
     });
   }
-
   function pintarLista() {
-    var caja = $('conversaciones');
+    var caja = $('conversaciones'), hay = yo.canales.some(function (c) { return c.marca === marca; });
     caja.textContent = '';
-    if (!lista.length) caja.appendChild(crear('p', 'suave', yo.canales.length ? 'No hay conversaciones aquí.' : yo.admin ? 'Conecta la primera cuenta en «Canales y equipo».' : 'Todavía no hay cuentas conectadas.'));
+    if (!lista.length) caja.appendChild(crear('p', 'suave', hay ? 'No hay conversaciones aquí.' : 'Conecta la primera cuenta en «Configuración».'));
     lista.forEach(function (c) {
-      var b = crear('button', 'conv' + (c.sin_leer ? ' nueva' : ''));
-      b.appendChild(crear('b', '', c.nombre || 'Cliente sin nombre'));
-      b.appendChild(crear('time', '', hora(c.ultimo)));
-      b.appendChild(crear('span', 'ultimo', c.ultimo_texto));
-      b.appendChild(c.sin_leer ? crear('span', 'globo', c.sin_leer) : crear('span'));
-      b.appendChild(crear('span', 'canal', [REDES[c.tipo], MARCAS[c.marca], c.canal, mayuscula(c.etapa), c.asignado].filter(Boolean).join(' · ')));
+      var b = crear('button', 'conv' + (c.sin_leer ? ' nueva' : '')), nombre = c.nombre || 'Cliente sin nombre';
+      con(b, cara(nombre), crear('b', '', nombre), reloj(c.espera) || crear('time', '', hora(c.ultimo)),
+        crear('span', 'ultimo', c.ultimo_texto), c.sin_leer ? crear('span', 'globo', c.sin_leer) : crear('span'),
+        crear('span', 'canal', [origen(c), c.etapa, c.asignado ? nombreDe(c.asignado) : 'Sin asignar'].join(' · ')));
       b.setAttribute('aria-current', !!abierta && abierta.id === c.id);
       b.onclick = function () { abrir(c.id); };
       caja.appendChild(b);
     });
   }
-
-  /* ---------- conversación ---------- */
   function abrir(id) {
     return pedir('GET', 'conversacion?id=' + id).then(function (c) {
       var otra = !abierta || abierta.id !== c.id;
       abierta = c;
-      if (otra) { $('texto').value = ''; $('e-enviar').textContent = ''; pintarFicha(); }
+      if (otra) { $('texto').value = ''; $('e-enviar').textContent = ''; pintarFicha(); if (innerWidth > 1180) $('ficha').hidden = false; }
+      pintarNotas($('p-notas'), c.notas);
       pintarChat(otra);
       document.body.classList.add('con-chat');
+      lista.forEach(function (x) { if (x.id === c.id) x.sin_leer = 0; });
+      if (otra || c.sin_leer) pintarLista();
       if (c.sin_leer) return pedir('POST', 'leido', { id: c.id });
     }).catch(avisar);
   }
-
+  function irAlChat(id) { return ir('chats').then(function () { return abrir(id); }); }
+  function cerrarChat() {
+    document.body.classList.remove('con-chat');
+    abierta = null;
+    $('ficha').hidden = true;
+    $('abierto').hidden = true;
+    $('vacio').hidden = false;
+  }
   function pintarChat(alFinal) {
-    var caja = $('mensajes'), abajo = alFinal || caja.scrollHeight - caja.scrollTop - caja.clientHeight < 80;
+    var caja = $('mensajes'), abajo = alFinal || caja.scrollHeight - caja.scrollTop - caja.clientHeight < 80, r = reloj(abierta.espera);
     $('vacio').hidden = true;
     $('abierto').hidden = false;
     $('c-nombre').textContent = abierta.nombre || 'Cliente sin nombre';
-    $('c-canal').textContent = [REDES[abierta.tipo], MARCAS[abierta.marca], abierta.canal].join(' · ');
+    $('c-canal').textContent = origen(abierta);
+    $('c-espera').textContent = '';
+    if (r) $('c-espera').appendChild(r);
     caja.textContent = '';
     abierta.mensajes.forEach(function (m) {
       var g = crear('div', 'msg' + (m.entrante ? '' : ' mio'), m.texto);
@@ -122,20 +258,27 @@
         if (m.texto) g.appendChild(crear('br'));
         g.appendChild(a);
       } else if (m.adjunto || !m.texto) g.appendChild(crear('em', '', (m.texto ? '\n' : '') + 'Archivo: míralo en el teléfono'));
-      g.appendChild(crear('small', '', [m.autor, hora(m.fecha)].filter(Boolean).join(' · ')));
+      g.appendChild(crear('small', '', [m.autor, fecha(m.fecha)].filter(Boolean).join(' · ')));
       caja.appendChild(g);
     });
     if (abajo) caja.scrollTop = caja.scrollHeight;
   }
-
   function pintarFicha() {
-    $('p-nombre').value = abierta.nombre;
-    opciones($('p-etapa'), yo.etapas.map(function (e) { return [e, mayuscula(e)]; }), abierta.etapa);
-    var nombres = yo.equipo.slice();
-    if (abierta.asignado && nombres.indexOf(abierta.asignado) < 0) nombres.push(abierta.asignado);
-    opciones($('p-asignado'), [['', 'Nadie todavía']].concat(nombres.map(function (n) { return [n, n]; })), abierta.asignado);
-    $('p-notas').value = abierta.notas;
+    $('p-origen').textContent = '';
+    [['Llegó por', origen(abierta)], abierta.anuncio && ['Anuncio', abierta.anuncio], ['Entró', fecha(abierta.creado)], abierta.respuesta && ['Primera respuesta', duracion(abierta.respuesta)]].filter(Boolean).forEach(function (x) { con($('p-origen'), crear('dt', '', x[0]), crear('dd', '', x[1])); });
+    ['nombre', 'telefono', 'correo'].forEach(function (k) { $('p-' + k).value = abierta[k]; });
+    $('p-valor').value = abierta.valor || '';
+    opciones($('p-etapa'), iguales(yo.embudos.ventas), abierta.etapa);
+    opciones($('p-estado'), yo.estados.map(function (e) { return [e, ESTADOS[e]]; }), abierta.estado);
+    var gente = companeros().map(function (p) { return [p.usuario, p.nombre]; });
+    if (abierta.asignado && !gente.some(function (g) { return g[0] === abierta.asignado; })) gente.push([abierta.asignado, abierta.asignado]);
+    opciones($('p-asignado'), [['', 'Sin asignar']].concat(gente), abierta.asignado);
     $('e-ficha').textContent = '';
+    $('p-nota').value = '';
+  }
+  function pintarNotas(ul, notas) {
+    ul.textContent = '';
+    notas.forEach(function (n) { ul.appendChild(con(crear('li', n.auto ? 'auto' : '', n.texto), crear('small', '', n.autor + ' · ' + fecha(n.fecha)))); });
   }
 
   $('f-enviar').onsubmit = function (ev) {
@@ -144,7 +287,7 @@
     if (!texto) return;
     trabajar($('enviar'), $('e-enviar'), function () {
       return pedir('POST', 'enviar', { id: id, texto: texto }).then(function () {
-        if (abierta.id === id) { $('texto').value = ''; return abrir(id); }
+        if (abierta && abierta.id === id) { $('texto').value = ''; return abrir(id); }
       });
     });
   };
@@ -153,82 +296,270 @@
     var id = abierta.id;
     trabajar(this, $('e-enviar'), function () {
       return pedir('POST', 'sugerir', { id: id }).then(function (r) {
-        if (abierta.id === id && !$('texto').value.trim()) { $('texto').value = r.texto; $('texto').focus(); }
+        if (abierta && abierta.id === id && !$('texto').value.trim()) { $('texto').value = r.texto; $('texto').focus(); }
       });
     });
   };
   $('f-ficha').onsubmit = function (ev) {
     ev.preventDefault();
-    var n = { id: abierta.id, nombre: $('p-nombre').value.trim(), etapa: $('p-etapa').value, asignado: $('p-asignado').value, notas: $('p-notas').value };
+    var id = abierta.id, n = { id: id, valor: Number($('p-valor').value) };
+    ['nombre', 'telefono', 'correo', 'etapa', 'estado', 'asignado'].forEach(function (k) { n[k] = $('p-' + k).value; });
     trabajar(ev.submitter, $('e-ficha'), function () {
-      return pedir('POST', 'ficha', n).then(function () {
-        $('e-ficha').textContent = 'Guardado';
-        if (abierta.id === n.id) { Object.assign(abierta, n); $('c-nombre').textContent = n.nombre || 'Cliente sin nombre'; }
-        return cargarLista();
+      return pedir('POST', 'ficha', n).then(function (r) {
+        $('e-ficha').textContent = 'Guardado.' + (r.creada ? ' Se creó su tarjeta en ' + EMBUDOS[r.creada] + '.' : '');
+        // Un vendedor que pasa el lead a otra persona deja de verlo.
+        if (!yo.admin && n.asignado && n.asignado !== yo.usuario) cerrarChat();
+        return Promise.all([abierta && abrir(id), cargarLista()]);
       });
+    });
+  };
+  $('f-nota').onsubmit = function (ev) {
+    ev.preventDefault();
+    var id = abierta.id;
+    trabajar(ev.submitter, $('e-ficha'), function () {
+      return pedir('POST', 'nota', { id: id, texto: $('p-nota').value }).then(function () { $('p-nota').value = ''; return abrir(id); });
     });
   };
   $('ver-ficha').onclick = function () { $('ficha').hidden = !$('ficha').hidden; };
   $('cerrar-ficha').onclick = function () { $('ficha').hidden = true; };
-  $('volver').onclick = function () { document.body.classList.remove('con-chat'); $('ficha').hidden = true; abierta = null; $('abierto').hidden = true; $('vacio').hidden = false; pintarLista(); };
+  $('volver').onclick = function () { cerrarChat(); pintarLista(); };
   $('f-canal').onchange = $('f-etapa').onchange = function () { cargarLista().catch(avisar); };
   $('mas').onclick = function () { cargarLista(lista[lista.length - 1].ultimo).catch(avisar); };
-  var espera;
-  $('buscar').oninput = function () { clearTimeout(espera); espera = setTimeout(function () { cargarLista().catch(avisar); }, 350); };
-
-  /* ---------- al día ---------- */
-  function avisar(e) { $('aviso').textContent = e.message; $('aviso').hidden = false; }
-  function alDia() {
-    if (document.hidden || !yo) return Promise.resolve();
-    return pedir('GET', 'cambio').then(function (r) {
-      $('aviso').hidden = true;
-      if (r.cambio === cambio) return;
-      cambio = r.cambio;
-      return Promise.all([cargarLista(), abierta && abrir(abierta.id)]);
-    }).catch(avisar);
+  function alEscribir(campo, tarea) {
+    var espera;
+    campo.oninput = function () { clearTimeout(espera); espera = setTimeout(function () { tarea().catch(avisar); }, 350); };
   }
-  // Cada 10 s y solo con la pantalla a la vista: así cabe de sobra en el plan gratis.
-  setInterval(alDia, 10000);
-  document.addEventListener('visibilitychange', alDia);
+  alEscribir($('buscar'), function () { return cargarLista(); });
 
-  /* ---------- canales y equipo ---------- */
-  function quitable(texto, pregunta, ruta, id, despues) {
-    var li = crear('li'), b = crear('button', 'plano', 'Quitar');
-    b.onclick = function () {
-      if (confirm(pregunta)) trabajar(b, $('e-ajustes'), function () { return pedir('POST', ruta, { id: id }).then(despues); });
-    };
-    li.appendChild(crear('span', '', texto));
-    li.appendChild(b);
-    return li;
-  }
-  function pintarAjustes() {
-    return Promise.all([pedir('GET', 'yo'), pedir('GET', 'usuarios')]).then(function (r) {
-      yo = r[0];
-      pintarRedes();
-      $('l-canales').textContent = '';
-      if (!yo.canales.length) $('l-canales').appendChild(crear('li', 'suave', 'Ninguna todavía.'));
-      yo.canales.forEach(function (c) {
-        var li = quitable([REDES[c.tipo], MARCAS[c.marca], c.nombre].join(' · '), '¿Quitar ' + c.nombre + '? Sus conversaciones dejan de verse.', 'quitar-canal', c.id, pintarAjustes);
-        if (c.tipo === 'whatsapp') {
-          var b = crear('button', 'plano', 'Ver estado');
-          b.onclick = function () { seguirQr('id=' + c.id); };
-          li.insertBefore(b, li.lastChild);
-        }
-        $('l-canales').appendChild(li);
+  /* ---------- contactos ---------- */
+  function cargarContactos() {
+    var de = marca;
+    return pedir('GET', 'conversaciones?' + new URLSearchParams({ marca: marca, muchas: 1, buscar: $('k-buscar').value.trim() })).then(function (r) {
+      if (de !== marca) return;
+      $('k-cuenta').textContent = r.length + (r.length === 300 ? ' más recientes' : '');
+      var t = $('k-tabla');
+      t.textContent = '';
+      var h = t.appendChild(crear('thead')).appendChild(crear('tr'));
+      ['Nombre', 'Teléfono', 'Llegó por', 'Etapa', 'Estado', 'Lo atiende', 'Entró', 'Última actividad'].forEach(function (x) { h.appendChild(crear('th', '', x)); });
+      var b = t.appendChild(crear('tbody'));
+      r.forEach(function (c) {
+        var tr = b.appendChild(crear('tr', 'abre')), n = crear('button', 'enlace', c.nombre || 'Cliente sin nombre');
+        tr.onclick = function () { irAlChat(c.id); };
+        tr.appendChild(con(crear('td'), n));
+        [c.telefono, origen(c), c.etapa, ESTADOS[c.estado], c.asignado ? nombreDe(c.asignado) : 'Sin asignar', hora(c.creado), hora(c.ultimo)].forEach(function (x) { tr.appendChild(crear('td', '', x)); });
       });
-      $('l-equipo').textContent = '';
-      if (!r[1].length) $('l-equipo').appendChild(crear('li', 'suave', 'Nadie todavía.'));
-      r[1].forEach(function (x) {
-        var marcas = x.marcas.split(',').map(function (m) { return MARCAS[m]; }).join(' e ');
-        $('l-equipo').appendChild(quitable(x.nombre + ' · ' + marcas + (x.admin ? ' · administra' : ''), '¿Quitar el acceso de ' + x.nombre + '?', 'quitar-usuario', x.id, pintarAjustes));
+      if (!r.length) b.appendChild(crear('tr')).appendChild(crear('td', 'suave', 'No hay contactos aquí.')).colSpan = 8;
+    });
+  }
+  alEscribir($('k-buscar'), cargarContactos);
+
+  /* ---------- oportunidades ---------- */
+  function cargarEmbudo() {
+    var clave = marca + embudo, ventas = embudo === 'ventas';
+    pastillas($('o-embudos'), Object.keys(EMBUDOS).map(function (k) { return [k, EMBUDOS[k]]; }), embudo, function (k) { embudo = k; cargarEmbudo().catch(avisar); });
+    $('o-estado').hidden = !ventas;
+    $('o-nueva').hidden = ventas;
+    $('o-nueva').textContent = embudo === 'pagos' ? 'Añadir pago' : 'Añadir pedido';
+    return pedir('GET', ventas ? 'conversaciones?' + new URLSearchParams({ marca: marca, muchas: 1, estado: $('o-estado').value }) : 'tarjetas?marca=' + marca + '&embudo=' + embudo).then(function (r) {
+      if (clave !== marca + embudo) return;
+      fichas = r;
+      pintarEmbudo();
+    });
+  }
+  function dato(a, b) { return b ? con(crear('p'), crear('span', '', a), crear('span', '', b)) : null; }
+  function pintarEmbudo() {
+    var caja = $('columnas'), x = caja.scrollLeft, ventas = embudo === 'ventas', q = $('o-buscar').value.trim().toLowerCase();
+    var ver = fichas.filter(function (c) { return !q || [c.nombre, c.op, c.referencia, c.telefono, c.recibo].join(' ').toLowerCase().indexOf(q) >= 0; });
+    caja.textContent = '';
+    yo.embudos[embudo].forEach(function (etapa) {
+      var suyas = ver.filter(function (c) { return c.etapa === etapa; }), col = crear('section', 'columna'), cuerpo = crear('div');
+      con(col, con(crear('header'), crear('b', '', etapa), crear('span', '', suyas.length + ' · ' + dinero(suyas.reduce(function (a, c) { return a + c.valor; }, 0)))), cuerpo);
+      suyas.forEach(function (c) {
+        var b = crear('button', 'op'), quien = ventas ? c.asignado && nombreDe(c.asignado) : c.asesor;
+        b.draggable = true;
+        b.ondragstart = function (ev) { ev.dataTransfer.setData('text/plain', String(c.id)); };
+        b.onclick = function () { if (ventas) irAlChat(c.id); else abrirTarjeta(c.id); };
+        con(b, con(crear('span', 'fila'), crear('b', '', c.nombre || 'Cliente sin nombre'), quien ? cara(quien, true) : null));
+        if (ventas) con(b, dato('Llegó por', origen(c)), dato('Valor', dinero(c.valor)), c.espera ? con(crear('p'), crear('span', '', 'Espera respuesta'), reloj(c.espera)) : null);
+        else con(b, dato('N° de OP', c.op), dato('Tipo de pago', c.tipo_pago), dato('Método', c.metodo), dato('Monto USD', dinero(c.valor)), dato('Monto Bs', c.monto_bs ? bolivares(c.monto_bs) : ''), dato('Recibo', c.recibo), dato('Notas', c.notas ? String(c.notas) : ''));
+        cuerpo.appendChild(b);
+      });
+      col.ondragover = function (ev) { ev.preventDefault(); col.classList.add('encima'); };
+      col.ondragleave = function (ev) { if (!col.contains(ev.relatedTarget)) col.classList.remove('encima'); };
+      col.ondrop = function (ev) {
+        ev.preventDefault();
+        col.classList.remove('encima');
+        var c = fichas.filter(function (y) { return String(y.id) === ev.dataTransfer.getData('text/plain'); })[0];
+        if (c && c.etapa !== etapa) mover(c, etapa);
+      };
+      caja.appendChild(col);
+    });
+    caja.scrollLeft = x;
+  }
+  function mover(c, etapa) {
+    if (embudo === 'pagos' && etapa === 'Cruzado' && !c.recibo) {
+      return abrirTarjeta(c.id).then(function () { $('d-etapa').value = etapa; $('d-error').textContent = 'Escribe el N° de recibo para cruzarlo.'; $('d-recibo').focus(); });
+    }
+    var antes = c.etapa, ventas = embudo === 'ventas';
+    c.etapa = etapa;
+    pintarEmbudo();
+    ocupado = true;
+    return pedir('POST', ventas ? 'ficha' : 'tarjeta', { id: c.id, etapa: etapa }).then(function (r) {
+      if (r.creada) avisar({ message: 'Se creó su tarjeta en ' + EMBUDOS[r.creada] + '.' });
+    }).catch(function (e) { c.etapa = antes; pintarEmbudo(); avisar(e); }).then(function () { ocupado = false; });
+  }
+  opciones($('o-estado'), Object.keys(ESTADOS).map(function (k) { return [k, { abierto: 'Abiertas', ganado: 'Ganadas', perdido: 'Perdidas', abandonado: 'Abandonadas' }[k]]; }), 'abierto');
+  $('o-estado').onchange = function () { cargarEmbudo().catch(avisar); };
+  $('o-buscar').oninput = pintarEmbudo;
+  $('o-nueva').onclick = function () { pintarTarjeta({ embudo: embudo, marca: marca, etapa: embudo === 'pagos' ? 'Por confirmar' : 'Terminado', asesor: yo.usuario ? yo.nombre : '', notas: [], repetidos: [] }); };
+
+  var CAMPOS = ['nombre', 'op', 'tipo_pago', 'metodo', 'referencia', 'asesor', 'recibo'], MONTOS = ['valor', 'tasa', 'monto_bs', 'comision'];
+  function abrirTarjeta(id) { return pedir('GET', 'tarjeta?id=' + id).then(pintarTarjeta).catch(avisar); }
+  function pintarTarjeta(t) {
+    tarjeta = t;
+    var pago = t.embudo === 'pagos', gente = companeros().map(function (p) { return p.nombre; });
+    if (t.asesor && gente.indexOf(t.asesor) < 0) gente.push(t.asesor);
+    $('d-tarjeta').className = pago ? '' : 'sin-pago';
+    $('d-titulo').textContent = t.id ? t.nombre : pago ? 'Pago nuevo' : 'Pedido nuevo';
+    opciones($('d-etapa'), iguales(yo.embudos[t.embudo]), t.etapa);
+    opciones($('d-tipo_pago'), [['', 'Elegir']].concat(iguales(yo.tiposPago)));
+    opciones($('d-metodo'), [['', 'Elegir']].concat(iguales(yo.metodos)));
+    opciones($('d-asesor'), [['', 'Sin asesor']].concat(iguales(gente)));
+    CAMPOS.forEach(function (k) { $('d-' + k).value = t[k] || ''; });
+    MONTOS.forEach(function (k) { $('d-' + k).value = t[k] || ''; });
+    $('d-repetido').hidden = !t.repetidos.length;
+    $('d-repetido').textContent = 'Esta referencia ya está en otro pago: ' + t.repetidos.map(function (x) { return [x.nombre, x.op].filter(Boolean).join(' · '); }).join('; ') + '.';
+    $('d-error').textContent = '';
+    $('d-quitar').hidden = !t.id || !yo.admin;
+    $('d-chat').hidden = !t.conv_id;
+    $('d-mas').hidden = !t.id;
+    $('d-archivo').value = '';
+    $('d-nota').value = '';
+    pintarFoto(t.comprobante);
+    pintarNotas($('d-notas'), t.notas);
+    if (!$('d-tarjeta').open) $('d-tarjeta').showModal();
+  }
+  function pintarFoto(src) { $('d-foto').hidden = !src; if (src) $('d-foto').firstChild.src = src; }
+  $('d-valor').oninput = $('d-tasa').oninput = function () { var n = $('d-valor').value * $('d-tasa').value; if (n) $('d-monto_bs').value = n.toFixed(2); };
+  $('d-cerrar').onclick = function () { $('d-tarjeta').close(); };
+  $('d-chat').onclick = function () { $('d-tarjeta').close(); irAlChat(tarjeta.conv_id); };
+  $('f-tarjeta').onsubmit = function (ev) {
+    ev.preventDefault();
+    var n = { id: tarjeta.id, marca: tarjeta.marca, embudo: tarjeta.embudo, etapa: $('d-etapa').value };
+    CAMPOS.forEach(function (k) { n[k] = $('d-' + k).value; });
+    MONTOS.forEach(function (k) { n[k] = Number($('d-' + k).value); });
+    trabajar(ev.submitter, $('d-error'), function () {
+      return pedir('POST', 'tarjeta', n).then(function (r) {
+        // Al crear queda abierta, para subir el comprobante o dejar una nota.
+        if (tarjeta.id) $('d-tarjeta').close(); else abrirTarjeta(r.id);
+        return cargarEmbudo();
       });
     });
+  };
+  $('d-quitar').onclick = function () {
+    if (confirm('¿Quitar la tarjeta de ' + tarjeta.nombre + '?')) trabajar(this, $('d-error'), function () { return pedir('POST', 'quitar-tarjeta', { id: tarjeta.id }).then(function () { $('d-tarjeta').close(); return cargarEmbudo(); }); });
+  };
+  $('d-fnota').onsubmit = function (ev) {
+    ev.preventDefault();
+    trabajar(ev.submitter, $('d-error'), function () {
+      return pedir('POST', 'nota', { de: 'tarjeta', id: tarjeta.id, texto: $('d-nota').value }).then(function () { return pedir('GET', 'tarjeta?id=' + tarjeta.id); }).then(function (t) { $('d-nota').value = ''; pintarNotas($('d-notas'), t.notas); });
+    });
+  };
+  // La foto se achica en el teléfono antes de subirla.
+  function achicar(archivo) {
+    return createImageBitmap(archivo).catch(function () { throw new Error('Esa foto no se puede leer. Prueba con otra.'); }).then(function (f) {
+      var k = Math.min(1, 1400 / Math.max(f.width, f.height)), l = crear('canvas');
+      l.width = Math.round(f.width * k); l.height = Math.round(f.height * k);
+      var c = l.getContext('2d');
+      c.fillStyle = '#fff';
+      c.fillRect(0, 0, l.width, l.height);
+      c.drawImage(f, 0, 0, l.width, l.height);
+      return l.toDataURL('image/jpeg', 0.72);
+    });
+  }
+  $('d-archivo').onchange = function () {
+    var archivo = this.files[0], id = tarjeta.id;
+    if (archivo) trabajar(this, $('d-error'), function () {
+      return achicar(archivo).then(function (imagen) { return pedir('POST', 'comprobante', { id: id, imagen: imagen }).then(function () { if (tarjeta.id === id) pintarFoto(imagen); }); });
+    });
+  };
+  // Las fotos guardadas no se abren como dirección; se muestran en una pestaña propia.
+  $('d-foto').onclick = function (ev) {
+    ev.preventDefault();
+    var w = window.open('', '_blank');
+    if (w) { var i = w.document.createElement('img'); i.src = this.firstChild.src; i.style.maxWidth = '100%'; w.document.body.appendChild(i); }
+  };
+
+  /* ---------- equipo ---------- */
+  function cargarEquipo() {
+    return pedir('GET', 'personas').then(function (r) {
+      var t = $('q-tabla');
+      t.textContent = '';
+      var h = t.appendChild(crear('thead')).appendChild(crear('tr'));
+      ['Nombre', 'Marcas', 'Administra', 'Últimas entradas', ''].forEach(function (x) { h.appendChild(crear('th', '', x)); });
+      var b = t.appendChild(crear('tbody'));
+      if (!r.length) b.appendChild(crear('tr')).appendChild(crear('td', 'suave', 'Nadie ha entrado todavía.')).colSpan = 5;
+      r.forEach(function (p) {
+        var n = crear('input'), a = crear('input'), g = crear('button', 'plano', 'Guardar'), s = crear('td');
+        n.value = p.nombre; n.maxLength = 60; n.setAttribute('aria-label', 'Nombre de ' + p.usuario);
+        a.type = 'checkbox'; a.checked = p.admin; a.setAttribute('aria-label', p.nombre + ' administra');
+        p.sesiones.forEach(function (x) { s.appendChild(crear('small', '', fecha(x.creado) + ' · ' + x.equipo + (x.visto - x.creado > 600000 ? ' · activo hasta ' + fecha(x.visto) : ''))); });
+        g.onclick = function () {
+          trabajar(g, $('e-equipo'), function () { return pedir('POST', 'persona', { usuario: p.usuario, nombre: n.value, admin: a.checked }).then(function () { return Promise.all([cargarYo(), cargarEquipo()]); }); });
+        };
+        b.appendChild(con(crear('tr'), con(crear('td'), n, crear('small', '', p.usuario)), crear('td', '', p.marcas.map(function (m) { return MARCAS[m]; }).join(', ')), con(crear('td'), a), s, con(crear('td'), g)));
+      });
+    });
+  }
+
+  /* ---------- configuración ---------- */
+  function cargarYo() { return pedir('GET', 'yo').then(function (r) { yo = r; pintarFiltros(); }); }
+  function cargarAjustes() {
+    document.querySelectorAll('.solo-admin').forEach(function (x) { x.hidden = !yo.admin; });
+    $('wa-texto').textContent = yo.admin ? 'Conecta un número de ' + MARCAS[marca] + ' y elige quién lo atiende.' : 'Conecta tu número. Los leads que lleguen ahí quedan a tu nombre.';
+    return cargarYo().then(function () {
+      var caja = $('l-canales'), propias = yo.canales.filter(function (c) { return c.marca === marca; });
+      caja.textContent = '';
+      if (!propias.length) caja.appendChild(crear('p', 'suave', 'Ninguna todavía.'));
+      propias.forEach(function (c) {
+        var f = crear('div', 'canal-fila');
+        f.appendChild(con(crear('span', '', REDES[c.tipo] + ' · ' + c.nombre), crear('small', '', c.atiende.length ? (c.atiende.length > 1 ? 'Se reparten por turnos: ' : 'Atiende: ') + c.atiende.map(nombreDe).join(', ') : 'Nadie asignado: el lead queda con quien responda primero')));
+        if (yo.admin) boton(f, 'Quién atiende', function () { elegirGente(f, c); });
+        if (yo.admin || (yo.usuario && c.abrio === yo.usuario)) {
+          if (c.tipo === 'whatsapp') boton(f, 'Ver estado', function () { seguirQr('id=' + c.id); });
+          var q = boton(f, 'Quitar', function () {
+            if (confirm('¿Quitar ' + c.nombre + '? Sus conversaciones dejan de verse.')) trabajar(q, $('e-ajustes'), function () { return pedir('POST', 'quitar-canal', { id: c.id }).then(cargarAjustes); });
+          });
+          q.classList.add('peligro');
+        }
+        caja.appendChild(f);
+      });
+    });
+  }
+  function boton(donde, texto, tarea) { var b = crear('button', 'plano', texto); b.type = 'button'; b.onclick = tarea; return donde.appendChild(b); }
+  function elegirGente(f, c) {
+    var viejo = f.querySelector('form');
+    if (viejo) return viejo.remove();
+    var fo = crear('form'), g = crear('button', 'principal', 'Guardar');
+    companeros().forEach(function (p) {
+      var i = crear('input');
+      i.type = 'checkbox'; i.value = p.usuario; i.checked = c.atiende.indexOf(p.usuario) >= 0;
+      fo.appendChild(con(crear('label', 'marca'), i, crear('span', '', p.nombre)));
+    });
+    if (!fo.children.length) fo.appendChild(crear('span', 'suave', 'Cada persona aparece aquí después de entrar por primera vez.')); else fo.appendChild(g);
+    fo.onsubmit = function (ev) {
+      ev.preventDefault();
+      var quienes = [].map.call(fo.querySelectorAll('input:checked'), function (x) { return x.value; });
+      trabajar(g, $('e-ajustes'), function () { return pedir('POST', 'canal', { id: c.id, atiende: quienes }).then(cargarAjustes); });
+    };
+    f.appendChild(fo);
   }
   function seguirQr(cual) {
     var vuelta = ++relojQr;
     $('qr').hidden = false;
     $('qr-img').hidden = true;
     $('qr-texto').textContent = 'Consultando el número…';
+    $('f-wa').scrollIntoView({ block: 'nearest' });
     (function mirar() {
       if (vuelta !== relojQr) return;
       pedir('GET', 'whatsapp?' + cual).then(function (r) {
@@ -242,83 +573,76 @@
       }).catch(function (e) { $('qr-texto').textContent = e.message; });
     })();
   }
-  $('abrir-ajustes').onclick = function () { $('ajustes').showModal(); pintarAjustes().catch(function (e) { $('e-ajustes').textContent = e.message; }); };
-  $('cerrar-ajustes').onclick = function () { $('ajustes').close(); };
-  $('ajustes').onclose = function () { relojQr++; $('qr').hidden = true; $('enlace').hidden = true; $('enlace-texto').value = ''; $('n-meta').value = ''; $('paginas').textContent = ''; cargarLista().catch(avisar); };
   $('f-wa').onsubmit = function (ev) {
     ev.preventDefault();
     trabajar(ev.submitter, $('e-ajustes'), function () {
-      return pedir('POST', 'conectar-whatsapp', { marca: $('n-marca').value, nombre: $('n-wa').value }).then(function (r) {
+      return pedir('POST', 'conectar-whatsapp', { marca: marca, nombre: $('n-wa').value }).then(function (r) {
         $('n-wa').value = '';
         seguirQr('sesion=' + encodeURIComponent(r.sesion));
-        return pintarAjustes();
+        return cargarAjustes();
       });
     });
   };
-  function conectarMeta(boton, pagina) {
-    return trabajar(boton, $('e-ajustes'), function () {
-      return pedir('POST', 'conectar-meta', { marca: $('n-marca').value, token: $('n-meta').value, pagina: pagina }).then(function (r) {
+  function conectarMeta(b, pagina) {
+    return trabajar(b, $('e-ajustes'), function () {
+      return pedir('POST', 'conectar-meta', { marca: marca, token: $('n-meta').value, pagina: pagina }).then(function (r) {
         $('paginas').textContent = '';
         if (r.elegir) {
-          $('paginas').appendChild(crear('span', '', '¿Cuál página es de ' + MARCAS[$('n-marca').value] + '?'));
-          r.elegir.forEach(function (p) {
-            var b = crear('button', 'plano', p.nombre);
-            b.type = 'button';
-            b.onclick = function () { conectarMeta(b, p.id); };
-            $('paginas').appendChild(b);
-          });
+          $('paginas').appendChild(crear('span', '', '¿Cuál página es de ' + MARCAS[marca] + '?'));
+          r.elegir.forEach(function (p) { var x = boton($('paginas'), p.nombre, function () { conectarMeta(x, p.id); }); });
           return;
         }
         $('n-meta').value = '';
         $('paginas').appendChild(crear('span', '', 'Conectado: ' + r.conectados.join(' y ') + (r.sinInstagram ? '. Esta página no tiene Instagram enlazado.' : '')));
-        return pintarAjustes();
+        return cargarAjustes();
       });
     });
   }
   $('f-meta').onsubmit = function (ev) { ev.preventDefault(); conectarMeta(ev.submitter); };
   $('n-tiktok').onclick = function () {
-    trabajar(this, $('e-ajustes'), function () {
-      return pedir('POST', 'conectar-tiktok', { marca: $('n-marca').value }).then(function (r) { window.top.location.href = r.url; });
-    });
-  };
-  $('f-usuario').onsubmit = function (ev) {
-    ev.preventDefault();
-    var marcas = [].map.call(this.querySelectorAll('input[value]:checked'), function (x) { return x.value; }).filter(function (m) { return MARCAS[m]; });
-    trabajar(ev.submitter, $('e-ajustes'), function () {
-      return pedir('POST', 'usuario', { nombre: $('n-usuario').value, marcas: marcas, admin: $('n-admin').checked }).then(function (r) {
-        $('f-usuario').reset();
-        $('enlace').hidden = false;
-        $('enlace-texto').value = r.enlace;
-        $('enlace-texto').select();
-        return pintarAjustes();
-      });
-    });
+    trabajar(this, $('e-ajustes'), function () { return pedir('POST', 'conectar-tiktok', { marca: marca }).then(function (r) { window.top.location.href = r.url; }); });
   };
 
+  /* ---------- al día ---------- */
+  function alDia() {
+    if (document.hidden || !yo || ocupado) return Promise.resolve();
+    return pedir('GET', 'cambio').then(function (r) {
+      if (r.cambio === cambio) return;
+      cambio = r.cambio;
+      if (seccion === 'chats') return Promise.all([cargarLista(), abierta && abrir(abierta.id)]);
+      if (seccion !== 'equipo' && seccion !== 'ajustes') return CARGAR[seccion]();
+    }).catch(avisar);
+  }
+  // Cada 10 s y solo con la pantalla a la vista: así cabe de sobra en el plan gratis.
+  setInterval(alDia, 10000);
+  setInterval(function () { if (yo && seccion === 'chats') pintarLista(); }, 60000);
+  document.addEventListener('visibilitychange', alDia);
+  $('zona').addEventListener('click', function () { $('aviso').hidden = true; }, true);
+
   /* ---------- inicio ---------- */
-  function leerLlave(t) { var m = /(?:#llave=|^)([a-zA-Z0-9_-]{32,})$/.exec(t.trim()); return m && m[1]; }
   function entrar() {
     if (!servidor || !localStorage.getItem(LLAVE)) return puerta();
     return pedir('GET', 'yo').then(function (r) {
       yo = r;
       $('puerta').hidden = true;
       $('app').hidden = false;
-      $('abrir-ajustes').hidden = !yo.admin;
-      opciones($('f-etapa'), [['', 'Etapas']].concat(yo.etapas.map(function (e) { return [e, mayuscula(e)]; })));
-      pintarRedes();
-      pintarLista();
-      return alDia();
+      opciones($('f-etapa'), [['', 'Etapas']].concat(iguales(yo.embudos.ventas)));
+      var m = localStorage.getItem(MARCA);
+      seccion = 'chats';
+      elegirMarca(yo.marcas.indexOf(m) >= 0 ? m : yo.marcas[0]);
+      return ir('chats').then(alDia);
     }).catch(function (e) { puerta(e.message); });
   }
   $('f-llave').onsubmit = function (ev) {
     ev.preventDefault();
-    var l = leerLlave($('llave').value);
-    $('llave').value = '';
-    if (!l) { $('puerta-error').textContent = 'Ese enlace no está completo.'; return; }
-    localStorage.setItem(LLAVE, l);
-    entrar();
+    var p = $('llave').value.trim();
+    trabajar($('b-entrar'), $('puerta-error'), function () {
+      // La llave de administrador es larga y entra sola, por si alguna vez falla el acceso normal.
+      var listo = /^[a-f0-9]{64}$/.test(p) ? Promise.resolve(localStorage.setItem(LLAVE, p)) : AccesoCrm.entrar(servidor, $('usuario').value, p);
+      return listo.then(function () { $('llave').value = ''; return entrar(); });
+    });
   };
-  var delEnlace = leerLlave(location.hash);
-  if (delEnlace) { localStorage.setItem(LLAVE, delEnlace); history.replaceState(null, '', location.pathname); }
+  // La portada consigue el acceso al iniciar sesión; si esta pantalla ya estaba abierta, entra sola.
+  window.addEventListener('storage', function (ev) { if (ev.key === LLAVE && ev.newValue && !yo) entrar(); });
   fetch('config.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (c) { servidor = c.servidor.replace(/\/$/, ''); entrar(); }, function () { puerta('No se pudo cargar. Revisa tu conexión.'); });
 })();

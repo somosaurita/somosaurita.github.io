@@ -7,5 +7,9 @@
   "ai": { "binding": "AI" },
   // El flujo de GitHub crea la base la primera vez y pone aquí su número al publicar.
   "d1_databases": [{ "binding": "DB", "database_name": "aurita-crm", "database_id": "PENDIENTE", "migrations_dir": "migraciones" }],
-  "vars": { "ORIGEN": "https://somosaurita.github.io" }
+  "vars": {
+    "ORIGEN": "https://somosaurita.github.io",
+    // Quiénes administran desde el primer día, con la misma huella de llaves.json. Después se cambia en «Equipo».
+    "ADMINS": "d7cb79b723f7c4086dc6c9f2ac2cff6e717ed0bff5aca587c450a1ddd29a6600,edeb9ec639d38b0045dd04c87343ceb741950ac79a64f0243d0a7195d654ef6b,44838f2138ec27e7126fc1381716de4087ad9d5444daebe2ff8be8631bdc03bd"
+  }
 }

@@ -59,6 +59,7 @@ export async function recibir(env, req) {
   await guardarMensaje(env, canal, {
     id: String(p.id), contacto, entrante: !p.fromMe, fecha: Math.round(Number(p.timestamp) * 1000) || 0, texto: p.body,
     nombre: [alias, tel].filter(Boolean).join(' · '),
+    telefono: tel,
     adjunto: p.hasMedia ? 'telefono' : '',
   });
   return new Response('ok');

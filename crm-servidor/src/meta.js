@@ -21,6 +21,8 @@ export function verificar(env, url) {
   return ok ? new Response(p.get('hub.challenge')) : new Response('no', { status: 403 });
 }
 
+const deAnuncio = (r) => (!r || r.source !== 'ADS' ? '' : String((r.ads_context_data && r.ads_context_data.ad_title) || (r.ad_id ? 'Anuncio ' + r.ad_id : 'Anuncio')).slice(0, 120));
+
 export async function recibir(env, ctx, req) {
   const crudo = await req.text();
   if (!env.META_SECRETO || !iguales(req.headers.get('x-hub-signature-256') || '', 'sha256=' + (await hmac(env.META_SECRETO, crudo))))
@@ -38,6 +40,7 @@ export async function recibir(env, ctx, req) {
       const r = await guardarMensaje(env, canal, {
         id: m.mid, contacto, entrante: !m.is_echo, fecha: ev.timestamp, texto: m.text,
         adjunto: (adj && adj.payload && adj.payload.url) || '',
+        anuncio: deAnuncio(m.referral || ev.referral),
       });
       if (r.sinNombre) ctx.waitUntil(ponerNombre(env, canal, contacto, r.conv).catch((x) => console.error(x.message)));
     }

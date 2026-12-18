@@ -1,7 +1,7 @@
 // Prueba el CRM completo en local, con redes de mentira. No toca ninguna cuenta real.
 //   node pruebas/probar.mjs          corre todo y termina
 //   node pruebas/probar.mjs --dejar  deja el servidor encendido con datos inventados para ver la pantalla
-import { createHmac } from 'node:crypto';
+import { createHmac, createHash, createCipheriv, pbkdf2Sync, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { spawn, execSync } from 'node:child_process';
 import { readFileSync, writeFileSync, rmSync } from 'node:fs';
@@ -13,11 +13,22 @@ const S = 'http://127.0.0.1:8787', FALSO = 'http://127.0.0.1:8799';
 const V = {
   CRM_SECRETO: 'prueba-secreto', CRM_ADMIN: 'prueba-admin-0123456789-0123456789-abc', META_APP: '1', META_SECRETO: 'prueba-meta', META_VERIFICACION: 'prueba-ver',
   META_API: FALSO + '/meta', WAHA_URL: FALSO + '/waha', WAHA_CLAVE: 'prueba-waha', TIKTOK_APP: 'app', TIKTOK_SECRETO: 'prueba-tiktok', TIKTOK_API: FALSO + '/tiktok',
-  ORIGEN: process.env.ORIGEN || 'http://localhost:8788',
+  LLAVES_URL: FALSO + '/llaves.json', ORIGEN: process.env.ORIGEN || 'http://localhost:8788',
+  ADMINS: 'x,' + createHash('sha256').update('aura-equipo:jefe').digest('hex'), REVISAR_MS: '1500',
 };
 let fallas = 0, hechas = 0;
 const ok = (c, t) => { hechas++; if (!c) fallas++; console.log((c ? 'bien  ' : 'FALLA ') + t); };
 const firmar = (clave, t, alg = 'sha256') => createHmac(alg, clave).update(t).digest('hex');
+
+/* ---------- equipo de mentira, con el mismo formato de Somos Aurita ---------- */
+const PRE = { aura: 'aura-equipo:', italiana: 'italiana-equipo:' }, mapa = { aura: {}, italiana: {} }, llaves = {};
+for (const [u, clave, marcas] of [['vendeaura', 'clave-aura', ['aura']], ['vendeita', 'clave-ita', ['italiana']], ['jefe', 'clave-jefe', ['aura', 'italiana']], ['vende2', 'clave-dos', ['aura']], ['sale', 'clave-sale', ['aura']]])
+  for (const m of marcas) {
+    const sal = randomBytes(16), iv = randomBytes(12), k = pbkdf2Sync(clave, sal, 310000, 32, 'sha256'), c = createCipheriv('aes-256-gcm', k, iv);
+    const w = Buffer.concat([iv, c.update(randomBytes(32)), c.final(), c.getAuthTag()]);
+    mapa[m][createHash('sha256').update(PRE[m] + u).digest('hex')] = [sal.toString('base64'), w.toString('base64'), m === 'italiana' ? 'Nombre ' + u : w.toString('base64')];
+    (llaves[u] ??= {})[m] = k.toString('base64');
+  }
 
 /* ---------- redes de mentira ---------- */
 const pedidos = [];
@@ -26,7 +37,8 @@ const falso = createServer((q, r) => {
   let b = '';
   q.on('data', (d) => (b += d)).on('end', () => {
     const c = b ? JSON.parse(b) : null, u = new URL(q.url, FALSO), p = u.pathname;
-    pedidos.push({ m: q.method, p, c, h: q.headers });
+    if (p !== '/llaves.json') pedidos.push({ m: q.method, p, c, h: q.headers });
+    if (p === '/llaves.json') { r.writeHead(200); return r.end(JSON.stringify(mapa)); }
     const di = (j, e = 200) => { r.writeHead(e, { 'content-type': 'application/json' }); r.end(JSON.stringify(j)); };
     if (p === '/meta/oauth/access_token') return di({ access_token: 'larga' });
     if (p === '/meta/me/accounts') return di({ data: [
@@ -85,11 +97,25 @@ try {
   /* permisos */
   ok((await api('x'.repeat(40), 'GET', 'yo')).e === 401, 'una llave inventada no entra');
   ok((await api(A, 'GET', 'toString')).e === 404, 'una ruta rara no existe');
-  const nueva = async (nombre, marcas) => (await api(A, 'POST', 'usuario', { nombre, marcas })).j.enlace.split('#llave=')[1];
-  const deAura = await nueva('Vendedor Aura', ['aura']), deIta = await nueva('Vendedor Italiana', ['italiana']);
+  const entrar = (usuario, l) => api('', 'POST', 'entrar', { usuario, llaves: l });
+  const deAura = (await entrar(' VendeAura ', llaves.vendeaura)).j.llave, deIta = (await entrar('vendeita', llaves.vendeita)).j.llave;
+  ok(deAura?.length === 64 && deIta?.length === 64, 'cada persona entra con su usuario y clave de Somos Aurita');
+  ok((await entrar('jefe', llaves.vendeaura)).e === 401, 'nadie entra con el usuario de otra persona');
+  ok((await entrar('vendeaura', {})).e === 401 && (await entrar('noexiste', llaves.jefe)).e === 401 && (await entrar('vendeaura', { aura: 'basura' })).e === 401, 'sin la clave correcta no se entra');
+  const delJefe = (await entrar('jefe', { italiana: llaves.jefe.italiana })).j.llave, de2 = (await entrar('vende2', llaves.vende2)).j.llave, deSale = (await entrar('sale', llaves.sale)).j.llave;
+  const yoJefe = (await api(delJefe, 'GET', 'yo')).j, yoAura = (await api(deAura, 'GET', 'yo')).j;
+  ok(yoJefe.admin && yoJefe.marcas.length === 2 && yoJefe.nombre === 'Nombre jefe' && !yoAura.admin && yoAura.nombre === 'Vendeaura', 'cada persona queda registrada sola, con su perfil');
+  ok((await api(deAura, 'GET', 'personas')).e === 403 && (await api(deAura, 'POST', 'persona', { usuario: 'vendeaura', nombre: 'x', admin: true })).e === 403, 'un vendedor no se sube sus permisos');
+  await api(delJefe, 'POST', 'persona', { usuario: 'vendeaura', nombre: 'Vendedor Aura' });
+  ok((await api(delJefe, 'POST', 'persona', { usuario: 'jefe', nombre: 'Jefe' })).e === 400, 'un administrador no se queda fuera por error');
+  await entrar('vendeaura', llaves.vendeaura);
+  const gente = (await api(delJefe, 'GET', 'personas')).j, va = gente.find((x) => x.usuario === 'vendeaura');
+  ok(gente.length === 5 && va.sesiones.length === 2 && va.sesiones[0].creado > 0 && va.nombre === 'Vendedor Aura', 'guarda las sesiones que abre cada persona y conserva su nombre');
+  delete mapa.aura[createHash('sha256').update('aura-equipo:sale').digest('hex')];
+  await new Promise((r) => setTimeout(r, 1600));
+  ok((await api(deSale, 'GET', 'yo')).e === 401 && (await entrar('sale', llaves.sale)).e === 401, 'quien sale de Somos Aurita pierde el CRM');
   ok((await api(deAura, 'GET', 'yo')).j.marcas.join() === 'aura', 'cada persona recibe solo su marca');
-  ok((await api(deAura, 'POST', 'usuario', { nombre: 'x', marcas: ['aura'] })).e === 403, 'un vendedor no crea accesos');
-  ok((await api(deAura, 'POST', 'conectar-whatsapp', { marca: 'aura', nombre: 'x' })).e === 403, 'un vendedor no conecta números');
+  ok((await api(deAura, 'POST', 'conectar-whatsapp', { marca: 'italiana', nombre: 'x' })).e === 400 && (await api(deAura, 'POST', 'conectar-meta', { marca: 'aura' })).e === 403, 'un vendedor no conecta cuentas de otra marca ni las páginas');
   ok((await api(A, 'POST', 'conectar-whatsapp', { marca: 'otra', nombre: 'x' })).e === 400, 'no acepta una marca que no existe');
 
   /* Meta */
@@ -145,7 +171,7 @@ try {
   ok((await api(deIta, 'GET', 'conversaciones?marca=aura')).j.length === 0, 'el filtro no abre la otra marca');
   ok((await api(deAura, 'GET', 'conversacion?id=' + deI[0].id)).e === 404, 'nadie abre una conversación de otra marca');
   ok((await api(deAura, 'POST', 'enviar', { id: deI[0].id, texto: 'x' })).e === 404, 'nadie responde en otra marca');
-  ok((await api(deAura, 'POST', 'ficha', { id: deI[0].id, etapa: 'nuevo' })).e === 404, 'nadie edita una ficha de otra marca');
+  ok((await api(deAura, 'POST', 'ficha', { id: deI[0].id, estado: 'ganado' })).e === 404, 'nadie edita una ficha de otra marca');
   const de = (tipo, f = () => true) => todas.find((c) => c.tipo === tipo && f(c));
   const ig = de('instagram', (c) => c.ultimo_texto.includes('splash')), wa = de('whatsapp', (c) => c.canal === 'Ventas 2'), tt = de('tiktok');
   const abierta = (await api(deAura, 'GET', 'conversacion?id=' + ig.id)).j;
@@ -168,9 +194,11 @@ try {
   ok((await enviar(ig, '   ')).e === 400, 'no envía mensajes vacíos');
 
   /* ficha */
-  await api(deAura, 'POST', 'ficha', { id: ig.id, etapa: 'cotizado', notas: 'Quiere 3', asignado: 'Vendedor Aura' });
-  const filtradas = (await api(deAura, 'GET', 'conversaciones?etapa=cotizado&asignado=Vendedor%20Aura')).j;
-  ok(filtradas.length === 1 && filtradas[0].id === ig.id, 'guarda etapa y responsable, y filtra');
+  await api(deAura, 'POST', 'ficha', { id: ig.id, etapa: 'Cotización entregada', valor: 45.5 });
+  await api(deAura, 'POST', 'nota', { id: ig.id, texto: 'Quiere 3' });
+  const filtradas = (await api(deAura, 'GET', 'conversaciones?etapa=Cotizaci%C3%B3n%20entregada&asignado=vendeaura')).j;
+  ok(filtradas.length === 1 && filtradas[0].id === ig.id && filtradas[0].valor === 45.5, 'guarda etapa y valor; el lead quedó con quien respondió primero');
+  ok((await api(deAura, 'POST', 'ficha', { id: ig.id, asignado: 'vendeita' })).e === 400, 'no pasa un lead a alguien de otra marca');
   ok((await api(deAura, 'POST', 'ficha', { id: ig.id, etapa: 'inventada' })).e === 400, 'no acepta etapas inventadas');
   ok((await api(deAura, 'GET', 'conversaciones?buscar=' + encodeURIComponent("%' OR 1=1 --"))).j.length === 0, 'buscar no permite meter órdenes a la base');
   const antes = (await api(deAura, 'GET', 'cambio')).j.cambio;
@@ -178,10 +206,50 @@ try {
   await porWa(numeros[0], 'w6', '584120000001@c.us', '<img src=x onerror=alert(1)>');
   ok((await api(deAura, 'GET', 'cambio')).j.cambio > antes, 'la pantalla se entera de un mensaje nuevo');
 
+  const yo2 = async () => (await api(A, 'GET', 'yo')).j;
+
+  /* leads de cada quien */
+  ok((await api(de2, 'GET', 'conversacion?id=' + ig.id)).e === 404 && (await api(de2, 'GET', 'conversaciones')).j.every((c) => c.asignado !== 'vendeaura'), 'un vendedor no ve los leads de otro');
+  ok((await api(delJefe, 'GET', 'conversacion?id=' + ig.id)).e === 200, 'quien administra ve todos los leads');
+  const suyo = (await api(deAura, 'POST', 'conectar-whatsapp', { marca: 'aura', nombre: 'Mi número' })).j.sesion;
+  ok((await api(deAura, 'GET', 'whatsapp?sesion=' + suyo)).e === 200 && (await api(de2, 'GET', 'whatsapp?sesion=' + suyo)).e === 404, 'cada quien abre su propio WhatsApp y nadie más ve su QR');
+  await porWa(suyo, 'p1', '584120000009@c.us', 'Vengo por tu número');
+  const mio = (await api(deAura, 'GET', 'conversaciones?asignado=vendeaura&tipo=whatsapp&buscar=tu%20n')).j[0];
+  ok(mio?.canal === 'Mi número' && mio.etapa === 'Lead entrante', 'el lead que llega a su WhatsApp queda a su nombre');
+  const canalIg = yo2().then((y) => y.canales.find((c) => c.tipo === 'instagram'));
+  ok((await api(deAura, 'POST', 'canal', { id: (await canalIg).id, atiende: ['vendeaura'] })).e === 403 && (await api(delJefe, 'POST', 'canal', { id: (await canalIg).id, atiende: ['vendeita'] })).e === 400, 'solo un administrador reparte, y dentro de la marca');
+  await api(delJefe, 'POST', 'canal', { id: (await canalIg).id, atiende: ['vendeaura', 'vende2'] });
+  for (const i of [1, 2, 3, 4]) await porMeta(aviso('instagram', 'IG_A', 'turno-' + i, 'tu' + i, 'lead ' + i, i === 4 ? { referral: { source: 'ADS', ad_id: '9', ads_context_data: { ad_title: 'Promo splash' } } } : {}));
+  const turnos = (await api(delJefe, 'GET', 'conversaciones?buscar=lead%20')).j.sort((a, b) => a.ultimo_texto.localeCompare(b.ultimo_texto));
+  ok(turnos.map((c) => c.asignado).join() === 'vendeaura,vende2,vendeaura,vende2', 'los leads de una cuenta se reparten por turnos');
+  ok(turnos[3].anuncio === 'Promo splash' && !turnos[0].anuncio, 'distingue los leads que llegan de un anuncio');
+  const total = (await api(delJefe, 'GET', 'tablero?dias=30')).j, suyos = (await api(de2, 'GET', 'tablero?dias=30')).j, suma = (l) => l.reduce((a, x) => a + x.n, 0);
+  ok(suma(total) === 13 && suma(suyos) < 13 && total.some((x) => x.etapa === 'Cotización entregada' && x.valor === 45.5), 'el tablero suma por origen y etapa, y cada quien ve lo suyo (' + suma(total) + ')');
+
+  /* reloj de respuesta */
+  const conEspera = (await api(delJefe, 'GET', 'conversaciones?espera=1')).j, igHoy = (await api(deAura, 'GET', 'conversacion?id=' + ig.id)).j;
+  ok(conEspera.length > 0 && conEspera.every((c) => c.espera > 0) && igHoy.espera === 0 && igHoy.respuesta > 0, 'mide cuánto espera cada cliente y cuánto tardó la respuesta');
+  ok(igHoy.notas.some((x) => x.texto === 'Quiere 3' && x.autor === 'Vendedor Aura' && !x.auto) && igHoy.notas.some((x) => x.auto && x.texto.includes('Cotización entregada')), 'guarda notas y cambios con autor y hora');
+
+  /* cruce de pagos y logística */
+  const mover = (etapa) => api(deAura, 'POST', 'ficha', { id: ig.id, etapa });
+  ok((await mover('Pago reportado')).j.creada === 'pagos' && (await mover('Cotización entregada')).j.creada === undefined && (await mover('Pago reportado')).j.creada === '', 'al reportar un pago nace su cruce, una sola vez');
+  ok((await mover('Preparación y logística')).j.creada === 'logistica', 'al preparar el pedido nace su logística');
+  const pago = (await api(de2, 'GET', 'tarjetas?marca=aura&embudo=pagos')).j[0];
+  ok(pago.valor === 45.5 && pago.etapa === 'Por confirmar' && pago.asesor === 'Vendedor Aura', 'el pago llega con su monto y su asesor, y lo ve el equipo de la marca');
+  ok((await api(deIta, 'GET', 'tarjeta?id=' + pago.id)).e === 404 && (await api(deIta, 'GET', 'tarjetas?marca=aura&embudo=pagos')).e === 400, 'Italiana no ve los pagos de AURA');
+  const guarda = (o) => api(de2, 'POST', 'tarjeta', o);
+  ok((await guarda({ id: pago.id, op: 'OP-1', metodo: 'Pago móvil', tipo_pago: 'De contado', tasa: 1098.7, monto_bs: 49990.85, referencia: '1036' })).e === 200, 'guarda OP, método, tasa, montos y referencia');
+  ok((await guarda({ id: pago.id, etapa: 'Cruzado' })).e === 400 && (await guarda({ id: pago.id, etapa: 'Cruzado', recibo: 'RCBN1', comision: 873.5 })).e === 200, 'no se cruza un pago sin número de recibo');
+  const otro = (await guarda({ marca: 'aura', embudo: 'pagos', nombre: 'Otra persona', metodo: 'Pago móvil', referencia: '1036' })).j.id;
+  const verPago = (await api(deAura, 'GET', 'tarjeta?id=' + pago.id)).j;
+  ok(verPago.repetidos.length === 1 && verPago.comision === 873.5 && verPago.notas[0].autor === 'Vende2', 'avisa si una referencia está repetida y deja registro de quién cruzó');
+  ok((await guarda({ id: otro, valor: -5 })).e === 400 && (await guarda({ id: otro, metodo: 'Inventado' })).e === 400 && (await guarda({ marca: 'italiana', embudo: 'pagos', nombre: 'x' })).e === 400, 'no acepta montos, métodos ni marcas que no van');
+  const foto = 'data:image/jpeg;base64,/9j/4AAQ';
+  ok((await api(de2, 'POST', 'comprobante', { id: otro, imagen: foto })).e === 200 && (await api(de2, 'GET', 'tarjeta?id=' + otro)).j.comprobante === foto && (await api(de2, 'POST', 'comprobante', { id: otro, imagen: 'data:text/html;base64,AAAA' })).e === 400, 'guarda la foto del comprobante y nada más que fotos');
+  ok((await api(de2, 'POST', 'quitar-tarjeta', { id: otro })).e === 403 && (await api(delJefe, 'POST', 'quitar-tarjeta', { id: otro })).e === 200, 'solo un administrador quita tarjetas');
+
   /* quitar */
-  const equipo = (await api(A, 'GET', 'usuarios')).j;
-  await api(A, 'POST', 'quitar-usuario', { id: equipo.find((x) => x.nombre === 'Vendedor Italiana').id });
-  ok((await api(deIta, 'GET', 'yo')).e === 401, 'al quitar a alguien, su enlace deja de servir');
   if (!dejar) {
     const canal = (await api(A, 'GET', 'yo')).j.canales.find((c) => c.nombre === 'Ventas 2');
     await api(A, 'POST', 'quitar-canal', { id: canal.id });
@@ -193,17 +261,18 @@ console.log(`\n${hechas} pruebas, ${fallas} fallas`);
 if (fallas) console.log(registro.slice(-3000));
 if (dejar && !fallas) {
   // El hub con su pantalla, apuntando a este servidor.
-  const TIPO = { html: 'text/html', css: 'text/css', js: 'text/javascript', json: 'application/json' };
+  const TIPO = { html: 'text/html', css: 'text/css', js: 'text/javascript', json: 'application/json', webp: 'image/webp', png: 'image/png' };
   createServer((q, r) => {
     let p = new URL(q.url, S).pathname;
     if (p.endsWith('/')) p += 'index.html';
+    if (p === '/llaves.json') return r.end(JSON.stringify(mapa));
     if (p === '/crm/config.json') return r.end(JSON.stringify({ servidor: S }));
     try {
-      if (!/^\/(index\.html|crm\/[\w.]+)$/.test(p)) throw 0;
+      if (!/^\/(index\.html|tema\.js|img\/[\w.-]+|crm\/[\w.]+)$/.test(p)) throw 0;
       const t = readFileSync(aqui + '..' + p);
       r.writeHead(200, { 'content-type': TIPO[p.split('.').pop()] + ';charset=utf-8', 'cache-control': 'no-store' });
       r.end(t);
     } catch { r.writeHead(404); r.end(); }
   }).listen(8788, '127.0.0.1');
-  console.log('Servidor encendido en ' + S + '. Pantalla en http://localhost:8788/crm/. Llave de prueba: ' + A);
+  console.log('Servidor encendido en ' + S + '. Pantalla en http://localhost:8788/crm/. Usuarios de prueba: jefe / clave-jefe, vendeaura / clave-aura, vende2 / clave-dos');
 } else { apagar(); process.exit(fallas ? 1 : 0); }
