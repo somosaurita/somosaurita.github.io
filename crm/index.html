@@ -132,10 +132,23 @@
           <button class="principal">Mostrar QR</button>
           <div id="qr" hidden><img id="qr-img" alt="Código QR para vincular WhatsApp" hidden><p id="qr-texto" role="status"></p></div>
         </form>
-        <form id="f-meta" class="tarjeta solo-admin">
-          <h3>Instagram y Facebook</h3><p class="suave">Una sola clave conecta la página y su Instagram. Los mensajes entran en uno o dos minutos.</p>
-          <label for="n-meta">Clave de acceso de Meta</label><input id="n-meta" type="password" autocomplete="off" required>
-          <button class="principal">Conectar</button><div id="paginas"></div>
+        <form class="tarjeta solo-admin f-meta" data-red="facebook">
+          <h3>Facebook</h3><p class="suave">Los mensajes de la página. Entran en uno o dos minutos.</p>
+          <p class="estado" role="status"></p>
+          <div class="pide-clave">
+            <label for="n-facebook">Clave de acceso de Meta</label><input id="n-facebook" type="password" autocomplete="off">
+            <a target="_blank" rel="noopener" href="https://developers.facebook.com/tools/explorer/1476421693868062/">Abrir Meta para copiarla</a>
+          </div>
+          <button class="principal">Conectar Facebook</button><div class="paginas"></div><p class="error" role="alert"></p>
+        </form>
+        <form class="tarjeta solo-admin f-meta" data-red="instagram">
+          <h3>Instagram</h3><p class="suave">Los mensajes directos de la cuenta enlazada a la página.</p>
+          <p class="estado" role="status"></p>
+          <div class="pide-clave">
+            <label for="n-instagram">Clave de acceso de Meta</label><input id="n-instagram" type="password" autocomplete="off">
+            <a target="_blank" rel="noopener" href="https://developers.facebook.com/tools/explorer/1476421693868062/">Abrir Meta para copiarla</a>
+          </div>
+          <button class="principal">Conectar Instagram</button><div class="paginas"></div><p class="error" role="alert"></p>
         </form>
         <div class="tarjeta solo-admin">
           <h3>TikTok</h3><p class="suave">Se puede conectar cuando TikTok apruebe la aplicación.</p>

@@ -222,7 +222,10 @@ const ADMIN = {
     return { ok: true };
   },
 
-  'POST conectar-meta': (env, u, p, b) => meta.conectar(env, b.marca, String(b.token || '').trim(), b.pagina),
+  'POST conectar-meta': (env, u, p, b) => {
+    exigir(['facebook', 'instagram'].includes(b.red), 400, 'Elige Facebook o Instagram.');
+    return meta.conectar(env, b.marca, String(b.token || '').trim(), b.pagina, b.red);
+  },
   'POST conectar-tiktok': (env, u, p, b, origen) => tiktok.enlace(env, b.marca, origen),
 };
 

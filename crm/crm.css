@@ -150,6 +150,12 @@ dd{margin:0;font-weight:600;overflow-wrap:anywhere}
 
 .redes{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin:12px 0 24px}
 .redes h3{margin:0}
+.estado{margin:8px 0;color:#5b6576;font-weight:600}
+.estado.bien{color:#1b6e3c}
+.estado.mal{color:#b3261e}
+.pide-clave a{display:inline-block;margin-top:8px}
+.paginas{display:grid;gap:8px;margin-top:10px}
+.paginas:empty{display:none}
 .redes .principal{margin-top:12px}
 #l-canales{margin-top:12px}
 .canal-fila{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:11px 0;border-bottom:1px solid #edf0f4}

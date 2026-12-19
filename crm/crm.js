@@ -519,6 +519,7 @@
     $('wa-texto').textContent = yo.admin ? 'Conecta un número de ' + MARCAS[marca] + ' y elige quién lo atiende.' : 'Conecta tu número. Los leads que lleguen ahí quedan a tu nombre.';
     return cargarYo().then(function () {
       var caja = $('l-canales'), propias = yo.canales.filter(function (c) { return c.marca === marca; });
+      pintarMeta();
       caja.textContent = '';
       if (!propias.length) caja.appendChild(crear('p', 'suave', 'Ninguna todavía.'));
       propias.forEach(function (c) {
@@ -584,22 +585,39 @@
       });
     });
   };
-  function conectarMeta(b, pagina) {
-    return trabajar(b, $('e-ajustes'), function () {
-      return pedir('POST', 'conectar-meta', { marca: marca, token: $('n-meta').value, pagina: pagina }).then(function (r) {
-        $('paginas').textContent = '';
+  /* Facebook e Instagram van por separado; la clave de una sirve para la otra. */
+  function pintarMeta() {
+    var de = function (red) { return yo.canales.filter(function (c) { return c.marca === marca && c.tipo === red; }); };
+    document.querySelectorAll('.f-meta').forEach(function (f) {
+      var red = f.dataset.red, mias = de(red), otra = red === 'facebook' ? 'instagram' : 'facebook';
+      var bien = mias.length && !mias.some(function (c) { return c.falla; });
+      var presta = !mias.length && de(otra).some(function (c) { return !c.falla; });
+      var e = f.querySelector('.estado');
+      e.className = 'estado' + (bien ? ' bien' : mias.length ? ' mal' : '');
+      e.textContent = bien ? 'Conectado: ' + mias.map(function (c) { return c.nombre; }).join(', ') : mias.length ? 'No se pudo leer. Pega una clave nueva.' : 'Sin conectar';
+      f.querySelector('.pide-clave').hidden = !!bien || presta;
+      f.querySelector('input').required = !bien && !presta;
+      f.querySelector('.principal').hidden = !!bien;
+      f.querySelector('.paginas').textContent = '';
+      f.querySelector('.error').textContent = '';
+    });
+  }
+  function conectarMeta(f, b, pagina) {
+    var red = f.dataset.red, paginas = f.querySelector('.paginas');
+    return trabajar(b, f.querySelector('.error'), function () {
+      return pedir('POST', 'conectar-meta', { marca: marca, red: red, token: f.querySelector('input').value, pagina: pagina }).then(function (r) {
+        paginas.textContent = '';
         if (r.elegir) {
-          $('paginas').appendChild(crear('span', '', '¿Cuál página es de ' + MARCAS[marca] + '?'));
-          r.elegir.forEach(function (p) { var x = boton($('paginas'), p.nombre, function () { conectarMeta(x, p.id); }); });
+          paginas.appendChild(crear('strong', '', 'Falta un paso: toca la página de ' + MARCAS[marca]));
+          r.elegir.forEach(function (p) { var x = boton(paginas, p.nombre, function () { conectarMeta(f, x, p.id); }); });
           return;
         }
-        $('n-meta').value = '';
-        $('paginas').appendChild(crear('span', '', 'Conectado: ' + r.conectados.join(' y ') + (r.sinInstagram ? '. Esta página no tiene Instagram enlazado.' : '')));
+        f.querySelector('input').value = '';
         return cargarAjustes();
       });
     });
   }
-  $('f-meta').onsubmit = function (ev) { ev.preventDefault(); conectarMeta(ev.submitter); };
+  document.querySelectorAll('.f-meta').forEach(function (f) { f.onsubmit = function (ev) { ev.preventDefault(); conectarMeta(f, ev.submitter); }; });
   $('n-tiktok').onclick = function () {
     trabajar(this, $('e-ajustes'), function () { return pedir('POST', 'conectar-tiktok', { marca: marca }).then(function (r) { window.top.location.href = r.url; }); });
   };

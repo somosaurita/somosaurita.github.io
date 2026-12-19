@@ -132,9 +132,13 @@ try {
   /* Meta */
   const ver = (t) => fetch(S + '/entrada/meta?hub.mode=subscribe&hub.challenge=123&hub.verify_token=' + t).then(async (r) => r.status + (await r.text()));
   ok((await ver(V.META_VERIFICACION)) === '200123' && (await ver('mala')).startsWith('403'), 'Meta verifica la dirección solo con la palabra correcta');
-  ok((await api(A, 'POST', 'conectar-meta', { marca: 'aura', token: 'usuario' })).j.elegir?.length === 2, 'con varias páginas pregunta cuál');
-  ok((await api(A, 'POST', 'conectar-meta', { marca: 'aura', token: 'usuario', pagina: 'PAG_A' })).j.conectados?.length === 2, 'conecta Facebook e Instagram de una vez');
-  ok((await api(A, 'POST', 'conectar-meta', { marca: 'italiana', token: 'usuario', pagina: 'PAG_B' })).j.sinInstagram === true, 'avisa si la página no tiene Instagram');
+  ok((await api(A, 'POST', 'conectar-meta', { marca: 'aura', red: 'facebook', token: 'usuario' })).j.elegir?.length === 2, 'con varias páginas pregunta cuál');
+  ok((await api(A, 'POST', 'conectar-meta', { marca: 'aura', red: 'instagram' })).j.error?.includes('Falta la clave'), 'sin ninguna clave de Meta no conecta');
+  const tipos = async () => (await api(A, 'GET', 'yo')).j.canales.filter((c) => c.marca === 'aura').map((c) => c.tipo).join();
+  ok((await api(A, 'POST', 'conectar-meta', { marca: 'aura', red: 'facebook', token: 'usuario', pagina: 'PAG_A' })).j.conectado === 'Página A' && (await tipos()) === 'facebook', 'conecta solo Facebook');
+  ok((await api(A, 'POST', 'conectar-meta', { marca: 'aura', red: 'instagram', pagina: 'PAG_A' })).j.conectado === '@marca.a' && (await tipos()) === 'facebook,instagram', 'conecta Instagram con la clave que ya está guardada');
+  await api(A, 'POST', 'conectar-meta', { marca: 'italiana', red: 'facebook', token: 'usuario', pagina: 'PAG_B' });
+  ok((await api(A, 'POST', 'conectar-meta', { marca: 'italiana', red: 'instagram', pagina: 'PAG_B' })).j.error?.includes('ningún Instagram'), 'avisa si la página no tiene Instagram');
   ok((await porMeta(aviso('instagram', 'IG_A', 'ig-1', 'm1', 'hola'), 'otra')) === 401, 'rechaza un aviso con firma falsa');
   ok((await porMeta(aviso('instagram', 'IG_A', 'ig-1', 'm1', '¿Precio del splash? 😊'))) === 200, 'recibe Instagram');
   await porMeta(aviso('instagram', 'IG_A', 'ig-1', 'm1', '¿Precio del splash? 😊'));

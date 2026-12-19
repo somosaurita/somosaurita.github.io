@@ -97,15 +97,19 @@ export async function enviar(env, datos, contacto, texto) {
 }
 
 /**
- * Con una sola clave conecta la página y su Instagram. Acepta clave de usuario o de página.
- * Si la clave abre varias páginas y no se eligió ninguna, devuelve la lista para elegir.
+ * Conecta Facebook o Instagram. Acepta clave de usuario o de página. Sin clave, usa la de la otra red
+ * de la misma marca. Si la clave abre varias páginas y no se eligió ninguna, devuelve la lista para elegir.
  */
-export async function conectar(env, marca, token, pagina) {
-  if (!env.META_APP || !env.META_SECRETO) throw new Error('Falta guardar la clave secreta de la app de Meta en GitHub.');
-  {
+export async function conectar(env, marca, token, pagina, red) {
+  if (token) {
+    if (!env.META_APP || !env.META_SECRETO) throw new Error('Falta guardar la clave secreta de la app de Meta en GitHub.');
     // Sin este cambio la clave vence en un par de horas.
     const q = new URLSearchParams({ grant_type: 'fb_exchange_token', client_id: env.META_APP, client_secret: env.META_SECRETO, fb_exchange_token: token });
     token = (await pedir(env, '/oauth/access_token?' + q, token)).access_token;
+  } else {
+    const otra = await env.DB.prepare("SELECT datos FROM canales WHERE marca=? AND activo=1 AND falla='' AND tipo IN ('facebook','instagram') AND tipo<>? LIMIT 1").bind(marca, red).first();
+    if (!otra) throw new Error('Falta la clave de acceso de Meta.');
+    token = (await descifrar(env.CRM_SECRETO, otra.datos)).token;
   }
   const campos = 'id,name,instagram_business_account{id,username}';
   const lista = await pedir(env, '/me/accounts?limit=100&fields=access_token,' + campos, token).catch(() => null);
@@ -114,12 +118,11 @@ export async function conectar(env, marca, token, pagina) {
     : [{ ...(await pedir(env, '/me?fields=' + campos, token)), access_token: token }];
   const p = paginas.length === 1 ? paginas[0] : paginas.find((x) => x.id === pagina);
   if (!p) return { elegir: paginas.map((x) => ({ id: x.id, nombre: x.name })) };
+  const ig = p.instagram_business_account;
+  if (red === 'instagram' && !ig) throw new Error('Meta no muestra ningún Instagram enlazado a la página «' + p.name + '».');
   // Los avisos al instante solo llegan con la app publicada y verificada; mientras tanto lee «revisar».
   await pedir(env, '/' + p.id + '/subscribed_apps', p.access_token, { subscribed_fields: 'messages,message_echoes' }).catch((x) => console.error(x.message));
-  const ig = p.instagram_business_account;
-  const nuevos = [['facebook', p.id, p.name]];
-  if (ig) nuevos.push(['instagram', ig.id, '@' + (ig.username || p.name)]);
-  const datos = await cifrar(env.CRM_SECRETO, { token: p.access_token });
-  for (const [tipo, ext, nombre] of nuevos) await guardarCanal(env, marca, tipo, nombre, ext, datos);
-  return { conectados: nuevos.map((x) => x[2]), sinInstagram: !ig };
+  const nombre = red === 'instagram' ? '@' + (ig.username || p.name) : p.name;
+  await guardarCanal(env, marca, red, nombre, red === 'instagram' ? ig.id : p.id, await cifrar(env.CRM_SECRETO, { token: p.access_token }));
+  return { conectado: nombre };
 }

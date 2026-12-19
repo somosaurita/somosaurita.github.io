@@ -39,5 +39,5 @@ export const canalPor = (env, tipo, ext) =>
 
 export const guardarCanal = (env, marca, tipo, nombre, ext, datos) =>
   env.DB.prepare(`INSERT INTO canales (marca, tipo, nombre, ext_id, datos, creado) VALUES (?,?,?,?,?,?)
-    ON CONFLICT (tipo, ext_id) DO UPDATE SET marca=excluded.marca, nombre=excluded.nombre, datos=excluded.datos, activo=1`)
+    ON CONFLICT (tipo, ext_id) DO UPDATE SET marca=excluded.marca, nombre=excluded.nombre, datos=excluded.datos, activo=1, falla=''`)
     .bind(marca, tipo, nombre, String(ext), datos, Date.now()).run();
