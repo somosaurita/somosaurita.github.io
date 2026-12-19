@@ -335,7 +335,7 @@ try {
     [{ messages: { data: [linea('H2', gente(1), pagB, '¿Siguen abiertos?', 60), linea('H1', pagB, gente(1), 'Hola', 70)] } }],
     [{ messages: { data: [linea('H4', gente(2), pagB, 'Quedo atenta', 40 * dia), linea('H3', pagB, gente(2), 'Buenas', 41 * dia)] } }]];
   await api(A, 'POST', 'conectar-meta', { marca: 'italiana', red: 'facebook', token: 'usuario', pagina: 'PAG_B' });
-  for (let i = 0; i < 6; i++) await otroDia();
+  for (let i = 0; i < 6; i++) await reloj();
   const viejos = (await api(A, 'GET', 'conversaciones?marca=italiana')).j, v1 = viejos.find((x) => x.nombre === 'Vieja 1'), v2 = viejos.find((x) => x.nombre === 'Vieja 2');
   const h2 = v2 && (await api(A, 'GET', 'conversacion?id=' + v2.id)).j.mensajes;
   ok(v1?.sin_leer === 1 && v1.espera > 0 && v1.ultimo_texto === '¿Siguen abiertos?', 'un chat reciente sin responder queda pendiente');
