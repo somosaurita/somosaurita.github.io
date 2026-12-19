@@ -585,18 +585,17 @@
       });
     });
   };
-  /* Facebook e Instagram van por separado; la clave de una sirve para la otra. */
+  /* Facebook e Instagram van por separado, cada una con su clave. */
   function pintarMeta() {
     var de = function (red) { return yo.canales.filter(function (c) { return c.marca === marca && c.tipo === red; }); };
     document.querySelectorAll('.f-meta').forEach(function (f) {
-      var red = f.dataset.red, mias = de(red), otra = red === 'facebook' ? 'instagram' : 'facebook';
+      var red = f.dataset.red, mias = de(red);
       var bien = mias.length && !mias.some(function (c) { return c.falla; });
-      var presta = !mias.length && de(otra).some(function (c) { return !c.falla; });
       var e = f.querySelector('.estado');
       e.className = 'estado' + (bien ? ' bien' : mias.length ? ' mal' : '');
       e.textContent = bien ? 'Conectado: ' + mias.map(function (c) { return c.nombre; }).join(', ') : mias.length ? 'No se pudo leer. Pega una clave nueva.' : 'Sin conectar';
-      f.querySelector('.pide-clave').hidden = !!bien || presta;
-      f.querySelector('input').required = !bien && !presta;
+      f.querySelector('.pide-clave').hidden = !!bien;
+      f.querySelector('input').required = !bien;
       f.querySelector('.principal').hidden = !!bien;
       f.querySelector('.paginas').textContent = '';
       f.querySelector('.error').textContent = '';
