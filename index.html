@@ -467,19 +467,23 @@
 
   // El buscador usa el del propio panel: los resultados salen en el Resumen.
   var esperaBusca = 0;
-  $('q').addEventListener('input', function () {
+  function buscar() {
     clearTimeout(esperaBusca);
-    esperaBusca = setTimeout(function () {
-      var w = panel(actual), q = w && w.document.getElementById('sxq');
-      if (!q) return;
-      if ($('q').value.trim() && !/^(#\/?)?$/.test(w.location.hash)) secciones()[0].ir();
-      q.value = $('q').value;
-      q.dispatchEvent(new w.Event('input', { bubbles: true }));
-      w.document.documentElement.toggleAttribute('data-busca', !!$('q').value.trim());
-      w.scrollTo(0, 0);
-    }, 250);
-  });
-  function limpiarBusca() { if ($('q').value) { $('q').value = ''; $('q').dispatchEvent(new Event('input')); } }
+    var w = panel(actual), q = w && w.document.getElementById('sxq'), t = $('q').value;
+    if (!q) return;
+    if (t.trim() && !/^(#\/?)?$/.test(w.location.hash)) secciones()[0].ir();
+    q.value = t;
+    q.dispatchEvent(new w.Event('input', { bubbles: true }));
+    w.document.documentElement.toggleAttribute('data-busca', !!t.trim());
+    w.scrollTo(0, 0);
+  }
+  $('q').addEventListener('input', function () { clearTimeout(esperaBusca); esperaBusca = setTimeout(buscar, 250); });
+  function limpiarBusca() { if ($('q').value) { $('q').value = ''; buscar(); } }
+  // Elegir una sección del menú termina la búsqueda.
+  $('lado').addEventListener('click', function (ev) {
+    var b = ev.target.closest('button');
+    if (b && !b.classList.contains('pie') && !b.hasAttribute('aria-expanded')) limpiarBusca();
+  }, true);
 
   document.addEventListener('pointerdown', function (ev) {
     if (!ev.target.closest('.desp')) cerrarHojas();
