@@ -43,6 +43,11 @@ export class Numeros extends DurableObject {
     if (!this.sql.exec("SELECT 1 FROM pragma_table_info('sesiones') WHERE name='dueno'").toArray().length) this.sql.exec("ALTER TABLE sesiones ADD COLUMN dueno TEXT NOT NULL DEFAULT ''");
     // Los números del CRM traen su clave para firmar; el de la prueba no, y sus mensajes nunca salen de aquí.
     if (!this.sql.exec("SELECT 1 FROM pragma_table_info('sesiones') WHERE name='clave'").toArray().length) this.sql.exec("ALTER TABLE sesiones ADD COLUMN clave TEXT NOT NULL DEFAULT ''");
+    if (!this.sql.exec("SELECT 1 FROM pragma_table_info('sesiones') WHERE name='cierre'").toArray().length) {
+      this.sql.exec("ALTER TABLE sesiones ADD COLUMN cierre TEXT NOT NULL DEFAULT ''");
+      // Antes un simple relevo contaba como desvinculación: esos números se intentan otra vez con sus llaves.
+      this.sql.exec('UPDATE sesiones SET unido=1 WHERE unido=-1');
+    }
     this.sql.exec('CREATE TABLE IF NOT EXISTS cola (n INTEGER PRIMARY KEY, sesion TEXT NOT NULL, id TEXT NOT NULL, aviso TEXT NOT NULL, UNIQUE (sesion, id))');
     for (const { nombre } of this.sql.exec('SELECT nombre FROM sesiones WHERE unido=1').toArray()) this.conectar(nombre);
   }
@@ -74,6 +79,7 @@ export class Numeros extends DurableObject {
       estado: s.unido < 0 ? 'DESCONECTADO' : v ? v.estado : 'VENCIDO',
       qr: v && v.qr ? await QRCode.toString(v.qr, { type: 'svg', margin: 2 }) : '',
       numero: v && v.estado === 'CONECTADO' ? (v.sock.user?.id || '').split(/[:@]/)[0] : '',
+      cierre: s.cierre,
       salud: this.sql.exec('SELECT dia, bien, mal, cortes, mensajes FROM salud WHERE sesion=? ORDER BY dia DESC LIMIT 7', nombre).toArray(),
       mensajes: this.sql.exec('SELECT id, contacto, nombre, texto, mio, fecha FROM mensajes WHERE sesion=? ORDER BY fecha DESC LIMIT 40', nombre).toArray(),
     };
@@ -161,7 +167,8 @@ export class Numeros extends DurableObject {
     console.log('corte', codigo, lastDisconnect?.error?.message);
     if (v.estado === 'CONECTADO') this.contar(nombre, 'cortes');
     Object.assign(v, { qr: '', estado: 'PREPARANDO' });
-    if (codigo === DisconnectReason.loggedOut || codigo === DisconnectReason.forbidden || codigo === DisconnectReason.connectionReplaced) {
+    this.sql.exec('UPDATE sesiones SET cierre=? WHERE nombre=?', [new Date().toISOString(), codigo, lastDisconnect?.error?.message].join(' '), nombre);
+    if (codigo === DisconnectReason.loggedOut || codigo === DisconnectReason.forbidden) {
       this.vivos.delete(nombre);
       this.sql.exec('UPDATE sesiones SET unido=-1 WHERE nombre=?', nombre);
       this.avisar(nombre, 'estado', { event: 'session.status', session: nombre, payload: { status: 'FAILED' } });
@@ -169,7 +176,8 @@ export class Numeros extends DurableObject {
     }
     // Nadie escaneó: se apaga, y vuelve solo si alguien abre el QR otra vez.
     if (!unido && codigo !== DisconnectReason.restartRequired) { this.vivos.delete(nombre); return; }
-    const espera = codigo === DisconnectReason.restartRequired ? 0 : Math.min(60000, 2000 * 2 ** v.intentos++);
+    // Un relevo pasa cuando dos versiones se solapan al publicar: se espera a que la vieja termine.
+    const espera = codigo === DisconnectReason.restartRequired ? 0 : codigo === DisconnectReason.connectionReplaced ? 30000 : Math.min(60000, 2000 * 2 ** v.intentos++);
     setTimeout(() => { if (this.vivos.get(nombre) === v && v.sock === sock) this.abrir(nombre, v, l); }, espera);
   }
 

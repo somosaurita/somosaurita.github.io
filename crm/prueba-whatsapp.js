@@ -29,7 +29,7 @@
     var t = TEXTOS[d.estado];
     $('estado').textContent = t[0] + (d.numero ? ': +' + d.numero : '');
     $('estado').className = d.estado === 'CONECTADO' ? 'bien' : '';
-    $('ayuda').textContent = t[1];
+    $('ayuda').textContent = t[1] + (d.estado !== 'CONECTADO' && d.cierre ? ' Último cierre: ' + d.cierre : '');
     $('qr').hidden = !d.qr;
     if (d.qr) $('qr').src = 'data:image/svg+xml,' + encodeURIComponent(d.qr);
     $('b-conectar').hidden = ['VACIO', 'VENCIDO', 'DESCONECTADO'].indexOf(d.estado) < 0;
