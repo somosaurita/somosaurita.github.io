@@ -40,11 +40,21 @@ export async function agregar(env, marca, nombre, origen) {
 export async function estado(env, sesion) {
   const s = await waha(env, '/api/sessions/' + sesion);
   const q = s.status === 'SCAN_QR_CODE' ? await waha(env, '/api/' + sesion + '/auth/qr').catch(() => null) : null;
-  return { estado: s.status, tandas: s.tandas || 0, paquetes: s.paquetes || 0, chats: s.chats || 0, detalle: s.falla || '', qr: q && q.data ? 'data:' + (q.mimetype || 'image/png') + ';base64,' + q.data : '' };
+  return { estado: s.status, tandas: s.tandas || 0, paquetes: s.paquetes || 0, chats: s.chats || 0, etiquetados: s.etiquetados || 0, sinchat: s.sinchat || 0, detalle: s.falla || '', qr: q && q.data ? 'data:' + (q.mimetype || 'image/png') + ';base64,' + q.data : '' };
 }
 
 // Si el número ya no existe allá, igual se quita del CRM.
 export const quitar = (env, sesion) => waha(env, '/api/sessions/' + sesion, 'DELETE').catch((e) => { if (!/404|ya no está/.test(e.message)) throw e; });
+
+/** Las etiquetas de WhatsApp Business. Llega la lista entera, así que lo que ya no está se quita. */
+async function recibirEtiquetas(env, sesion, { etiquetas = [], chats = {} }) {
+  const canal = await canalPor(env, 'whatsapp', sesion);
+  if (!canal) return;
+  await env.DB.prepare(`WITH j AS MATERIALIZED (SELECT key AS k, value AS e FROM json_each(?2)),
+      n AS MATERIALIZED (SELECT v.id, IFNULL(j.e,'[]') AS e FROM conversaciones v LEFT JOIN j ON j.k=v.ext_id WHERE v.canal_id=?1)
+    UPDATE conversaciones SET etiquetas=n.e, cambio=?3 FROM n WHERE conversaciones.id=n.id AND conversaciones.etiquetas<>n.e`).bind(canal.id, JSON.stringify(chats), Date.now()).run();
+  await env.DB.prepare('UPDATE canales SET etiquetas=? WHERE id=?').bind(JSON.stringify(etiquetas.map((x) => ({ nombre: x.nombre, color: x.color }))), canal.id).run();
+}
 
 const telefonoDe = (contacto) => (contacto.endsWith('@lid') ? '' : '+' + contacto.split('@')[0].split(':')[0]);
 
@@ -52,7 +62,7 @@ const telefonoDe = (contacto) => (contacto.endsWith('@lid') ? '' : '+' + contact
 async function recibirTanda(env, sesion, { mensajes = [], nombres = {} }) {
   const canal = await canalPor(env, 'whatsapp', sesion);
   if (!canal) return new Response('ok');
-  if ((await filasDeHoy(env)) >= FILAS_DIA) return new Response('cupo', { status: 429 });
+  if ((await filasDeHoy(env)) >= FILAS_DIA * 1.5) return new Response('cupo', { status: 429 });
   let filas = 0;
   if (mensajes.length) filas += await guardarHistoria(env, canal, mensajes.map((m) => ({ ...m, nombre: telefonoDe(m.contacto), telefono: telefonoDe(m.contacto) })));
   const lista = Object.entries(nombres).map(([c, n]) => ({ c, n: [n, telefonoDe(c)].filter(Boolean).join(' · ') }));
@@ -70,7 +80,8 @@ export async function recibir(env, req) {
   if (!iguales((req.headers.get('x-webhook-hmac') || '').toLowerCase(), await hmac(await firma(env), crudo, 'SHA-512')))
     return new Response('firma', { status: 401 });
   const a = JSON.parse(crudo), p = a.payload || {};
-  if (a.event === 'history') return recibirTanda(env, String(a.session), p);
+  if (a.event === 'history') return recibirTanda(env, String(a.session), p).catch((e) => new Response(String(e.message).slice(0, 150), { status: 500 }));
+  if (a.event === 'labels') { await recibirEtiquetas(env, String(a.session), p); return new Response('ok'); }
   if (a.event === 'session.status') {
     const falla = { WORKING: '', FAILED: 'WhatsApp cerró la conexión. Toca «Ver estado» y escanea el código otra vez.' }[p.status];
     if (falla !== undefined) await env.DB.prepare("UPDATE canales SET falla=? WHERE tipo='whatsapp' AND ext_id=?").bind(falla, String(a.session)).run();

@@ -63,8 +63,8 @@ const RUTAS = {
     estados: ESTADOS,
     tiposPago: tarjetas.TIPOS,
     metodos: tarjetas.METODOS,
-    canales: (await env.DB.prepare(`SELECT id, marca, tipo, nombre, abrio, atiende, falla FROM canales WHERE activo=1 AND marca IN (${huecos(u.marcas)}) ORDER BY marca, tipo, nombre`).bind(...u.marcas).all()).results
-      .map((c) => ({ ...c, atiende: c.atiende ? c.atiende.split(',') : [] })),
+    canales: (await env.DB.prepare(`SELECT id, marca, tipo, nombre, abrio, atiende, falla, etiquetas FROM canales WHERE activo=1 AND marca IN (${huecos(u.marcas)}) ORDER BY marca, tipo, nombre`).bind(...u.marcas).all()).results
+      .map((c) => ({ ...c, etiquetas: JSON.parse(c.etiquetas), atiende: c.atiende ? c.atiende.split(',') : [] })),
     equipo: (await env.DB.prepare('SELECT usuario, nombre, marcas FROM personas WHERE activo=1 ORDER BY nombre').all()).results
       .map((x) => ({ ...x, marcas: x.marcas.split(',') })).filter((x) => x.marcas.some((m) => u.marcas.includes(m))),
   }),
@@ -76,13 +76,15 @@ const RUTAS = {
     const { f: filtros, v } = alcance(u);
     for (const [k, col] of [['marca', 'c.marca'], ['tipo', 'c.tipo'], ['canal', 'c.id'], ['etapa', 'v.etapa'], ['estado', 'v.estado'], ['asignado', 'v.asignado']])
       if (p.get(k)) { filtros.push(col + '=?'); v.push(p.get(k)); }
+    if (p.get('etiqueta')) { filtros.push('EXISTS (SELECT 1 FROM json_each(v.etiquetas) WHERE value=?)'); v.push(p.get('etiqueta')); }
     if (p.get('sinleer')) filtros.push('v.sin_leer>0');
     if (p.get('espera')) filtros.push('v.espera>0');
     const b = (p.get('buscar') || '').toLowerCase();
     if (b) { filtros.push('(instr(lower(v.nombre),?)>0 OR instr(lower(v.ultimo_texto),?)>0)'); v.push(b, b); }
     if (Number(p.get('antes'))) { filtros.push('v.ultimo<?'); v.push(Number(p.get('antes'))); }
-    return (await env.DB.prepare(`SELECT v.id, v.nombre, v.etapa, v.asignado, v.sin_leer, v.ultimo, v.ultimo_texto, v.creado, v.valor, v.anuncio, v.estado, v.telefono, v.espera, c.tipo, c.marca, c.nombre AS canal
+    const filas = (await env.DB.prepare(`SELECT v.id, v.nombre, v.etiquetas, v.etapa, v.asignado, v.sin_leer, v.ultimo, v.ultimo_texto, v.creado, v.valor, v.anuncio, v.estado, v.telefono, v.espera, c.tipo, c.marca, c.nombre AS canal
       FROM conversaciones v JOIN canales c ON c.id=v.canal_id WHERE ${filtros.join(' AND ')} ORDER BY v.ultimo DESC LIMIT ${p.get('muchas') ? 300 : 50}`).bind(...v).all()).results;
+    return filas.map((c) => ({ ...c, etiquetas: JSON.parse(c.etiquetas) }));
   },
 
   // Un solo resumen del que la pantalla saca el embudo, los leads por origen y los de cada persona.
@@ -97,7 +99,7 @@ const RUTAS = {
 
   'GET conversacion': async (env, u, p) => {
     const { datos, canal_ext, ext_id, ...c } = await buscarConversacion(env, u, p.get('id'));
-    return { ...c, mensajes: await ultimos(env, c.id, 80), notas: await notasDe(env, 'lead', c.id) };
+    return { ...c, etiquetas: JSON.parse(c.etiquetas), mensajes: await ultimos(env, c.id, 80), notas: await notasDe(env, 'lead', c.id) };
   },
 
   'POST leido': async (env, u, p, b) => {

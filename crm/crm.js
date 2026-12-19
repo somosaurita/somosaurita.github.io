@@ -54,6 +54,18 @@
   function cara(nombre, chica) { var c = crear('span', 'cara' + (chica ? ' chica' : ''), iniciales(nombre)); c.title = nombre; return c; }
   function nombreDe(usuario) { var x = yo.equipo.filter(function (p) { return p.usuario === usuario; })[0]; return x ? x.nombre : usuario; }
   function companeros() { return yo.equipo.filter(function (p) { return p.marcas.indexOf(marca) >= 0; }); }
+  // Las etiquetas que el equipo ya usa en WhatsApp Business, con un color parecido para cada una.
+  function etiquetasDeMarca() {
+    var t = {};
+    yo.canales.forEach(function (c) { if (c.marca === marca) (c.etiquetas || []).forEach(function (e) { t[e.nombre] = e.color; }); });
+    return t;
+  }
+  function etiquetas(lista) {
+    if (!lista || !lista.length) return null;
+    var t = etiquetasDeMarca(), caja = crear('span', 'etiquetas');
+    lista.forEach(function (n) { var e = crear('span', '', n); e.style.setProperty('--tono', ((t[n] || 0) * 137) % 360); caja.appendChild(e); });
+    return caja;
+  }
   function origen(c) { return REDES[c.tipo] + ' · ' + c.canal; }
   // Igual que en Next: avisa a los 5 minutos y marca atraso a los 15.
   function reloj(desde) {
@@ -195,9 +207,13 @@
     pastillas($('vistas'), VISTAS.filter(function (v) { return v[0] !== 'mias' || yo.usuario; }), vista, function (v) { vista = v; pintarFiltros(); cargarLista().catch(avisar); });
     opciones($('f-canal'), [['', 'Cuentas']].concat(yo.canales.filter(function (c) { return c.marca === marca; }).map(function (c) { return [c.id, REDES[c.tipo] + ' · ' + c.nombre]; })), $('f-canal').value);
     if ($('f-canal').selectedIndex < 0) $('f-canal').value = '';
+    var e = Object.keys(etiquetasDeMarca()).sort();
+    opciones($('f-etiqueta'), [['', 'Etiquetas de WhatsApp']].concat(iguales(e)), $('f-etiqueta').value);
+    if ($('f-etiqueta').selectedIndex < 0) $('f-etiqueta').value = '';
+    $('f-etiqueta').hidden = !e.length;
   }
   function cargarLista(antes) {
-    var mio = ++turno, q = { marca: marca, canal: $('f-canal').value, etapa: $('f-etapa').value, buscar: $('buscar').value.trim(), antes: antes || '' };
+    var mio = ++turno, q = { marca: marca, canal: $('f-canal').value, etapa: $('f-etapa').value, etiqueta: $('f-etiqueta').value, buscar: $('buscar').value.trim(), antes: antes || '' };
     if (vista === 'mias') q.asignado = yo.usuario; else if (vista) q[vista] = 1;
     return pedir('GET', 'conversaciones?' + new URLSearchParams(q)).then(function (r) {
       if (mio !== turno) return;
@@ -214,7 +230,7 @@
       var b = crear('button', 'conv' + (c.sin_leer ? ' nueva' : '')), nombre = c.nombre || 'Cliente sin nombre';
       con(b, cara(nombre), crear('b', '', nombre), reloj(c.espera) || crear('time', '', hora(c.ultimo)),
         crear('span', 'ultimo', c.ultimo_texto), c.sin_leer ? crear('span', 'globo', c.sin_leer) : crear('span'),
-        crear('span', 'canal', [origen(c), c.etapa, c.asignado ? nombreDe(c.asignado) : 'Sin asignar'].join(' · ')));
+        crear('span', 'canal', [origen(c), c.etapa, c.asignado ? nombreDe(c.asignado) : 'Sin asignar'].join(' · ')), etiquetas(c.etiquetas));
       b.setAttribute('aria-current', !!abierta && abierta.id === c.id);
       b.onclick = function () { abrir(c.id); };
       caja.appendChild(b);
@@ -266,6 +282,8 @@
   function pintarFicha() {
     $('p-origen').textContent = '';
     [['Llegó por', origen(abierta)], abierta.anuncio && ['Anuncio', abierta.anuncio], ['Entró', fecha(abierta.creado)], abierta.respuesta && ['Primera respuesta', duracion(abierta.respuesta)]].filter(Boolean).forEach(function (x) { con($('p-origen'), crear('dt', '', x[0]), crear('dd', '', x[1])); });
+    $('p-etiquetas').textContent = '';
+    con($('p-etiquetas'), etiquetas(abierta.etiquetas));
     ['nombre', 'telefono', 'correo'].forEach(function (k) { $('p-' + k).value = abierta[k]; });
     $('p-valor').value = abierta.valor || '';
     opciones($('p-etapa'), iguales(yo.embudos.ventas), abierta.etapa);
@@ -323,7 +341,7 @@
   $('ver-ficha').onclick = function () { $('ficha').hidden = !$('ficha').hidden; };
   $('cerrar-ficha').onclick = function () { $('ficha').hidden = true; };
   $('volver').onclick = function () { cerrarChat(); pintarLista(); };
-  $('f-canal').onchange = $('f-etapa').onchange = function () { cargarLista().catch(avisar); };
+  $('f-canal').onchange = $('f-etapa').onchange = $('f-etiqueta').onchange = function () { cargarLista().catch(avisar); };
   $('mas').onclick = function () { cargarLista(lista[lista.length - 1].ultimo).catch(avisar); };
   function alEscribir(campo, tarea) {
     var espera;
@@ -345,7 +363,7 @@
       r.forEach(function (c) {
         var tr = b.appendChild(crear('tr', 'abre')), n = crear('button', 'enlace', c.nombre || 'Cliente sin nombre');
         tr.onclick = function () { irAlChat(c.id); };
-        tr.appendChild(con(crear('td'), n));
+        tr.appendChild(con(crear('td'), n, etiquetas(c.etiquetas)));
         [c.telefono, origen(c), c.etapa, ESTADOS[c.estado], c.asignado ? nombreDe(c.asignado) : 'Sin asignar', hora(c.creado), hora(c.ultimo)].forEach(function (x) { tr.appendChild(crear('td', '', x)); });
       });
       if (!r.length) b.appendChild(crear('tr')).appendChild(crear('td', 'suave', 'No hay contactos aquí.')).colSpan = 8;
@@ -380,7 +398,7 @@
         b.ondragstart = function (ev) { ev.dataTransfer.setData('text/plain', String(c.id)); };
         b.onclick = function () { if (ventas) irAlChat(c.id); else abrirTarjeta(c.id); };
         con(b, con(crear('span', 'fila'), crear('b', '', c.nombre || 'Cliente sin nombre'), quien ? cara(quien, true) : null));
-        if (ventas) con(b, dato('Llegó por', origen(c)), dato('Valor', dinero(c.valor)), c.espera ? con(crear('p'), crear('span', '', 'Espera respuesta'), reloj(c.espera)) : null);
+        if (ventas) con(b, etiquetas(c.etiquetas), dato('Llegó por', origen(c)), dato('Valor', dinero(c.valor)), c.espera ? con(crear('p'), crear('span', '', 'Espera respuesta'), reloj(c.espera)) : null);
         else con(b, dato('N° de OP', c.op), dato('Tipo de pago', c.tipo_pago), dato('Método', c.metodo), dato('Monto USD', dinero(c.valor)), dato('Monto Bs', c.monto_bs ? bolivares(c.monto_bs) : ''), dato('Recibo', c.recibo), dato('Notas', c.notas ? String(c.notas) : ''));
         cuerpo.appendChild(b);
       });
@@ -568,7 +586,7 @@
         if (vuelta !== relojQr) return;
         $('qr-img').hidden = !r.qr;
         if (r.qr) $('qr-img').src = r.qr;
-        if (r.estado === 'WORKING') { $('qr-texto').textContent = 'Número conectado. ' + (r.tandas ? 'Faltan ' + r.tandas + ' tandas de chats anteriores.' : 'Sus chats recientes entran por tandas en los primeros minutos.'); cargarAjustes(); return; }
+        if (r.estado === 'WORKING') { $('qr-texto').textContent = 'Número conectado. ' + (r.tandas ? 'Faltan ' + r.tandas + ' tandas de chats anteriores.' : r.chats ? 'Chats anteriores copiados: ' + r.chats + '.' : 'Sus chats recientes entran por tandas en los primeros minutos.') + (r.etiquetados ? ' Chats con etiqueta: ' + r.etiquetados + (r.sinchat ? ' (' + r.sinchat + ' sin mensajes recientes)' : '') + '.' : '') + (r.tandas && r.detalle ? ' Detalle: ' + r.detalle : ''); cargarAjustes(); return; }
         if (r.estado === 'FAILED') { $('qr-texto').textContent = 'No se pudo conectar. Quita el número y agrégalo otra vez.'; return; }
         $('qr-texto').textContent = r.qr ? 'En el teléfono: WhatsApp, Dispositivos vinculados, Vincular dispositivo. Escanea este código.' : 'Preparando el código…';
         setTimeout(mirar, 4000);

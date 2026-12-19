@@ -56,6 +56,7 @@
           <h1>Conversaciones</h1>
           <div id="vistas" class="pastillas" role="group" aria-label="Cuáles ver"></div>
           <div class="fila"><select id="f-canal" aria-label="Cuenta o número"></select><select id="f-etapa" aria-label="Etapa"></select></div>
+          <select id="f-etiqueta" aria-label="Etiqueta de WhatsApp" hidden></select>
           <input id="buscar" type="search" placeholder="Buscar cliente o mensaje" aria-label="Buscar">
         </header>
         <div id="conversaciones"></div>
@@ -81,6 +82,7 @@
       <aside id="ficha" hidden>
         <div class="fila"><h2>Detalles del lead</h2><button id="cerrar-ficha" class="plano" aria-label="Cerrar ficha">✕</button></div>
         <dl id="p-origen"></dl>
+        <div id="p-etiquetas" class="etiquetas"></div>
         <form id="f-ficha">
           <label for="p-nombre">Nombre</label><input id="p-nombre" maxlength="120">
           <label for="p-telefono">Teléfono</label><input id="p-telefono" maxlength="40" inputmode="tel">
