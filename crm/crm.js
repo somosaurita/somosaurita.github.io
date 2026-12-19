@@ -17,7 +17,7 @@
   ];
   var LLAVE = AccesoCrm.LLAVE, MARCA = 'aurita_crm_marca';
   var servidor = '', yo = null, marca = '', seccion = '', vista = '', embudo = 'ventas', abierta = null, tarjeta = null;
-  var cambio = -1, lista = [], fichas = [], relojQr = 0, turno = 0, ocupado = false;
+  var cambio = -1, como = '', lista = [], fichas = [], relojQr = 0, turno = 0, ocupado = false;
 
   // Todo lo que escribe un cliente entra como texto, nunca como HTML.
   function crear(etiqueta, clase, texto) {
@@ -76,6 +76,7 @@
   }
 
   function pedir(metodo, ruta, cuerpo) {
+    if (como && metodo === 'GET' && /^(tablero|conversacion|conversaciones|tarjeta|tarjetas)\b/.test(ruta)) ruta += (ruta.indexOf('?') < 0 ? '?' : '&') + 'como=' + encodeURIComponent(como);
     return fetch(servidor + '/api/' + ruta, {
       method: metodo,
       headers: { authorization: 'Bearer ' + localStorage.getItem(LLAVE), 'content-type': 'application/json' },
@@ -123,8 +124,29 @@
       $('marcas').appendChild(b);
     });
     cerrarChat();
+    pintarComo();
     pintarFiltros();
   }
+  // «Ver como…»: el administrador elige una persona y ve lo mismo que ella.
+  function pintarComo() {
+    var gente = companeros().filter(function (p) { return p.usuario !== yo.usuario; });
+    if (!yo.admin || !gente.some(function (p) { return p.usuario === como; })) como = '';
+    $('como-caja').hidden = !yo.admin || !gente.length || seccion === 'equipo' || seccion === 'ajustes';
+    opciones($('como'), [['', 'Ver como… (todo el equipo)']].concat(gente.map(function (p) { return [p.usuario, p.nombre]; })), como);
+    $('como-caja').classList.toggle('activo', !!como);
+    $('como-texto').textContent = como ? 'Ves lo mismo que ' + nombreDe(como) + '. Si respondes, sale a tu nombre.' : '';
+    $('como-salir').hidden = !como;
+  }
+  function verComo(u) {
+    como = u;
+    $('f-canal').value = '';
+    cerrarChat();
+    pintarComo();
+    pintarFiltros();
+    CARGAR[seccion]().catch(avisar);
+  }
+  $('como').onchange = function () { verComo(this.value); };
+  $('como-salir').onclick = function () { verComo(''); };
   $('b-marca').onclick = function () { var v = $('marcas').hidden; $('marcas').hidden = !v; this.setAttribute('aria-expanded', v); };
   document.addEventListener('click', function (ev) { if (!$('cuenta').contains(ev.target)) { $('marcas').hidden = true; $('b-marca').setAttribute('aria-expanded', false); } });
 
@@ -149,6 +171,7 @@
     seccion = s;
     SECCIONES.forEach(function (x) { $('s-' + x[0]).hidden = x[0] !== s; });
     pintarMenu();
+    pintarComo();
     relojQr++;
     $('qr').hidden = true;
     return CARGAR[s]().catch(avisar);
@@ -205,7 +228,7 @@
   /* ---------- conversaciones ---------- */
   function pintarFiltros() {
     pastillas($('vistas'), VISTAS.filter(function (v) { return v[0] !== 'mias' || yo.usuario; }), vista, function (v) { vista = v; pintarFiltros(); cargarLista().catch(avisar); });
-    opciones($('f-canal'), [['', 'Cuentas']].concat(yo.canales.filter(function (c) { return c.marca === marca; }).map(function (c) { return [c.id, REDES[c.tipo] + ' · ' + c.nombre]; })), $('f-canal').value);
+    opciones($('f-canal'), [['', 'Cuentas']].concat(yo.canales.filter(function (c) { return c.marca === marca && (!como || c.tipo !== 'whatsapp' || c.atiende.indexOf(como) >= 0); }).map(function (c) { return [c.id, REDES[c.tipo] + ' · ' + c.nombre]; })), $('f-canal').value);
     if ($('f-canal').selectedIndex < 0) $('f-canal').value = '';
     var e = Object.keys(etiquetasDeMarca()).sort();
     opciones($('f-etiqueta'), [['', 'Etiquetas de WhatsApp']].concat(iguales(e)), $('f-etiqueta').value);
@@ -214,7 +237,7 @@
   }
   function cargarLista(antes) {
     var mio = ++turno, q = { marca: marca, canal: $('f-canal').value, etapa: $('f-etapa').value, etiqueta: $('f-etiqueta').value, buscar: $('buscar').value.trim(), antes: antes || '' };
-    if (vista === 'mias') q.asignado = yo.usuario; else if (vista) q[vista] = 1;
+    if (vista === 'mias') q.asignado = como || yo.usuario; else if (vista) q[vista] = 1;
     return pedir('GET', 'conversaciones?' + new URLSearchParams(q)).then(function (r) {
       if (mio !== turno) return;
       lista = antes ? lista.concat(r) : r;
@@ -240,13 +263,14 @@
     return pedir('GET', 'conversacion?id=' + id).then(function (c) {
       var otra = !abierta || abierta.id !== c.id;
       abierta = c;
-      if (otra) { $('texto').value = ''; $('e-enviar').textContent = ''; pintarFicha(); if (innerWidth > 1180) $('ficha').hidden = false; }
+      if (otra) { $('texto').value = ''; $('e-enviar').textContent = ''; ponerFoto(null); $('b-foto').hidden = c.tipo === 'tiktok'; pintarFicha(); if (innerWidth > 1180) $('ficha').hidden = false; }
       pintarNotas($('p-notas'), c.notas);
       pintarChat(otra);
       document.body.classList.add('con-chat');
-      lista.forEach(function (x) { if (x.id === c.id) x.sin_leer = 0; });
+      if (!como) lista.forEach(function (x) { if (x.id === c.id) x.sin_leer = 0; });
       if (otra || c.sin_leer) pintarLista();
-      if (c.sin_leer) return pedir('POST', 'leido', { id: c.id });
+      // Mirar como otra persona no le quita sus avisos de mensajes sin leer.
+      if (c.sin_leer && !como) return pedir('POST', 'leido', { id: c.id });
     }).catch(avisar);
   }
   function irAlChat(id) { return ir('chats').then(function () { return abrir(id); }); }
@@ -268,7 +292,13 @@
     caja.textContent = '';
     abierta.mensajes.forEach(function (m) {
       var g = crear('div', 'msg' + (m.entrante ? '' : ' mio'), m.texto);
-      if (/^https:\/\//.test(m.adjunto)) {
+      if (m.adjunto.indexOf(servidor + '/foto/') === 0) {
+        var enlace = crear('a'), f = crear('img');
+        f.src = enlace.href = m.adjunto; f.alt = 'Foto enviada'; f.loading = 'lazy';
+        f.onload = function () { if (abajo) caja.scrollTop = caja.scrollHeight; };
+        enlace.target = '_blank'; enlace.rel = 'noopener noreferrer';
+        g.insertBefore(con(enlace, f), g.firstChild);
+      } else if (/^https:\/\//.test(m.adjunto)) {
         var a = crear('a', '', 'Abrir archivo');
         a.href = m.adjunto; a.target = '_blank'; a.rel = 'noopener noreferrer';
         if (m.texto) g.appendChild(crear('br'));
@@ -299,18 +329,59 @@
     notas.forEach(function (n) { ul.appendChild(con(crear('li', n.auto ? 'auto' : '', n.texto), crear('small', '', n.autor + ' · ' + fecha(n.fecha)))); });
   }
 
-  $('f-enviar').onsubmit = function (ev) {
-    ev.preventDefault();
-    var texto = $('texto').value.trim(), id = abierta.id;
-    if (!texto) return;
-    trabajar($('enviar'), $('e-enviar'), function () {
-      return pedir('POST', 'enviar', { id: id, texto: texto }).then(function (r) {
-        if (r.aviso) avisar({ message: r.aviso });
-        if (abierta && abierta.id === id) { $('texto').value = ''; return abrir(id); }
+  /* Una foto lista para mandar: se achica aquí y se ve antes de enviarla. */
+  var foto = null;
+  function ponerFoto(f) {
+    foto = f;
+    $('foto').value = '';
+    $('foto-lista').hidden = !f;
+    if (f) $('foto-lista').firstChild.src = f.imagen; else $('foto-lista').firstChild.removeAttribute('src');
+  }
+  function cargarFoto(archivo) {
+    var id = abierta.id;
+    return trabajar($('b-foto'), $('e-enviar'), function () {
+      return Promise.all([achicar(archivo), achicar(archivo, 72)]).then(function (r) {
+        if (abierta && abierta.id === id) ponerFoto({ imagen: r[0].imagen, mini: r[1].imagen, ancho: r[0].ancho, alto: r[0].alto });
       });
     });
+  }
+  $('b-foto').onclick = function () { $('foto').click(); };
+  $('foto').onchange = function () { if (this.files[0]) cargarFoto(this.files[0]); };
+  $('foto-quitar').onclick = function () { ponerFoto(null); };
+  $('texto').onpaste = function (ev) {
+    var f = [].filter.call(ev.clipboardData.files, function (x) { return /^image\//.test(x.type); })[0];
+    if (f && !$('b-foto').hidden) { ev.preventDefault(); cargarFoto(f); }
   };
-  $('texto').onkeydown = function (ev) { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) $('f-enviar').requestSubmit(); };
+
+  $('f-enviar').onsubmit = function (ev) {
+    ev.preventDefault();
+    var texto = $('texto').value.trim(), id = abierta.id, f = foto;
+    // Con Enter se puede repetir antes de que salga el primero: no se manda dos veces.
+    if ((!texto && !f) || $('enviar').disabled || $('b-foto').disabled) return;
+    var mandar = function (cuerpo) {
+      cuerpo.id = id;
+      return pedir('POST', 'enviar', cuerpo).then(function (r) {
+        if (r.aviso) avisar({ message: r.aviso });
+        if (!abierta || abierta.id !== id) return;
+        if (cuerpo.foto) ponerFoto(null);
+        // Solo se borra lo que ya salió: lo que se haya escrito mientras tanto se queda.
+        if (cuerpo.texto && $('texto').value.trim() === texto) $('texto').value = '';
+      });
+    };
+    // En WhatsApp el texto va al pie de la foto; en las demás redes sale aparte, después de la foto.
+    var junto = abierta.tipo === 'whatsapp';
+    trabajar($('enviar'), $('e-enviar'), function () {
+      return (f && !junto ? mandar({ foto: f }).then(function () { return texto && mandar({ texto: texto }); }) : mandar(f ? { foto: f, texto: texto } : { texto: texto }))
+        .then(function () { if (abierta && abierta.id === id) return abrir(id); });
+    });
+  };
+  // En la computadora Enter envía y Mayús+Enter baja de línea. En el teléfono Enter baja de línea, como en WhatsApp.
+  var CON_TECLADO = matchMedia('(hover: hover) and (pointer: fine)');
+  $('texto').onkeydown = function (ev) {
+    if (ev.key !== 'Enter' || ev.isComposing || ev.shiftKey || !(CON_TECLADO.matches || ev.ctrlKey || ev.metaKey)) return;
+    ev.preventDefault();
+    if (!ev.repeat) $('f-enviar').requestSubmit();
+  };
   $('sugerir').onclick = function () {
     var id = abierta.id;
     trabajar(this, $('e-enviar'), function () {
@@ -485,21 +556,21 @@
     });
   };
   // La foto se achica en el teléfono antes de subirla.
-  function achicar(archivo) {
+  function achicar(archivo, lado) {
     return createImageBitmap(archivo).catch(function () { throw new Error('Esa foto no se puede leer. Prueba con otra.'); }).then(function (f) {
-      var k = Math.min(1, 1400 / Math.max(f.width, f.height)), l = crear('canvas');
+      var k = Math.min(1, (lado || 1400) / Math.max(f.width, f.height)), l = crear('canvas');
       l.width = Math.round(f.width * k); l.height = Math.round(f.height * k);
       var c = l.getContext('2d');
       c.fillStyle = '#fff';
       c.fillRect(0, 0, l.width, l.height);
       c.drawImage(f, 0, 0, l.width, l.height);
-      return l.toDataURL('image/jpeg', 0.72);
+      return { imagen: l.toDataURL('image/jpeg', lado ? 0.5 : 0.72), ancho: l.width, alto: l.height };
     });
   }
   $('d-archivo').onchange = function () {
     var archivo = this.files[0], id = tarjeta.id;
     if (archivo) trabajar(this, $('d-error'), function () {
-      return achicar(archivo).then(function (imagen) { return pedir('POST', 'comprobante', { id: id, imagen: imagen }).then(function () { if (tarjeta.id === id) pintarFoto(imagen); }); });
+      return achicar(archivo).then(function (r) { var imagen = r.imagen; return pedir('POST', 'comprobante', { id: id, imagen: imagen }).then(function () { if (tarjeta.id === id) pintarFoto(imagen); }); });
     });
   };
   // Las fotos guardadas no se abren como dirección; se muestran en una pestaña propia.
@@ -520,8 +591,8 @@
       if (!r.length) b.appendChild(crear('tr')).appendChild(crear('td', 'suave', 'Nadie ha entrado todavía.')).colSpan = 5;
       r.forEach(function (p) {
         var n = crear('input'), a = crear('input'), g = crear('button', 'plano', 'Guardar'), s = crear('td');
-        n.value = p.nombre; n.maxLength = 60; n.setAttribute('aria-label', 'Nombre de ' + p.usuario);
-        a.type = 'checkbox'; a.checked = p.admin; a.setAttribute('aria-label', p.nombre + ' administra');
+        n.value = n.defaultValue = p.nombre; n.maxLength = 60; n.setAttribute('aria-label', 'Nombre de ' + p.usuario);
+        a.type = 'checkbox'; a.checked = a.defaultChecked = p.admin; a.setAttribute('aria-label', p.nombre + ' administra');
         p.sesiones.forEach(function (x) { s.appendChild(crear('small', '', fecha(x.creado) + ' · ' + x.equipo + (x.visto - x.creado > 600000 ? ' · activo hasta ' + fecha(x.visto) : ''))); });
         g.onclick = function () {
           trabajar(g, $('e-equipo'), function () { return pedir('POST', 'persona', { usuario: p.usuario, nombre: n.value, admin: a.checked }).then(function () { return Promise.all([cargarYo(), cargarEquipo()]); }); });
@@ -531,8 +602,14 @@
     });
   }
 
+  // Quien entra por primera vez aparece solo, sin recargar. No toca la tabla si hay un cambio sin guardar.
+  setInterval(function () {
+    if (document.hidden || seccion !== 'equipo' || [].some.call($('q-tabla').querySelectorAll('input'), function (i) { return i.value !== i.defaultValue || i.checked !== i.defaultChecked; })) return;
+    cargarEquipo().catch(function () {});
+  }, 20000);
+
   /* ---------- configuración ---------- */
-  function cargarYo() { return pedir('GET', 'yo').then(function (r) { yo = r; pintarFiltros(); }); }
+  function cargarYo() { return pedir('GET', 'yo').then(function (r) { yo = r; pintarComo(); pintarFiltros(); }); }
   function cargarAjustes() {
     document.querySelectorAll('.solo-admin').forEach(function (x) { x.hidden = !yo.admin; });
     $('wa-texto').textContent = yo.admin ? 'Conecta un número de ' + MARCAS[marca] + ' y elige quién lo atiende.' : 'Conecta tu número. Los leads que lleguen ahí quedan a tu nombre.';
@@ -545,7 +622,7 @@
         var f = crear('div', 'canal-fila');
         f.appendChild(con(crear('span', '', REDES[c.tipo] + ' · ' + c.nombre), crear('small', '', c.atiende.length ? (c.atiende.length > 1 ? 'Se reparten por turnos: ' : 'Atiende: ') + c.atiende.map(nombreDe).join(', ') : c.tipo === 'whatsapp' ? 'Nadie asignado: solo lo ven los administradores' : 'Nadie asignado: el lead queda con quien responda primero')));
         if (c.falla) f.firstChild.appendChild(crear('small', 'alerta', (c.tipo === 'whatsapp' ? '' : 'No se pudo leer: ') + c.falla));
-        if (yo.admin) boton(f, 'Quién atiende', function () { elegirGente(f, c); });
+        if (yo.admin) var q0 = boton(f, 'Quién atiende', function () { trabajar(q0, $('e-ajustes'), function () { return cargarYo().then(function () { elegirGente(f, c); }); }); });
         if (yo.admin || (yo.usuario && c.abrio === yo.usuario)) {
           if (c.tipo === 'whatsapp') boton(f, 'Ver estado', function () { seguirQr('id=' + c.id); });
           var q = boton(f, 'Quitar', function () {

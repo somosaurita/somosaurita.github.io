@@ -55,6 +55,10 @@ small.alerta{display:block;margin:4px 0 0;font-weight:500}
 #secciones .globo{margin-left:auto}
 
 #zona{position:relative;flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
+#como-caja{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:8px 16px;border-bottom:1px solid var(--linea);background:#fff}
+#como-caja.activo{background:var(--azul2);font-weight:600}
+#como{width:auto;min-width:230px;font-weight:600}
+#como-salir{margin-left:auto}
 #aviso{margin:0;padding:8px 16px;background:#fdf0d5;font-weight:600}
 .pagina{flex:1;min-height:0;overflow:auto;padding:18px}
 .cabeza{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:16px}
@@ -126,6 +130,10 @@ td button.enlace{min-height:0;padding:0;font-weight:600;text-align:left}
 .msg a{color:inherit;font-weight:600}
 #f-enviar{padding:10px 14px 14px;border-top:1px solid var(--linea);background:#fff}
 #f-enviar .fila{margin-top:8px}
+#f-enviar .principal{margin-left:auto}
+#foto-lista{display:flex;align-items:center;gap:12px;margin-top:8px}
+#foto-lista img{max-width:120px;max-height:90px;border-radius:8px}
+.msg img{display:block;max-width:100%;max-height:320px;margin-bottom:4px;border-radius:8px}
 #ficha{flex:0 0 280px;overflow:auto;padding:14px;border-left:1px solid var(--linea);background:#fff}
 #ficha .principal{width:100%;margin-top:12px}
 dl{display:grid;grid-template-columns:auto 1fr;gap:5px 12px;margin:12px 0 0;padding:10px 12px;border-radius:8px;background:var(--fondo);font-size:13px}

@@ -1,5 +1,5 @@
 // CRM de Somos Aurita: recibe los mensajes de las redes, los guarda y los entrega a la pantalla del equipo.
-import { sha256, iguales, descifrar } from './cripto.js';
+import { sha256, iguales, descifrar, aleatoria } from './cripto.js';
 import { Falla, exigir } from './falla.js';
 import { guardarMensaje, anotar, notasDe } from './datos.js';
 import * as acceso from './acceso.js';
@@ -145,22 +145,33 @@ const RUTAS = {
   'POST quitar-tarjeta': tarjetas.quitar,
   'POST comprobante': tarjetas.ponerComprobante,
 
-  'POST enviar': async (env, u, p, b) => {
-    const c = await buscarConversacion(env, u, b.id), texto = String(b.texto || '').trim();
-    exigir(texto && texto.length <= 1000, 400, 'Escribe un mensaje de hasta 1000 letras.');
-    let id;
+  'POST enviar': async (env, u, p, b, origen) => {
+    const c = await buscarConversacion(env, u, b.id), texto = String(b.texto || '').trim(), f = b.foto;
+    exigir((texto || f) && texto.length <= 1000, 400, 'Escribe un mensaje de hasta 1000 letras.');
+    let id, foto = null;
+    if (f) {
+      exigir(c.tipo !== 'tiktok', 400, 'Por TikTok todavía no se pueden mandar fotos desde aquí.');
+      exigir(c.tipo === 'whatsapp' || !texto, 400, 'En Instagram y Facebook la foto va sola y el texto aparte.');
+      const jpg = (x, tope) => /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(x) && x.length < tope;
+      exigir(jpg(String(f.imagen || ''), 1400000), 400, 'Esa foto no se puede mandar. Prueba con otra.');
+      const clave = aleatoria();
+      await env.DB.prepare('INSERT INTO fotos (clave, imagen, fecha) VALUES (?,?,?)').bind(clave, f.imagen.slice(23), Date.now()).run();
+      foto = { url: origen + '/foto/' + clave + '.jpg', datos: f.imagen.slice(23), mini: jpg(String(f.mini || ''), 20000) ? f.mini.slice(23) : '', ancho: Number(f.ancho) || 0, alto: Number(f.alto) || 0 };
+    }
     try {
-      id = await ENVIAR[c.tipo](env, await descifrar(env.CRM_SECRETO, c.datos), c.ext_id, texto, { id: c.canal_id, ext_id: c.canal_ext });
+      id = await ENVIAR[c.tipo](env, await descifrar(env.CRM_SECRETO, c.datos), c.ext_id, texto, { id: c.canal_id, ext_id: c.canal_ext }, foto);
     } catch (e) {
+      if (foto) await env.DB.prepare('DELETE FROM fotos WHERE clave=?').bind(foto.url.slice(-68, -4)).run().catch(() => {});
       throw new Falla(502, 'No salió el mensaje. ' + e.message);
     }
     // El mensaje ya salió: si no se pudo guardar, no se muestra como error, para que nadie lo mande dos veces.
     try {
-    await guardarMensaje(env, { id: c.canal_id }, { id, contacto: c.ext_id, entrante: false, texto, autor: u.nombre });
+    await guardarMensaje(env, { id: c.canal_id }, { id, contacto: c.ext_id, entrante: false, texto, adjunto: foto ? foto.url : '', autor: u.nombre });
     // Si el aviso del propio mensaje llegó antes, igual queda el nombre de quien respondió.
     await env.DB.prepare("UPDATE mensajes SET autor=? WHERE conv_id=? AND ext_id=? AND autor=''").bind(u.nombre, c.id, id).run();
     // Un lead sin dueño queda con la primera persona que le responde.
-    if (u.usuario) await env.DB.prepare("UPDATE conversaciones SET asignado=? WHERE id=? AND asignado=''").bind(u.usuario, c.id).run();
+    // En un WhatsApp ajeno no: si un administrador ayuda a responder, el chat sigue siendo de quien atiende ese número.
+    if (u.usuario && (c.tipo !== 'whatsapp' || c.atiende.split(',').includes(u.usuario))) await env.DB.prepare("UPDATE conversaciones SET asignado=? WHERE id=? AND asignado=''").bind(u.usuario, c.id).run();
     } catch (e) {
       console.error(e.message);
       return { ok: true, aviso: 'El mensaje sí salió, no lo mandes otra vez. Aparecerá aquí más tarde.' };
@@ -247,6 +258,12 @@ async function atender(req, env, ctx) {
   if (post && ruta === '/entrada/whatsapp') return whatsapp.recibir(env, req);
   if (post && ruta === '/entrada/tiktok') return tiktok.recibir(env, req);
   if (ruta === '/tiktok/vuelta') return tiktok.vuelta(env, url);
+  const foto = !post && /^\/foto\/([a-f0-9]{64})\.jpg$/.exec(ruta);
+  if (foto) {
+    const x = await env.DB.prepare('SELECT imagen FROM fotos WHERE clave=?').bind(foto[1]).first();
+    exigir(x, 404, 'No existe.');
+    return new Response(Uint8Array.from(atob(x.imagen), (l) => l.charCodeAt(0)), { headers: { 'content-type': 'image/jpeg', 'x-content-type-options': 'nosniff', 'x-robots-tag': 'noindex' } });
+  }
   if (post && ruta === '/api/entrar') {
     const s = await acceso.entrar(env, await req.json().catch(() => ({})), req.headers.get('user-agent'));
     exigir(s, 401, 'Usuario o clave incorrectos.');
@@ -255,10 +272,18 @@ async function atender(req, env, ctx) {
   const clave = req.method + ' ' + ruta.replace(/^\/api\//, '');
   const soloAdmin = Object.hasOwn(ADMIN, clave);
   exigir(ruta.startsWith('/api/') && (soloAdmin || Object.hasOwn(RUTAS, clave)), 404, 'No existe.');
-  const u = await quien(env, req);
+  let u = await quien(env, req);
   exigir(!soloAdmin || u.admin, 403, 'Solo un administrador puede hacer eso.');
   const cuerpo = post ? await req.json().catch(() => ({})) : {};
   if (clave.startsWith('POST conectar-')) exigir(u.marcas.includes(cuerpo.marca), 400, 'Elige una de tus marcas.');
+  // «Ver como…»: un administrador lee lo mismo que ve esa persona. Solo lectura, y lo que escriba sigue a su propio nombre.
+  const como = !post && !soloAdmin && url.searchParams.get('como');
+  if (como) {
+    exigir(u.admin, 403, 'Solo un administrador puede ver como otra persona.');
+    const x = await env.DB.prepare('SELECT usuario, nombre, marcas FROM personas WHERE usuario=? AND activo=1').bind(como).first();
+    exigir(x, 404, 'No encontré a esa persona.');
+    u = { usuario: x.usuario, nombre: x.nombre, marcas: x.marcas.split(',').filter((m) => u.marcas.includes(m)), admin: false };
+  }
   return Response.json(await (soloAdmin ? ADMIN : RUTAS)[clave](env, u, url.searchParams, cuerpo, url.origin));
 }
 

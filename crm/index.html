@@ -36,6 +36,9 @@
   </nav>
 
   <div id="zona">
+    <div id="como-caja" hidden>
+      <select id="como" aria-label="Ver como"></select><span id="como-texto" role="status"></span><button id="como-salir" type="button" class="plano" hidden>Volver a todo</button>
+    </div>
     <p id="aviso" role="status" hidden></p>
 
     <section id="s-tablero" class="pagina" hidden>
@@ -75,7 +78,9 @@
           <form id="f-enviar">
             <p id="e-enviar" class="error" role="alert"></p>
             <textarea id="texto" rows="2" maxlength="1000" placeholder="Escribir un mensaje" aria-label="Respuesta"></textarea>
-            <div class="fila"><button type="button" id="sugerir" class="plano">Sugerir respuesta</button><button id="enviar" class="principal">Enviar</button></div>
+            <div id="foto-lista" hidden><img alt="Foto por enviar"><button type="button" id="foto-quitar" class="plano">Quitar foto</button></div>
+            <input type="file" id="foto" accept="image/*" hidden>
+            <div class="fila"><button type="button" id="b-foto" class="plano">Foto</button><button type="button" id="sugerir" class="plano">Sugerir respuesta</button><button id="enviar" class="principal">Enviar</button></div>
           </form>
         </div>
       </main>

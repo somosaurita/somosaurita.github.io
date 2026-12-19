@@ -19,6 +19,8 @@ async function entradas(env, usuario) {
     const e = mapa[m] && mapa[m][await sha256(PREFIJOS[m] + usuario)];
     if (e) propias[m] = e;
   }
+  // Orden de Juan Pablo (19-dic-2026): cada quien ve solo su marca; las dos, nada más los administradores y los de AMBAS.
+  if (propias.aura && propias.italiana && !((env.ADMINS || '') + ',' + (env.AMBAS || '')).split(',').includes(await sha256(PREFIJOS.aura + usuario))) return {};
   return propias;
 }
 

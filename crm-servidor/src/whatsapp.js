@@ -111,8 +111,10 @@ export async function recibir(env, req) {
   return new Response('ok');
 }
 
-export async function enviar(env, datos, contacto, texto) {
-  const j = await waha(env, '/api/sendText', 'POST', { session: datos.sesion, chatId: contacto, text: texto });
+export async function enviar(env, datos, contacto, texto, canal, foto) {
+  const j = foto
+    ? await waha(env, '/api/sendImage', 'POST', { session: datos.sesion, chatId: contacto, caption: texto, file: { mimetype: 'image/jpeg', filename: 'foto.jpg', data: foto.datos }, mini: foto.mini, ancho: foto.ancho, alto: foto.alto })
+    : await waha(env, '/api/sendText', 'POST', { session: datos.sesion, chatId: contacto, text: texto });
   const id = j.id && typeof j.id === 'object' ? j.id._serialized : j.id;
   return id || 'env-' + aleatoria().slice(0, 16);
 }

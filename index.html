@@ -217,6 +217,14 @@
   var servidorCrm = fetch('crm/config.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (c) { return c.servidor; }).catch(function () { return ''; });
   var hayCrm = false;
 
+  // El usuario «auramarket» pasó a ser «raul», solo en AURA. Quien lo tenía abierto sigue adentro sin volver a entrar.
+  if (limpio(localStorage.getItem(YO) || localStorage.getItem('aura_eq_u') || '') === 'auramarket') {
+    MARCAS.italiana.claves.forEach(function (c) { localStorage.removeItem(c); });
+    localStorage.removeItem(FALTAN);
+    localStorage.setItem(YO, 'Raul');
+    if (localStorage.getItem('aura_eq_u')) localStorage.setItem('aura_eq_u', 'Raul');
+  }
+
   function u8(s) { return Uint8Array.from(atob(s), function (c) { return c.charCodeAt(0); }); }
   function b64(b) { return btoa(String.fromCharCode.apply(null, new Uint8Array(b))); }
   function limpio(u) { return u.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, ''); }

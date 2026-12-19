@@ -123,8 +123,8 @@ async function leerCanal(env, canal, cupo) {
   for (const m of nuevos.slice(0, cupo)) await guardarMensaje(env, canal, m);
 }
 
-export async function enviar(env, datos, contacto, texto) {
-  const j = await pedir(env, '/' + (datos.sistema || 'me') + '/messages', datos.token, { recipient: { id: contacto }, messaging_type: 'RESPONSE', message: { text: texto } });
+export async function enviar(env, datos, contacto, texto, canal, foto) {
+  const j = await pedir(env, '/' + (datos.sistema || 'me') + '/messages', datos.token, { recipient: { id: contacto }, messaging_type: 'RESPONSE', message: foto ? { attachment: { type: 'image', payload: { url: foto.url } } } : { text: texto } });
   return j.message_id;
 }
 

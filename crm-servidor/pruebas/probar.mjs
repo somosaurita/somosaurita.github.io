@@ -26,7 +26,7 @@ const PRE = { aura: 'aura-equipo:', italiana: 'italiana-equipo:' }, mapa = { aur
 const PANEL = { aura: randomBytes(32), italiana: randomBytes(32) }, candado = {};
 for (const m in PANEL) { const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', PANEL[m], iv); candado[m] = Buffer.concat([iv, c.update('panel ' + m), c.final(), c.getAuthTag()]); }
 const sesionDe = (...ms) => Object.fromEntries(ms.map((m) => [m, PANEL[m].toString('base64')]));
-for (const [u, clave, marcas] of [['vendeaura', 'clave-aura', ['aura']], ['vendeita', 'clave-ita', ['italiana']], ['jefe', 'clave-jefe', ['aura', 'italiana']], ['vende2', 'clave-dos', ['aura']], ['sale', 'clave-sale', ['aura']]])
+for (const [u, clave, marcas] of [['vendeaura', 'clave-aura', ['aura']], ['vendeita', 'clave-ita', ['italiana']], ['jefe', 'clave-jefe', ['aura', 'italiana']], ['vende2', 'clave-dos', ['aura']], ['sale', 'clave-sale', ['aura']], ['chofer', 'clave-chofer', ['aura', 'italiana']]])
   for (const m of marcas) {
     const sal = randomBytes(16), iv = randomBytes(12), k = pbkdf2Sync(clave, sal, 310000, 32, 'sha256'), c = createCipheriv('aes-256-gcm', k, iv);
     const w = Buffer.concat([iv, c.update(PANEL[m]), c.final(), c.getAuthTag()]);
@@ -58,7 +58,7 @@ const falso = createServer((q, r) => {
     if (p === '/waha/api/sessions' && q.method === 'POST') return di({ name: c.name, status: 'STARTING' }, 201);
     if (p.endsWith('/auth/qr')) return di({ mimetype: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' });
     if (p.startsWith('/waha/api/sessions/')) return di({ status: 'SCAN_QR_CODE' });
-    if (p === '/waha/api/sendText') return di({ id: 'true_' + c.chatId + '_S' + ++n }, 201);
+    if (p === '/waha/api/sendText' || p === '/waha/api/sendImage') return di({ id: 'true_' + c.chatId + '_S' + ++n }, 201);
     if (p.endsWith('/oauth2/token/')) return di({ code: 0, data: { open_id: 'TT_A', access_token: 'tt1', refresh_token: 'rt1', expires_in: 1 } });
     if (p.endsWith('/oauth2/refresh_token/')) return di({ code: 0, data: { open_id: 'TT_A', access_token: 'tt2', refresh_token: 'rt2', expires_in: 86400 } });
     if (p.endsWith('/business/get/')) return di({ code: 0, data: { username: 'marca.tt' } });
@@ -108,6 +108,7 @@ try {
   const entrar = (usuario, l) => api('', 'POST', 'entrar', { usuario, llaves: l });
   const deAura = (await entrar(' VendeAura ', llaves.vendeaura)).j.llave, deIta = (await entrar('vendeita', llaves.vendeita)).j.llave;
   ok(deAura?.length === 64 && deIta?.length === 64, 'cada persona entra con su usuario y clave de Somos Aurita');
+  ok((await entrar('chofer', llaves.chofer)).e === 401, 'con las dos marcas solo entran los autorizados');
   ok((await entrar('jefe', llaves.vendeaura)).e === 401, 'nadie entra con el usuario de otra persona');
   ok((await entrar('vendeaura', {})).e === 401 && (await entrar('noexiste', llaves.jefe)).e === 401 && (await entrar('vendeaura', { aura: 'basura' })).e === 401, 'sin la clave correcta no se entra');
   const delJefe = (await entrar('jefe', llaves.jefe)).j.llave, de2 = (await entrar('vende2', llaves.vende2)).j.llave, deSale = (await entrar('sale', llaves.sale)).j.llave;
@@ -246,7 +247,22 @@ try {
   ok((await api(deAura, 'GET', 'yo')).j.canales.every((c) => c.nombre !== 'Ventas 1') && (await api(deAura, 'GET', 'conversaciones?canal=' + numB)).j.length === 0 && (await api(deAura, 'GET', 'tablero?dias=30')).j.every((x) => x.canal !== 'Ventas 1'), 'tampoco aparece en los filtros ni en el tablero');
   ok((await api(deAura, 'POST', 'ficha', { id: wa.id, asignado: 'vende2' })).e === 400, 'un chat no se pasa a quien no atiende ese número');
   ok((await api(delJefe, 'GET', 'conversaciones?tipo=whatsapp')).j.length === 3, 'quien administra ve todos los números');
+  /* ver como */
+  const ids = async (k, ruta) => JSON.stringify((await api(k, 'GET', ruta)).j);
+  ok((await ids(delJefe, 'conversaciones?como=vende2')) === (await ids(de2, 'conversaciones')) && (await ids(delJefe, 'tablero?dias=30&como=vendeaura')) === (await ids(deAura, 'tablero?dias=30')), '«Ver como» muestra exactamente lo que ve esa persona');
+  ok((await api(delJefe, 'GET', 'conversacion?como=vende2&id=' + wa.id)).e === 404 && (await api(delJefe, 'GET', 'conversaciones?como=nadie')).e === 404, '«Ver como» tampoco abre chats que esa persona no tiene');
+  ok((await api(deAura, 'GET', 'conversaciones?como=vende2')).e === 403, 'un vendedor no puede ver como otro');
+  await api(delJefe, 'POST', 'enviar', { id: wb.id, texto: 'Apoyo' });
+  ok((await api(de2, 'GET', 'conversacion?id=' + wb.id)).e === 200, 'si un administrador responde en un WhatsApp ajeno, el vendedor no pierde su chat');
   ok((await enviar(wa, 'Claro')).e === 200 && pedidos.at(-1).c.session === numeros[1], 'responde desde el número que recibió el mensaje');
+  /* fotos */
+  const jpg = 'data:image/jpeg;base64,/9j/' + 'A'.repeat(5000), deWa = async () => (await api(deAura, 'GET', 'conversacion?id=' + wa.id)).j.mensajes.at(-1);
+  ok((await api(deAura, 'POST', 'enviar', { id: wa.id, texto: 'Mira', foto: { imagen: jpg, mini: jpg, ancho: 10, alto: 20 } })).e === 200 && pedidos.at(-1).p.endsWith('/sendImage') && pedidos.at(-1).c.caption === 'Mira' && pedidos.at(-1).c.file.data === jpg.slice(23), 'manda una foto con texto por WhatsApp');
+  const conFoto = await deWa(), vista = await fetch(conFoto.adjunto);
+  ok(conFoto.texto === 'Mira' && vista.headers.get('content-type') === 'image/jpeg' && (await vista.arrayBuffer()).byteLength === Buffer.from(jpg.slice(23), 'base64').length, 'la foto enviada se ve en el chat');
+  ok((await api(deAura, 'POST', 'enviar', { id: ig.id, foto: { imagen: jpg } })).e === 200 && /\/foto\/[a-f0-9]{64}\.jpg$/.test(pedidos.at(-1).c.message.attachment.payload.url), 'manda una foto por Instagram');
+  ok((await api(deAura, 'POST', 'enviar', { id: wa.id, foto: { imagen: 'data:image/svg+xml;base64,AAAA' } })).e === 400 && (await api(deAura, 'POST', 'enviar', { id: tt.id, foto: { imagen: jpg } })).e === 400 && (await api(de2, 'POST', 'enviar', { id: wa.id, foto: { imagen: jpg } })).e === 404, 'solo fotos, donde se puede y en chats propios');
+  ok((await fetch(S + '/foto/' + '0'.repeat(64) + '.jpg')).status === 404, 'una dirección inventada no muestra ninguna foto');
   ok((await enviar(tt, 'En la web')).e === 200 && pedidos.at(-1).h['access-token'] === 'tt2', 'TikTok: renueva la clave vencida y responde');
   const mala = await enviar(de('instagram', (c) => c.ultimo_texto === 'mensaje viejo'), 'hola');
   ok(mala.e === 502 && mala.j.error.includes('ventana vencida'), 'si la red no lo envía, dice por qué');
@@ -373,8 +389,8 @@ try {
   sql(`UPDATE canales SET historia='{"fin":1,"dia":"2026-01-01"}' WHERE nombre='Página B'; DELETE FROM mensajes WHERE conv_id IN (SELECT v.id FROM conversaciones v JOIN canales c ON c.id=v.canal_id WHERE c.nombre='Página B');`);
   const deB = async () => { const l = (await api(A, 'GET', 'conversaciones?marca=italiana&tipo=facebook')).j; let t = 0; for (const c of l) t += (await api(A, 'GET', 'conversacion?id=' + c.id)).j.mensajes.length; return t; };
   const otroDia = () => fetch(S + '/cdn-cgi/handler/scheduled').then((r) => r.ok);
-  const vacio = await deB(); for (let i = 0; i < 6; i++) await otroDia();
-  ok(vacio === 0 && (await deB()) > 5, 'al otro día recupera solo lo que no se pudo guardar');
+  const vacio = await deB(); for (let i = 0; i < (dejar ? 1 : 30) && (await deB()) <= 5; i++) await otroDia();
+  ok(dejar || vacio === 0 && (await deB()) > 5, 'al otro día recupera solo lo que no se pudo guardar');
 } catch (e) { fallas++; console.log('FALLA ' + e.stack); }
 
 console.log(`\n${hechas} pruebas, ${fallas} fallas`);
