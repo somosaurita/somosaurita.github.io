@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Prueba de WhatsApp · Somos Aurita</title>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="crm.css">
+<style>
+main{max-width:560px;margin:0 auto;padding:24px 16px 48px}
+main>*+*{margin-top:16px}
+#qr{display:block;width:min(300px,100%);margin:14px auto;border-radius:8px}
+#estado{margin:0;font-size:16px;font-weight:700}
+#estado.bien{color:#17663a}
+.msj{padding:10px 0;border-bottom:1px solid #edf0f4;overflow-wrap:anywhere}
+.msj:last-child{border-bottom:0}
+.msj p{margin:2px 0}
+.msj form{display:flex;gap:8px;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Prueba de WhatsApp</h1>
+  <p class="suave">Va aparte del CRM. Usa un número secundario, nunca el de ventas: esta conexión no es oficial y WhatsApp podría bloquear el número.</p>
+  <section class="tarjeta">
+    <p id="estado" role="status">Cargando…</p>
+    <p id="ayuda" class="suave"></p>
+    <img id="qr" alt="Código QR para vincular WhatsApp" hidden>
+    <p id="error" class="error" role="alert"></p>
+    <button id="b-conectar" class="principal" hidden>Mostrar código QR</button>
+    <button id="b-quitar" class="plano peligro" hidden>Desconectar el número</button>
+  </section>
+  <section id="s-salud" class="tarjeta" hidden><h2>Cómo va</h2><div class="rueda"><table>
+    <thead><tr><th>Día</th><th class="num">Encendido</th><th class="num">Cortes</th><th class="num">Mensajes</th></tr></thead><tbody id="salud"></tbody></table></div></section>
+  <section id="s-mensajes" class="tarjeta" hidden><h2>Mensajes</h2><div id="mensajes"></div></section>
+</main>
+<script src="acceso.js"></script>
+<script src="prueba-whatsapp.js"></script>
+</body>
+</html>

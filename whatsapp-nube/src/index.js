@@ -1,0 +1,212 @@
+// Prueba: WhatsApp por QR dentro de Cloudflare, gratis. Va aparte del CRM; solo le pregunta quién entró.
+// No es una conexión oficial: ni envíos masivos, ni grupos, ni mensajes a quien no escribió.
+import { DurableObject } from 'cloudflare:workers';
+import { makeWASocket, Browsers, DisconnectReason, normalizeMessageContent, jidNormalizedUser, proto } from '@whiskeysockets/baileys';
+import QRCode from 'qrcode';
+import { llaves } from './llaves.js';
+
+const PULSO = 50000; // Cloudflare apaga un objeto quieto a los 70 segundos
+const DIA = 86400000;
+const mudo = { level: 'silent', child: () => mudo, trace() {}, debug() {}, info() {}, warn() {}, error(o, m) { console.error('wa', m || (o && o.message) || ''); } };
+const persona = (j) => /@(s\.whatsapp\.net|lid)$/.test(j || '');
+const ARCHIVOS = ['imageMessage', 'videoMessage', 'audioMessage', 'documentMessage', 'stickerMessage', 'ptvMessage'];
+
+/** Texto y archivo de un mensaje; nada si es un aviso interno de WhatsApp. */
+export function contenido(mensaje) {
+  const m = normalizeMessageContent(mensaje);
+  if (!m) return null;
+  const tipo = ARCHIVOS.find((t) => m[t]);
+  const texto = m.conversation || m.extendedTextMessage?.text || (tipo && m[tipo].caption) || m.buttonsResponseMessage?.selectedDisplayText
+    || m.listResponseMessage?.title || m.templateButtonReplyMessage?.selectedDisplayText
+    || (m.locationMessage ? 'Ubicación: ' + m.locationMessage.degreesLatitude + ', ' + m.locationMessage.degreesLongitude : '')
+    || (m.contactMessage ? 'Contacto: ' + m.contactMessage.displayName : '');
+  return texto || tipo ? { texto: texto || '', archivo: !!tipo } : null;
+}
+
+export class Numeros extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.vivos = new Map();
+    for (const t of [
+      'sesiones (nombre TEXT PRIMARY KEY, unido INTEGER NOT NULL DEFAULT 0, creado INTEGER NOT NULL)',
+      'llaves (sesion TEXT, k TEXT, n INTEGER, v TEXT NOT NULL, PRIMARY KEY (sesion, k, n)) WITHOUT ROWID',
+      'mensajes (id TEXT PRIMARY KEY, sesion TEXT NOT NULL, contacto TEXT NOT NULL, nombre TEXT NOT NULL, texto TEXT NOT NULL, mio INTEGER NOT NULL, fecha INTEGER NOT NULL)',
+      'enviados (id TEXT PRIMARY KEY, sesion TEXT NOT NULL, m TEXT NOT NULL, fecha INTEGER NOT NULL)',
+      'salud (sesion TEXT, dia TEXT, bien INTEGER NOT NULL DEFAULT 0, mal INTEGER NOT NULL DEFAULT 0, cortes INTEGER NOT NULL DEFAULT 0, mensajes INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (sesion, dia))',
+    ]) this.sql.exec('CREATE TABLE IF NOT EXISTS ' + t);
+  }
+
+  sesion(nombre) { return this.sql.exec('SELECT * FROM sesiones WHERE nombre=?', nombre).toArray()[0]; }
+
+  contar(nombre, campo) {
+    this.sql.exec(`INSERT INTO salud (sesion, dia, ${campo}) VALUES (?,?,1) ON CONFLICT DO UPDATE SET ${campo}=${campo}+1`, nombre, new Date().toISOString().slice(0, 10));
+  }
+
+  async ver(nombre) {
+    const s = this.sesion(nombre);
+    if (!s) return { estado: 'VACIO' };
+    const v = s.unido === 1 ? this.conectar(nombre) : this.vivos.get(nombre);
+    return {
+      estado: s.unido < 0 ? 'DESCONECTADO' : v ? v.estado : 'VENCIDO',
+      qr: v && v.qr ? await QRCode.toString(v.qr, { type: 'svg', margin: 2 }) : '',
+      desde: s.creado,
+      salud: this.sql.exec('SELECT dia, bien, mal, cortes, mensajes FROM salud WHERE sesion=? ORDER BY dia DESC LIMIT 7', nombre).toArray(),
+      mensajes: this.sql.exec('SELECT id, contacto, nombre, texto, mio, fecha FROM mensajes WHERE sesion=? ORDER BY fecha DESC LIMIT 40', nombre).toArray(),
+    };
+  }
+
+  /** Pide un QR nuevo. Un número que nunca se escaneó, o que se desconectó desde el teléfono, deja su puesto. */
+  async agregar(nombre) {
+    if (this.sesion(nombre)?.unido === 1) return {};
+    for (const x of this.sql.exec('SELECT nombre FROM sesiones WHERE unido<1').toArray()) await this.quitar(x.nombre);
+    if (this.sql.exec('SELECT COUNT(*) c FROM sesiones').one().c >= Number(this.env.MAXIMO)) return { error: 'Ya están ocupados todos los números.' };
+    this.sql.exec('INSERT INTO sesiones (nombre, creado) VALUES (?,?)', nombre, Date.now());
+    this.conectar(nombre);
+    return {};
+  }
+
+  async quitar(nombre) {
+    const v = this.vivos.get(nombre);
+    this.vivos.delete(nombre);
+    if (v) {
+      if (v.estado === 'CONECTADO') await Promise.race([v.sock.logout().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+      try { await v.sock.end(undefined); } catch { /* ya estaba cerrada */ }
+    }
+    this.sql.exec('DELETE FROM sesiones WHERE nombre=?', nombre);
+    for (const t of ['llaves', 'mensajes', 'enviados', 'salud']) this.sql.exec(`DELETE FROM ${t} WHERE sesion=?`, nombre);
+    return {};
+  }
+
+  conectar(nombre) {
+    const ya = this.vivos.get(nombre);
+    if (ya) return ya;
+    const l = llaves(this.sql, nombre);
+    const v = { estado: 'PREPARANDO', qr: '', intentos: 0 };
+    this.vivos.set(nombre, v);
+    this.abrir(nombre, v, l);
+    return v;
+  }
+
+  abrir(nombre, v, l) {
+    const sock = (v.sock = makeWASocket({
+      auth: { creds: l.creds, keys: l.keys },
+      logger: mudo,
+      browser: Browsers.ubuntu('Chrome'),
+      // El teléfono sigue sonando, y no se copia el historial: ahorra memoria y cupo.
+      markOnlineOnConnect: false,
+      syncFullHistory: false,
+      shouldSyncHistoryMessage: () => false,
+      shouldIgnoreJid: (j) => !!j && !persona(j),
+      generateHighQualityLinkPreview: false,
+      getMessage: async ({ id }) => {
+        const f = this.sql.exec('SELECT m FROM enviados WHERE id=?', id).toArray()[0];
+        return f && proto.Message.decode(Buffer.from(f.m, 'base64'));
+      },
+    }));
+    sock.ev.on('creds.update', (c) => { Object.assign(l.creds, c); if (this.sesion(nombre)) l.guardar(); });
+    sock.ev.on('connection.update', (c) => this.cambio(nombre, v, l, sock, c));
+    sock.ev.on('messages.upsert', ({ messages }) => { this.ctx.waitUntil(this.llegaron(nombre, sock, messages).catch((e) => console.error('mensaje', e.message))); });
+    this.ctx.storage.getAlarm().then((a) => a || this.ctx.storage.setAlarm(Date.now() + PULSO));
+  }
+
+  cambio(nombre, v, l, sock, { connection, lastDisconnect, qr }) {
+    if (v.sock !== sock || this.vivos.get(nombre) !== v) return;
+    if (qr) { v.qr = qr; v.estado = 'QR'; }
+    if (connection === 'open') {
+      Object.assign(v, { qr: '', estado: 'CONECTADO', intentos: 0 });
+      this.sql.exec('UPDATE sesiones SET unido=1 WHERE nombre=?', nombre);
+    }
+    if (connection !== 'close') return;
+    const codigo = lastDisconnect?.error?.output?.statusCode, unido = this.sesion(nombre)?.unido;
+    console.log('corte', codigo, lastDisconnect?.error?.message);
+    if (v.estado === 'CONECTADO') this.contar(nombre, 'cortes');
+    Object.assign(v, { qr: '', estado: 'PREPARANDO' });
+    if (codigo === DisconnectReason.loggedOut || codigo === DisconnectReason.forbidden || codigo === DisconnectReason.connectionReplaced) {
+      this.vivos.delete(nombre);
+      this.sql.exec('UPDATE sesiones SET unido=-1 WHERE nombre=?', nombre);
+      return;
+    }
+    // Nadie escaneó: se apaga, y vuelve solo si alguien abre el QR otra vez.
+    if (!unido && codigo !== DisconnectReason.restartRequired) { this.vivos.delete(nombre); return; }
+    const espera = codigo === DisconnectReason.restartRequired ? 0 : Math.min(60000, 2000 * 2 ** v.intentos++);
+    setTimeout(() => { if (this.vivos.get(nombre) === v && v.sock === sock) this.abrir(nombre, v, l); }, espera);
+  }
+
+  async llegaron(nombre, sock, mensajes) {
+    const yo = jidNormalizedUser(sock.user?.id);
+    for (const m of mensajes) {
+      const k = m.key || {}, c = contenido(m.message);
+      if (!c || !k.id || !persona(k.remoteJid)) continue;
+      // WhatsApp a veces esconde el teléfono detrás de un «lid»: el CRM usa siempre el teléfono si se conoce.
+      let contacto = jidNormalizedUser(k.remoteJid);
+      if (contacto.endsWith('@lid')) {
+        const tel = k.remoteJidAlt || (await sock.signalRepository.lidMapping.getPNForLID(k.remoteJid).catch(() => null));
+        if (tel) contacto = jidNormalizedUser(tel);
+      }
+      if (contacto === yo) continue;
+      const r = this.sql.exec('INSERT OR IGNORE INTO mensajes (id, sesion, contacto, nombre, texto, mio, fecha) VALUES (?,?,?,?,?,?,?)',
+        k.id, nombre, contacto, k.fromMe ? '' : m.pushName || '', c.texto || '(archivo)', k.fromMe ? 1 : 0, (Number(m.messageTimestamp) || Date.now() / 1000) * 1000);
+      if (r.rowsWritten) this.contar(nombre, 'mensajes');
+    }
+  }
+
+  /** Solo se le responde a quien escribió primero. */
+  async responder(nombre, contacto, texto) {
+    const v = this.sesion(nombre) && this.vivos.get(nombre);
+    if (!v || v.estado !== 'CONECTADO') return { error: 'El número no está conectado.' };
+    if (!this.sql.exec('SELECT 1 FROM mensajes WHERE sesion=? AND contacto=? AND mio=0 LIMIT 1', nombre, contacto).toArray().length) return { error: 'Esa persona todavía no ha escrito.' };
+    const r = await v.sock.sendMessage(contacto, { text: texto }, { linkPreview: null });
+    this.sql.exec('INSERT OR REPLACE INTO enviados (id, sesion, m, fecha) VALUES (?,?,?,?)', r.key.id, nombre, Buffer.from(proto.Message.encode(r.message).finish()).toString('base64'), Date.now());
+    return {};
+  }
+
+  /** Cada 50 segundos: mantiene encendido el objeto, reconecta y anota si estaba conectado. */
+  async alarm() {
+    const unidos = this.sql.exec('SELECT nombre FROM sesiones WHERE unido=1').toArray();
+    for (const { nombre } of unidos) this.contar(nombre, this.conectar(nombre).estado === 'CONECTADO' ? 'bien' : 'mal');
+    this.sql.exec('DELETE FROM enviados WHERE fecha<?', Date.now() - 2 * DIA);
+    this.sql.exec('DELETE FROM mensajes WHERE fecha<?', Date.now() - 7 * DIA);
+    if (unidos.length || this.vivos.size) await this.ctx.storage.setAlarm(Date.now() + PULSO);
+  }
+}
+
+/** Solo administradores, con la sesión que ya tienen abierta en Somos Aurita. Se le pregunta al CRM cada 5 minutos. */
+const vistos = new Map();
+async function puerta(env, req) {
+  const llave = req.headers.get('authorization') || '';
+  if (llave.length < 39) return 401;
+  const visto = vistos.get(llave);
+  if (visto && visto.hasta > Date.now()) return visto.r;
+  const x = await env.CRM.fetch('https://crm/api/yo', { headers: { authorization: llave } }), u = await x.json();
+  const r = !x.ok ? x.status : u.admin ? 200 : 403;
+  if (vistos.size > 100) vistos.clear();
+  if (r < 500) vistos.set(llave, { r, hasta: Date.now() + (r === 200 ? 300000 : 10000) });
+  return r;
+}
+
+const NOMBRE = 'prueba';
+const ERRORES = { 401: 'Entra de nuevo con tu usuario de Somos Aurita.', 403: 'Solo un administrador puede ver esta prueba.' };
+
+async function atender(req, env) {
+  if (new URL(req.url).pathname !== '/api/prueba' || !['GET', 'POST'].includes(req.method)) return [404, { error: 'No existe.' }];
+  const p = await puerta(env, req);
+  if (p !== 200) return [p, { error: ERRORES[p] || 'El CRM no contestó. Intenta de nuevo.' }];
+  const n = env.NUMEROS.get(env.NUMEROS.idFromName('todos'));
+  if (req.method === 'GET') return [200, await n.ver(NOMBRE)];
+  const b = await req.json().catch(() => ({})), texto = String(b.texto || '').trim().slice(0, 2000);
+  let r = { error: 'No existe.' };
+  if (b.accion === 'conectar') r = await n.agregar(NOMBRE);
+  if (b.accion === 'quitar') r = await n.quitar(NOMBRE);
+  if (b.accion === 'responder') r = texto ? await n.responder(NOMBRE, String(b.contacto), texto) : { error: 'Escribe el mensaje.' };
+  return [r.error ? 400 : 200, r];
+}
+
+export default {
+  async fetch(req, env) {
+    const headers = { 'access-control-allow-origin': env.ORIGEN, 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'GET,POST', 'access-control-max-age': '86400', 'cache-control': 'no-store' };
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+    const [status, o] = await atender(req, env).catch((e) => { console.error(e.stack); return [500, { error: 'Algo falló. Intenta de nuevo.' }]; });
+    return Response.json(o, { status, headers });
+  },
+};
