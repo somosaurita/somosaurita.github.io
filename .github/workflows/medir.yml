@@ -1,0 +1,17 @@
+name: Medir cupo del CRM
+
+# Solo lectura: cuántas filas se han escrito y leído en la base del CRM. No muestra ningún dato del equipo ni de clientes.
+on: workflow_dispatch
+
+permissions: {}
+
+jobs:
+  medir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: npx --yes wrangler@4.176.0 d1 info aurita-crm --json | jq -c 'del(.uuid,.name)'
