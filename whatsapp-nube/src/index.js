@@ -5,6 +5,7 @@ import { makeWASocket, Browsers, DisconnectReason, jidNormalizedUser, proto } fr
 import QRCode from 'qrcode';
 import { llaves } from './llaves.js';
 import { contenido, ordenar, persona } from './mensajes.js';
+import { subirFoto } from './fotos.js';
 
 const PULSO = 50000; // Cloudflare apaga un objeto quieto a los 70 segundos
 const DIA = 86400000;
@@ -368,14 +369,20 @@ export class Numeros extends DurableObject {
   }
 
   /** Solo se le responde a quien escribió primero. */
-  async responder(nombre, contacto, texto) {
+  async responder(nombre, contacto, texto, foto) {
     const v = this.sesion(nombre) && this.vivos.get(nombre);
     if (!v || v.estado !== 'CONECTADO') return { error: 'El número no está conectado.' };
     // El CRM ya solo deja responder dentro de una conversación que existe.
     if (!this.sesion(nombre).clave && !this.sql.exec('SELECT 1 FROM mensajes WHERE sesion=? AND contacto=? AND mio=0 LIMIT 1', nombre, contacto).toArray().length) return { error: 'Esa persona todavía no ha escrito.' };
-    const r = await v.sock.sendMessage(contacto, { text: texto }, { linkPreview: null });
+    let r;
+    if (foto) {
+      let imageMessage;
+      try { imageMessage = await subirFoto(v.sock, foto, texto); } catch (e) { return { error: e.message }; }
+      const message = proto.Message.fromObject({ imageMessage });
+      r = { message, key: { id: await v.sock.relayMessage(contacto, message, {}) } };
+    } else r = await v.sock.sendMessage(contacto, { text: texto }, { linkPreview: null });
     this.sql.exec('INSERT OR REPLACE INTO enviados (id, sesion, m, fecha) VALUES (?,?,?,?)', r.key.id, nombre, Buffer.from(proto.Message.encode(r.message).finish()).toString('base64'), Date.now());
-    if (!this.sesion(nombre).clave) this.sql.exec('INSERT OR IGNORE INTO mensajes (id, sesion, contacto, nombre, texto, mio, fecha) VALUES (?,?,?,?,?,1,?)', r.key.id, nombre, contacto, '', texto, Date.now());
+    if (!this.sesion(nombre).clave) this.sql.exec('INSERT OR IGNORE INTO mensajes (id, sesion, contacto, nombre, texto, mio, fecha) VALUES (?,?,?,?,?,1,?)', r.key.id, nombre, contacto, '', texto || '(archivo)', Date.now());
     return { id: r.key.id };
   }
 
@@ -409,6 +416,11 @@ export class ParaElCrm extends WorkerEntrypoint {
     }
     if (a === 'sendText' && m === 'POST') {
       const { session, chatId, text } = await req.json(), r = await n.responder(session, String(chatId).replace(/@c\.us$/, '@s.whatsapp.net'), String(text));
+      return di(r, r.error ? 503 : 201);
+    }
+    if (a === 'sendImage' && m === 'POST') {
+      const { session, chatId, caption, file, mini, ancho, alto } = await req.json();
+      const r = await n.responder(session, String(chatId).replace(/@c\.us$/, '@s.whatsapp.net'), String(caption || ''), { datos: String(file.data), mini, ancho, alto });
       return di(r, r.error ? 503 : 201);
     }
     if (a === 'sessions' && m === 'DELETE') return di(await n.quitar(b));
