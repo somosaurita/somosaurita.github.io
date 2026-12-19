@@ -1,4 +1,4 @@
-:root{--ceniza:#a1a4a9;--tinta:#0d1d35;--suave:#4a5364;--papel:#f1f2f4;--linea:rgba(13,29,53,.14);--entra:#0c5a36;--sale:#8c1d18}
+:root{--ceniza:#d3d4d7;--tinta:#17181b;--suave:#4d4d4d;--papel:#fff;--linea:rgba(23,24,27,.14);--entra:#17181b;--sale:#17181b}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html{color-scheme:light}
@@ -11,18 +11,18 @@ h1{font-size:26px;font-weight:800;letter-spacing:-.03em}
 h2{font-size:18px;font-weight:800;letter-spacing:-.02em}
 h3{margin:24px 0 8px;font-size:14px;font-weight:700}
 label,legend{display:block;margin:0 0 5px;padding:0;font-size:12.5px;font-weight:600}
-input,select,textarea{width:100%;min-height:42px;padding:8px 12px;border:1px solid #8d939d;border-radius:10px;background:#fff}
+input,select,textarea{width:100%;min-height:42px;padding:8px 12px;border:1px solid #929292;border-radius:13px;background:#fff}
 textarea{resize:vertical}
 input[type=radio]{width:18px;min-height:18px;height:18px;margin:0;accent-color:var(--tinta)}
-button{min-height:42px;padding:0 16px;border:0;border-radius:10px;background:none;font-weight:700;cursor:pointer}
+button{min-height:42px;padding:0 16px;border:0;border-radius:13px;background:none;font-weight:700;cursor:pointer}
 button:disabled{opacity:.55;cursor:default}
 .principal{background:var(--tinta);color:#fff}
-.principal:hover{background:#1b3559}
+.principal:hover{background:#363636}
 .plano{border:1.5px solid var(--tinta)}
 .plano:hover{background:rgba(255,255,255,.4)}
 .fila{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .suave{color:var(--suave)}
-.error{color:#7a1410;font-weight:600}
+.error{color:#323232;font-weight:600}
 .error:empty{display:none}
 .num{font-variant-numeric:tabular-nums;white-space:nowrap}
 
@@ -30,10 +30,10 @@ button:disabled{opacity:.55;cursor:default}
 .caja{width:min(360px,100%);display:grid;gap:14px}
 .caja .principal{width:100%;min-height:50px}
 
-#app{max-width:1280px;margin:0 auto;padding:22px clamp(14px,2.4vw,32px) 60px}
+#app{padding:10px 18px 60px}
 #app>header{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
-#estado{margin-right:auto;font-size:13px;color:#1c2a42}
-#estado.tarde{font-weight:700;color:#6b0f0f}
+#estado{margin-right:auto;font-size:13px;color:#292929}
+#estado.tarde{font-weight:700;color:#2b2b2b}
 #mes{width:auto}
 
 #saldos{display:flex;flex-wrap:wrap;align-items:flex-end;gap:18px 48px;margin:30px 0}
@@ -55,7 +55,7 @@ button:disabled{opacity:.55;cursor:default}
 #totales div{display:flex;gap:8px}
 #totales dd{font-weight:700;font-variant-numeric:tabular-nums}
 
-#lista{border-radius:16px;background:var(--papel);overflow-x:auto}
+#lista{border-radius:20px;background:var(--papel);overflow-x:auto}
 table{width:100%;border-collapse:collapse}
 th{padding:12px 10px;font-size:12px;font-weight:600;color:var(--suave);text-align:left;white-space:nowrap}
 td{padding:11px 10px;border-top:1px solid var(--linea);vertical-align:top}
@@ -81,8 +81,8 @@ td .marca{color:var(--sale);font-weight:600}
 .vacio{padding:44px 20px;text-align:center}
 #mas{width:100%;border-top:1px solid var(--linea);border-radius:0}
 
-dialog{width:min(620px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:24px;border:0;border-radius:18px;background:var(--papel);color:inherit;box-shadow:0 24px 70px rgba(13,29,53,.4)}
-dialog::backdrop{background:rgba(13,29,53,.45)}
+dialog{width:min(620px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:24px;border:0;border-radius:18px;background:var(--papel);color:inherit;box-shadow:0 24px 70px rgba(23,24,27,.4)}
+dialog::backdrop{background:rgba(23,24,27,.45)}
 dialog form{display:grid;gap:14px}
 .cerrar{min-width:42px;padding:0}
 #d-saldo{width:min(400px,calc(100vw - 24px))}
@@ -98,7 +98,7 @@ fieldset label{display:flex;align-items:center;gap:8px;min-height:32px;margin:0;
 ol{margin:10px 0 16px;padding-left:20px}
 li{margin:4px 0}
 #personas li{display:flex;align-items:center;justify-content:space-between;min-height:44px;margin:0;border-top:1px solid var(--linea)}
-#enlace{margin-top:12px;padding:12px;border-radius:10px;background:#fff;overflow-wrap:anywhere}
+#enlace{margin-top:12px;padding:12px;border-radius:13px;background:#fff;overflow-wrap:anywhere}
 
 @media(max-width:760px){
   #app>header h1{width:100%}
