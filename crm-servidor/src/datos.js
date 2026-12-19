@@ -46,13 +46,15 @@ export async function guardarHistoria(env, canal, lista) {
       SELECT v.id, j.value->>'id', j.value->>'entrante', IFNULL(j.value->>'texto',''), j.value->>'adjunto', j.value->>'fecha'
       FROM json_each(?2) j CROSS JOIN conversaciones v ON v.canal_id=?1 AND v.ext_id=j.value->>'contacto'`)
     .bind(canal.id, JSON.stringify(lista)).run();
-  return (a.meta.rows_written || 0) + (b.meta.rows_written || 0);
+  return gasto(a) + gasto(b);
 }
 
-// El plan gratis deja escribir 100 mil filas al día en todo el CRM, y al pasarse no se guarda nada más hasta el otro día.
+// El plan gratis deja escribir 100 mil filas al día en todo el CRM, y al pasarse la base no contesta hasta las 8 p. m. de Venezuela.
 // La copia de chats viejos se detiene mucho antes: 60 mil contando WhatsApp, 65 mil con el último mensaje de cada chat.
 // CROSS JOIN obliga a buscar chat por chat; con JOIN a secas la base recorre todos los chats del canal por cada mensaje.
 export const FILAS_DIA = 50000;
+// También hay tope de lectura (5 millones al día): cada 40 filas leídas cuentan como una escrita.
+export const gasto = (r) => (r.meta.rows_written || 0) + Math.ceil((r.meta.rows_read || 0) / 40);
 export const hoy = () => new Date().toISOString().slice(0, 10);
 export const filasDeHoy = async (env) =>
   (await env.DB.prepare("SELECT IFNULL(SUM(historia->>'filas'),0) AS n FROM canales WHERE historia<>'' AND historia->>'dia'=?").bind(hoy()).first()).n;

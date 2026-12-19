@@ -276,7 +276,7 @@ export default {
     try {
       r = await atender(req, env, ctx);
     } catch (e) {
-      if (/D1.*(limit|exceed)/is.test(e.message)) { console.error(e.message); e = new Falla(503, 'Se llenó el cupo gratis de hoy. Puedes leer los chats; guardar cambios vuelve a las 8 de la noche.'); }
+      if (/D1.*(limit|exceed)/is.test(e.message)) { console.error(e.message); e = new Falla(503, 'Se llenó el cupo gratis de hoy. Vuelve solo a las 8 de la noche.'); }
       const clara = e instanceof Falla || /^(Meta|TikTok|WhatsApp|Falta)/.test(e.message);
       if (!clara) console.error(e.stack);
       r = Response.json({ error: clara ? e.message : 'Algo falló. Intenta de nuevo.' }, { status: e.estado || (clara ? 502 : 500) });

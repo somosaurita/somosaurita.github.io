@@ -1,7 +1,7 @@
 // WhatsApp por QR: varios números, sin costo por mensaje. Lo atiende whatsapp-nube/, o un servidor con WAHA si se configura WAHA_URL.
 // No es una conexión oficial: el CRM solo responde a quien ya escribió y no hace envíos masivos.
 import { hmac, iguales, cifrar, aleatoria } from './cripto.js';
-import { guardarMensaje, guardarHistoria, guardarCanal, canalPor, FILAS_DIA, filasDeHoy, hoy } from './datos.js';
+import { guardarMensaje, guardarHistoria, guardarCanal, canalPor, gasto, FILAS_DIA, filasDeHoy, hoy } from './datos.js';
 
 const firma = (env) => hmac(env.CRM_SECRETO, 'waha');
 
@@ -73,9 +73,9 @@ async function recibirTanda(env, sesion, { mensajes = [], nombres = {}, portada 
   if (mensajes.length) filas += await guardarHistoria(env, canal, mensajes.map((m) => ({ ...m, nombre: telefonoDe(m.contacto), telefono: telefonoDe(m.contacto) })));
   const lista = Object.entries(nombres).map(([c, n]) => ({ c, n: [n, telefonoDe(c)].filter(Boolean).join(' · ') }));
   if (lista.length) {
-    filas += (await env.DB.prepare(`WITH n AS MATERIALIZED (SELECT v.id, j.value->>'n' AS n FROM json_each(?2) j
+    filas += gasto(await env.DB.prepare(`WITH n AS MATERIALIZED (SELECT v.id, j.value->>'n' AS n FROM json_each(?2) j
         CROSS JOIN conversaciones v ON v.canal_id=?1 AND v.ext_id=j.value->>'c' WHERE v.nombre IN ('', v.telefono))
-      UPDATE conversaciones SET nombre=n.n, cambio=?3 FROM n WHERE conversaciones.id=n.id`).bind(canal.id, JSON.stringify(lista), Date.now()).run()).meta.rows_written || 0;
+      UPDATE conversaciones SET nombre=n.n, cambio=?3 FROM n WHERE conversaciones.id=n.id`).bind(canal.id, JSON.stringify(lista), Date.now()).run());
   }
   const h = JSON.parse(canal.historia || '{}');
   await env.DB.prepare('UPDATE canales SET historia=? WHERE id=?').bind(JSON.stringify({ dia: hoy(), filas: (h.dia === hoy() ? h.filas || 0 : 0) + filas }), canal.id).run();

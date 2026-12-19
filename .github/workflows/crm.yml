@@ -6,6 +6,11 @@ on:
     branches: [main]
     paths: ['crm-servidor/**', '.github/workflows/crm.yml']
   workflow_dispatch:
+    inputs:
+      sin_base:
+        description: Publicar sin revisar cambios de la base (solo si se llenó el cupo del día y no hay migraciones nuevas)
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -47,6 +52,7 @@ jobs:
           WAHA_URL: ${{ secrets.WAHA_URL }}
           WAHA_CLAVE: ${{ secrets.WAHA_CLAVE }}
           GH_TOKEN: ${{ github.token }}
+          SIN_BASE: ${{ inputs.sin_base }}
         run: |
           set -euo pipefail
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
@@ -59,7 +65,7 @@ jobs:
           if [ -z "$ID" ]; then $WRANGLER d1 create aurita-crm; ID=$(base); fi
           test -n "$ID"
           sed -i "s/PENDIENTE/$ID/" wrangler.jsonc
-          $WRANGLER d1 migrations apply aurita-crm --remote
+          if [ "$SIN_BASE" != true ]; then $WRANGLER d1 migrations apply aurita-crm --remote; fi
           $WRANGLER deploy | tee /tmp/salida.txt
 
           # La clave que cifra todo se crea una sola vez y nadie la ve.
