@@ -12,7 +12,7 @@ const dejar = process.argv.includes('--dejar');
 const S = 'http://127.0.0.1:8787', FALSO = 'http://127.0.0.1:8799';
 const V = {
   CRM_SECRETO: 'prueba-secreto', CRM_ADMIN: 'prueba-admin-0123456789-0123456789-abc', META_APP: '1', META_SECRETO: 'prueba-meta', META_VERIFICACION: 'prueba-ver',
-  META_API: FALSO + '/meta', IG_API: FALSO + '/ig', WAHA_URL: FALSO + '/waha', WAHA_CLAVE: 'prueba-waha', TIKTOK_APP: 'app', TIKTOK_SECRETO: 'prueba-tiktok', TIKTOK_API: FALSO + '/tiktok',
+  META_API: FALSO + '/meta', WAHA_URL: FALSO + '/waha', WAHA_CLAVE: 'prueba-waha', TIKTOK_APP: 'app', TIKTOK_SECRETO: 'prueba-tiktok', TIKTOK_API: FALSO + '/tiktok',
   LLAVES_URL: FALSO + '/llaves.json', CANDADOS_URL: FALSO + '/candados/', ORIGEN: process.env.ORIGEN || 'http://localhost:8788',
   ADMINS: 'x,' + createHash('sha256').update('aura-equipo:jefe').digest('hex'), REVISAR_MS: '1500',
 };
@@ -49,12 +49,12 @@ const falso = createServer((q, r) => {
     if (p === '/meta/me/accounts') return di({ data: [
       { id: 'PAG_A', name: 'Página A', access_token: 'tok-a', instagram_business_account: { id: 'IG_A', username: 'marca.a' } },
       { id: 'PAG_B', name: 'Página B', access_token: 'tok-b' }] });
-    const cuenta = { 'Bearer tok-a': 'PAG_A', 'Bearer tok-b': 'PAG_B', 'Bearer IG-clave': 'IG_A' }[q.headers.authorization];
+    const cuenta = { 'Bearer tok-a': 'PAG_A', 'Bearer tok-b': 'PAG_B', 'Bearer sistema': 'IG_A' }[q.headers.authorization];
     if (p.endsWith('/conversations')) return chats[cuenta] === null ? di({ error: { message: 'clave vencida' } }, 400) : di({ data: chats[cuenta] || [] });
-    if (p === '/ig/me') return di({ user_id: 'IG_A', username: 'marca.a' });
+    if (p === '/meta/me/assigned_instagram_accounts') return q.headers.authorization === 'Bearer sistema' ? di({ data: [{ id: 'IG_A', username: 'marca.a' }] }) : di({ error: { message: 'campo no existe' } }, 400);
     if (p.endsWith('/subscribed_apps')) return di({ success: true });
-    if (p === '/meta/me/messages' || p === '/ig/me/messages') return c.recipient.id === 'ig-vencido' ? di({ error: { message: 'ventana vencida' } }, 400) : di({ message_id: 'salida-' + ++n });
-    if (p.startsWith('/meta/') || p.startsWith('/ig/')) return di({ username: 'cliente_ig', first_name: 'Ana', last_name: 'Prueba' });
+    if (p === '/meta/me/messages' || p === '/meta/IG_A/messages') return c.recipient.id === 'ig-vencido' ? di({ error: { message: 'ventana vencida' } }, 400) : di({ message_id: 'salida-' + ++n });
+    if (p.startsWith('/meta/')) return di({ username: 'cliente_ig', first_name: 'Ana', last_name: 'Prueba' });
     if (p === '/waha/api/sessions' && q.method === 'POST') return di({ name: c.name, status: 'STARTING' }, 201);
     if (p.endsWith('/auth/qr')) return di({ mimetype: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' });
     if (p.startsWith('/waha/api/sessions/')) return di({ status: 'SCAN_QR_CODE' });
@@ -135,10 +135,10 @@ try {
   const ver = (t) => fetch(S + '/entrada/meta?hub.mode=subscribe&hub.challenge=123&hub.verify_token=' + t).then(async (r) => r.status + (await r.text()));
   ok((await ver(V.META_VERIFICACION)) === '200123' && (await ver('mala')).startsWith('403'), 'Meta verifica la dirección solo con la palabra correcta');
   ok((await api(A, 'POST', 'conectar-meta', { marca: 'aura', red: 'facebook', token: 'usuario' })).j.elegir?.length === 2, 'con varias páginas pregunta cuál');
-  ok((await api(A, 'POST', 'conectar-meta', { marca: 'aura', red: 'instagram', token: 'usuario' })).j.error?.includes('es de Facebook') && (await api(A, 'POST', 'conectar-meta', { marca: 'aura', red: 'facebook', token: 'IG-clave' })).j.error?.includes('es de Instagram'), 'no confunde la clave de Facebook con la de Instagram');
+  ok((await api(A, 'POST', 'conectar-meta', { marca: 'aura', red: 'instagram', token: 'usuario' })).j.error?.includes('no abre ninguna cuenta'), 'avisa si la clave no abre Instagram');
   const tipos = async () => (await api(A, 'GET', 'yo')).j.canales.filter((c) => c.marca === 'aura').map((c) => c.tipo).join();
   ok((await api(A, 'POST', 'conectar-meta', { marca: 'aura', red: 'facebook', token: 'usuario', pagina: 'PAG_A' })).j.conectado === 'Página A' && (await tipos()) === 'facebook', 'conecta solo Facebook');
-  ok((await api(A, 'POST', 'conectar-meta', { marca: 'aura', red: 'instagram', token: 'IG-clave' })).j.conectado === '@marca.a' && (await tipos()) === 'facebook,instagram', 'conecta Instagram con su propia clave');
+  ok((await api(A, 'POST', 'conectar-meta', { marca: 'aura', red: 'instagram', token: 'sistema' })).j.conectado === '@marca.a' && (await tipos()) === 'facebook,instagram', 'conecta Instagram con su propia clave');
   await api(A, 'POST', 'conectar-meta', { marca: 'italiana', red: 'facebook', token: 'usuario', pagina: 'PAG_B' });
   ok((await porMeta(aviso('instagram', 'IG_A', 'ig-1', 'm1', 'hola'), 'otra')) === 401, 'rechaza un aviso con firma falsa');
   ok((await porMeta(aviso('instagram', 'IG_A', 'ig-1', 'm1', '¿Precio del splash? 😊'))) === 200, 'recibe Instagram');
@@ -198,7 +198,7 @@ try {
 
   /* responder */
   const enviar = (c, texto) => api(deAura, 'POST', 'enviar', { id: c.id, texto });
-  ok((await enviar(ig, '¡Hola! Te confirmo enseguida')).e === 200 && pedidos.at(-1).h.authorization === 'Bearer IG-clave', 'responde por Instagram con su propia clave');
+  ok((await enviar(ig, '¡Hola! Te confirmo enseguida')).e === 200 && pedidos.at(-1).h.authorization === 'Bearer sistema', 'responde por Instagram con su propia clave');
   const salida = (await api(deAura, 'GET', 'conversacion?id=' + ig.id)).j.mensajes.at(-1);
   ok(salida.autor === 'Vendedor Aura' && !salida.entrante, 'queda quién respondió');
   await porMeta(aviso('instagram', 'IG_A', 'ig-1', 'salida-' + n, '¡Hola! Te confirmo enseguida', { is_echo: true }));
@@ -282,7 +282,7 @@ try {
   ok(hAna?.length === 2 && hAna[0].entrante === 1 && hAna[1].entrante === 0 && cAna.espera === 0 && cIg?.sin_leer === 1 && cIg.espera > 0, 'lee los chats de Meta sin repetir y sabe quién escribió');
   const conFalla = (await api(A, 'GET', 'yo')).j.canales;
   ok(conFalla.find((c) => c.nombre === 'Página B').falla.includes('clave vencida') && !conFalla.find((c) => c.nombre === 'Página A').falla, 'avisa si una cuenta dejó de responder, sin frenar a las demás');
-  delete chats.PAG_A; delete chats.IG_A; delete chats.PAG_B;
+  delete chats.PAG_A; delete chats.PAG_B;
   await reloj();
   ok(!(await api(A, 'GET', 'yo')).j.canales.some((c) => c.falla), 'quita el aviso cuando la cuenta vuelve');
 

@@ -2,14 +2,10 @@
 import { hmac, iguales, cifrar, descifrar } from './cripto.js';
 import { guardarMensaje, guardarCanal, canalPor } from './datos.js';
 
-// Las claves de Instagram empiezan por IG y tienen su propia puerta. Por la de Facebook, Meta no entrega
-// los chats de Instagram con clientes sin verificar la app (error 2534084, comprobado el 19-dic-2026).
-const deIg = (token) => token.startsWith('IG');
-const IG = 'https://graph.instagram.com';
-const api = (env, token) => (deIg(token) ? env.IG_API || IG + '/v27.0' : env.META_API || 'https://graph.facebook.com/v27.0');
+const api = (env) => env.META_API || 'https://graph.facebook.com/v27.0';
 
 async function pedir(env, ruta, token, cuerpo) {
-  const r = await fetch(api(env, token) + ruta, {
+  const r = await fetch(api(env) + ruta, {
     method: cuerpo ? 'POST' : 'GET',
     headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
     body: cuerpo && JSON.stringify(cuerpo),
@@ -75,18 +71,13 @@ export async function revisar(env) {
 }
 
 async function leerCanal(env, canal, cupo) {
-  const { token, desde } = await descifrar(env.CRM_SECRETO, canal.datos);
-  if (canal.tipo === 'instagram' && !deIg(token)) throw new Error('Falta la clave de Instagram.');
-  // La clave de Instagram dura 60 días; se renueva sola cada semana.
-  if (desde && Date.now() - desde > 7 * 86400000) {
-    const n = await fetch(IG + '/refresh_access_token?' + new URLSearchParams({ grant_type: 'ig_refresh_token', access_token: token })).then((r) => r.json()).catch(() => null);
-    if (!n || !n.access_token) console.error('No se renovó la clave de', canal.nombre);
-    if (n && n.access_token) await env.DB.prepare('UPDATE canales SET datos=? WHERE id=?').bind(await cifrar(env.CRM_SECRETO, { token: n.access_token, desde: Date.now() }), canal.id).run();
-  }
+  const { token, sistema } = await descifrar(env.CRM_SECRETO, canal.datos);
+  // Con la clave de la página, Meta no entrega los chats de Instagram (error 2534084, 19-dic-2026).
+  if (canal.tipo === 'instagram' && !sistema) throw new Error('Falta la clave de Instagram.');
   const red = canal.tipo === 'instagram' ? 'instagram' : 'messenger';
-  const j = await pedir(env, '/me/conversations?limit=15&platform=' + red + '&fields=' + encodeURIComponent(CAMPOS), token);
+  const j = await pedir(env, '/' + canal.ext_id + '/conversations?limit=15&platform=' + red + '&fields=' + encodeURIComponent(CAMPOS), token);
   const lista = (j.data || []).flatMap((c) => (c.messages && c.messages.data) || []).filter((m) => m.id && m.from);
-  if (!lista.length && (j.data || []).length) throw new Error('Meta entregó los chats sin sus mensajes.');
+  if (!lista.length && ((j.data || []).length || red === 'instagram')) throw new Error('Meta no entregó ningún mensaje.');
   if (!lista.length) return;
   const ya = new Set((await env.DB.prepare(`SELECT ext_id FROM mensajes WHERE ext_id IN (${lista.map(() => '?').join(',')})`).bind(...lista.map((m) => m.id)).all()).results.map((x) => x.ext_id));
   const propio = (x) => x.id === canal.ext_id || (!!x.username && '@' + x.username === canal.nombre);
@@ -104,21 +95,23 @@ async function leerCanal(env, canal, cupo) {
 }
 
 export async function enviar(env, datos, contacto, texto) {
-  const j = await pedir(env, '/me/messages', datos.token, { recipient: { id: contacto }, message: { text: texto }, ...(deIg(datos.token) ? {} : { messaging_type: 'RESPONSE' }) });
+  const j = await pedir(env, '/' + (datos.sistema || 'me') + '/messages', datos.token, { recipient: { id: contacto }, messaging_type: 'RESPONSE', message: { text: texto } });
   return j.message_id;
 }
 
 /**
- * Conecta Facebook (clave de usuario o de página) o Instagram (clave de Instagram).
- * Si la clave de Facebook abre varias páginas y no se eligió ninguna, devuelve la lista para elegir.
+ * Conecta Facebook (clave de usuario o de página) o Instagram (clave de sistema, del «Unified login»).
+ * Si la clave abre varias cuentas y no se eligió ninguna, devuelve la lista para elegir.
  */
 export async function conectar(env, marca, token, pagina, red) {
   if (!token) throw new Error('Falta la clave de acceso.');
-  if (deIg(token) !== (red === 'instagram')) throw new Error(red === 'instagram' ? 'Falta la clave de Instagram: esa es de Facebook.' : 'Falta la clave de Facebook: esa es de Instagram.');
   if (red === 'instagram') {
-    const yo = await pedir(env, '/me?fields=user_id,username', token);
-    await guardarCanal(env, marca, red, '@' + yo.username, yo.user_id, await cifrar(env.CRM_SECRETO, { token, desde: Date.now() }));
-    return { conectado: '@' + yo.username };
+    const cuentas = (await pedir(env, '/me/assigned_instagram_accounts?fields=id,username', token).catch(() => ({}))).data || [];
+    if (!cuentas.length) throw new Error('Falta la clave de Instagram: esa no abre ninguna cuenta.');
+    const c = cuentas.length === 1 ? cuentas[0] : cuentas.find((x) => x.id === pagina);
+    if (!c) return { elegir: cuentas.map((x) => ({ id: x.id, nombre: '@' + x.username })) };
+    await guardarCanal(env, marca, red, '@' + c.username, c.id, await cifrar(env.CRM_SECRETO, { token, sistema: c.id }));
+    return { conectado: '@' + c.username };
   }
   if (!env.META_APP || !env.META_SECRETO) throw new Error('Falta guardar la clave secreta de la app de Meta en GitHub.');
   // Sin este cambio la clave vence en un par de horas.
