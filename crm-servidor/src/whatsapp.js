@@ -62,7 +62,7 @@ const telefonoDe = (contacto) => (contacto.endsWith('@lid') ? '' : '+' + contact
 async function recibirTanda(env, sesion, { mensajes = [], nombres = {} }) {
   const canal = await canalPor(env, 'whatsapp', sesion);
   if (!canal) return new Response('ok');
-  if ((await filasDeHoy(env)) >= FILAS_DIA * 1.5) return new Response('cupo', { status: 429 });
+  if (mensajes.length && (await filasDeHoy(env)) >= FILAS_DIA * 1.5) return new Response('cupo', { status: 429 });
   let filas = 0;
   if (mensajes.length) filas += await guardarHistoria(env, canal, mensajes.map((m) => ({ ...m, nombre: telefonoDe(m.contacto), telefono: telefonoDe(m.contacto) })));
   const lista = Object.entries(nombres).map(([c, n]) => ({ c, n: [n, telefonoDe(c)].filter(Boolean).join(' · ') }));
