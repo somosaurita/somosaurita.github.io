@@ -28,6 +28,11 @@
 
   /* ---------- puerta ---------- */
   var invitacion = (/^#invitacion=([0-9a-f]{64})$/.exec(location.hash) || [])[1];
+  function adentro(r) {
+    localStorage.setItem(C.LLAVE, r.llave);
+    if (!localStorage.getItem('hub_usuario')) localStorage.setItem('hub_usuario', invitacion.usuario);
+    location.replace('../');
+  }
   function puerta(mensaje) {
     document.querySelectorAll('dialog[open]').forEach(function (d) { d.close(); });
     $('app').hidden = true; $('puerta').hidden = false; $('e-puerta').textContent = mensaje || '';
@@ -35,9 +40,12 @@
       $('puerta-usuario').hidden = true; $('usuario').required = false; $('puerta-otra').hidden = false;
       $('clave').autocomplete = 'new-password'; $('b-puerta').textContent = 'Crear mi clave';
       $('puerta-texto').textContent = 'Un momento…';
+      $('f-puerta').classList.add('espera');
       C.pedir('invitacion', { codigo: invitacion }).then(function (p) {
         invitacion = { codigo: invitacion, usuario: p.usuario };
+        if (p.via === 'hub') return C.pedir('aceptar', { codigo: invitacion.codigo }).then(adentro);
         $('puerta-titulo').textContent = 'Hola, ' + p.nombre;
+        $('f-puerta').classList.remove('espera');
         $('puerta-texto').textContent = 'Tu usuario es «' + p.usuario + '». Crea una clave de 8 caracteres o más; con ella entras a Somos Aurita.';
         $('clave').focus();
       }).catch(function (e) { $('puerta-texto').textContent = e.message; $('b-puerta').disabled = true; });
@@ -57,10 +65,7 @@
     try {
       if (invitacion) {
         var r = await C.pedir('aceptar', { codigo: invitacion.codigo, clave: await C.propia(invitacion.usuario, clave) });
-        localStorage.setItem(C.LLAVE, r.llave);
-        if (!localStorage.getItem('hub_usuario')) localStorage.setItem('hub_usuario', invitacion.usuario);
-        location.replace('../');
-        return;
+        return adentro(r);
       }
       await C.entrar($('usuario').value, clave);
       $('clave').value = '';
@@ -346,9 +351,9 @@
       $('b-desconectar').hidden = !a.conectores.length;
       $('personas').replaceChildren.apply($('personas'), a.personas.map(function (p) {
         var li = el('li', p.nombre);
-        if (p.via === 'hub' || !datos.yo.invita) li.append(el('span', p.via === 'hub' ? 'Clave de Somos Aurita' : p.lista ? 'Clave propia' : 'Falta crear su clave', 'suave'));
+        if (!datos.yo.invita) li.append(el('span', p.via === 'hub' ? 'Clave de Somos Aurita' : p.lista ? 'Clave propia' : 'Falta crear su clave', 'suave'));
         else {
-          var b = el('button', p.lista ? 'Cambiar clave' : 'Invitar', 'plano');
+          var b = el('button', p.via === 'hub' ? 'Enlace para entrar' : p.lista ? 'Cambiar clave' : 'Invitar', 'plano');
           b.onclick = async function () {
             b.disabled = true;
             try {

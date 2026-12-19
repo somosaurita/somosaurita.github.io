@@ -1,0 +1,45 @@
+name: Pase de Conciliación
+
+# Abre Conciliación en un dispositivo de Juan Pablo o Miller cuando ninguno de los dos está adentro.
+# Aquí solo llega la huella del pase; el pase lo tiene quien lo creó. Sirve una vez y vence en 30 minutos.
+on:
+  workflow_dispatch:
+    inputs:
+      persona:
+        type: choice
+        options: [juanpablo, miller]
+        required: true
+      huella:
+        description: SHA-256 del pase, en hexadecimal
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  pase:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: conciliacion-servidor
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Guardar
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+          PERSONA: ${{ inputs.persona }}
+          HUELLA: ${{ inputs.huella }}
+        run: |
+          set -euo pipefail
+          [[ "$HUELLA" =~ ^[0-9a-f]{64}$ && "$PERSONA" =~ ^(juanpablo|miller)$ ]]
+          W="npx --yes wrangler@4.176.0"
+          ID=$($W d1 list --json | jq -r '.[] | select(.name=="aurita-conciliacion") | .uuid')
+          test -n "$ID"
+          sed -i "s/PENDIENTE/$ID/" wrangler.jsonc
+          $W d1 execute aurita-conciliacion --remote --yes --command "UPDATE personas SET invitacion='$HUELLA', invitacion_vence=$(( ($(date +%s) + 1800) * 1000 )) WHERE usuario='$PERSONA' AND via='hub'"

@@ -1,10 +1,11 @@
 // Quién entra. La sesión abierta de un panel no basta: esa llave es igual para todo el equipo.
-// Aquí cada persona demuestra su propia clave, una vez por dispositivo. La clave nunca llega al servidor.
+// Aquí cada persona demuestra su propia clave al entrar a Somos Aurita, o abre un pase de un solo uso.
+// La clave nunca llega al servidor.
 import { sha256, huella, iguales, aleatoria, u8 } from './cripto.js';
 import { exigir } from './falla.js';
 
 const PREFIJOS = { aura: 'aura-equipo:', italiana: 'italiana-equipo:' };
-const DIA = 86400000, DURA = 30 * DIA;
+const DIA = 86400000, DURA = 90 * DIA; // sin usarla; mientras se use no vence
 export const limpio = (u) => String(u || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 60);
 
 async function abre(llave, cerrado) {
@@ -52,14 +53,14 @@ export async function entrar(env, b) {
 
 export async function invitar(env, usuario) {
   const codigo = aleatoria();
-  const r = await env.DB.prepare("UPDATE personas SET invitacion=?, invitacion_vence=? WHERE usuario=? AND via='propia'")
+  const r = await env.DB.prepare("UPDATE personas SET invitacion=?, invitacion_vence=? WHERE usuario=?")
     .bind(await sha256(codigo), Date.now() + 2 * DIA, usuario).run();
-  exigir(r.meta.changes, 404, 'Esa persona entra con su clave de Somos Aurita.');
+  exigir(r.meta.changes, 404, 'Esa persona no está en Conciliación.');
   return { enlace: env.ORIGEN + '/conciliacion/#invitacion=' + codigo };
 }
 
 const invitado = async (env, codigo) => {
-  const p = await env.DB.prepare('SELECT usuario, nombre FROM personas WHERE invitacion=? AND invitacion_vence>?').bind(await sha256(String(codigo || '')), Date.now()).first();
+  const p = await env.DB.prepare('SELECT usuario, nombre, via FROM personas WHERE invitacion=? AND invitacion_vence>?').bind(await sha256(String(codigo || '')), Date.now()).first();
   exigir(p, 404, 'Esta invitación ya se usó o venció. Pide otra.');
   return p;
 };
@@ -67,6 +68,12 @@ export const verInvitacion = invitado;
 
 export async function aceptar(env, b) {
   const p = await invitado(env, b.codigo);
+  // Juan Pablo y Miller ya tienen clave: su pase abre este dispositivo y se gasta.
+  if (p.via === 'hub') {
+    const r = await env.DB.prepare('UPDATE personas SET invitacion=NULL, invitacion_vence=NULL WHERE usuario=? AND invitacion=?').bind(p.usuario, await sha256(String(b.codigo))).run();
+    exigir(r.meta.changes, 404, 'Esta invitación ya se usó o venció. Pide otra.');
+    return abrirSesion(env, p.usuario);
+  }
   exigir(typeof b.clave === 'string' && /^[A-Za-z0-9+/=]{44}$/.test(b.clave), 400, 'Falta la clave.');
   await env.DB.batch([
     env.DB.prepare('UPDATE personas SET clave=?, invitacion=NULL, invitacion_vence=NULL WHERE usuario=?').bind(await huella(env.SECRETO, p.usuario + ':' + b.clave), p.usuario),
@@ -77,9 +84,10 @@ export async function aceptar(env, b) {
 
 export async function quien(env, req) {
   const llave = (req.headers.get('authorization') || '').replace(/^Bearer /, '');
-  const u = llave && await env.DB.prepare('SELECT p.usuario, p.nombre, p.invita FROM sesiones s JOIN personas p ON p.usuario=s.usuario WHERE s.llave=? AND s.creado>?')
+  const u = llave && await env.DB.prepare('SELECT p.usuario, p.nombre, p.invita, s.creado FROM sesiones s JOIN personas p ON p.usuario=s.usuario WHERE s.llave=? AND s.creado>?')
     .bind(await sha256(llave), Date.now() - DURA).first();
   exigir(u, 401, 'Entra de nuevo.');
+  if (Date.now() - u.creado > DIA) await env.DB.prepare('UPDATE sesiones SET creado=? WHERE llave=?').bind(Date.now(), await sha256(llave)).run();
   return u;
 }
 export const salir = async (env, req) =>

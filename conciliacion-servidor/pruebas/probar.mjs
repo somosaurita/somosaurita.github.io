@@ -61,6 +61,14 @@ try {
   ok((await api('invitar', ke, { usuario: 'gabriela' })).e === 403, 'Kelwin no puede invitar');
   ok((await api('invitar', jp, { usuario: 'misael' })).e === 404, 'no se puede invitar a alguien de fuera de la lista');
 
+  const pase = (await api('invitar', jp, { usuario: 'miller' })).enlace.split('=')[1];
+  ok((await api('invitar', ke, { usuario: 'miller' })).e === 403, 'Kelwin no puede sacar un pase de Miller');
+  const mi = await api('aceptar', '', { codigo: pase });
+  ok(mi.llave && (await api('datos?mes=2026-12', mi.llave)).yo.nombre === 'Miller', 'Miller entra con su pase, sin clave');
+  ok((await api('aceptar', '', { codigo: pase })).e === 404, 'el pase sirve una sola vez');
+  ok((await api('aceptar', '', { codigo: 'null' })).e === 404 && (await api('aceptar', '', {})).e === 404, 'sin pase no se entra');
+  ok((await api('entrar', '', { usuario: 'juanpablo', sesion: { aura: 'x' } })).e === 401, 'decir que eres Juan Pablo no basta');
+
   const con = (await api('conector', ke, {})).llave;
   ok((await api('datos?mes=2026-12', con)).e === 401, 'la llave del conector no deja ver nada');
   ok((await api('sincronizar', ke, { cajas: [] })).e === 401, 'solo un conector puede enviar datos');

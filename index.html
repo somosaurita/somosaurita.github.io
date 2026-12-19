@@ -372,8 +372,8 @@
 
   function abrirCrm() { mostrarMarco('crm', 'CRM', 'crm/?v=' + Date.now()); }
 
-  // El botón solo se muestra a quien corresponde; el que de verdad cuida la entrada es el servidor de Conciliación.
-  function veConc() { return hayConc && (Conc.abierta() || Conc.es(localStorage.getItem(YO))); }
+  // El botón solo aparece donde ya se demostró quién es, así nunca pide clave; la entrada la cuida el servidor.
+  function veConc() { return hayConc && Conc.abierta(); }
   function abrirConc() { mostrarMarco('conciliacion', 'Conciliación', 'conciliacion/?v=' + Date.now()); }
 
   function dentro() {
