@@ -301,6 +301,15 @@ try {
   await reloj();
   ok(pedidos.slice(pedidas).filter((x) => x.p.endsWith('/conversations')).length === 3, 'al terminar la copia no la repite');
 
+  // Dos cuentas con chats viejos: la corta no espera a que termine la larga.
+  const pagina = (pre, p, n) => Array.from({ length: n }, (_, i) => ({ messages: { data: [linea(pre + i, { id: pre + i, name: pre + i }, p, 'hola', 90 + i)] } }));
+  chats.PAG_A = Array.from({ length: 12 }, (_, k) => pagina('larga' + k + '-', pag, 2));
+  chats.PAG_B = [pagina('corta', pagB, 8)];
+  await api(A, 'POST', 'conectar-meta', { marca: 'aura', red: 'facebook', token: 'usuario', pagina: 'PAG_A' });
+  await api(A, 'POST', 'conectar-meta', { marca: 'italiana', red: 'facebook', token: 'usuario', pagina: 'PAG_B' });
+  for (let i = 0; i < 3; i++) await reloj();
+  ok((await api(A, 'GET', 'conversaciones?marca=italiana&buscar=corta')).j.length === 8, 'las cuentas copian sus chats por turnos');
+
     await api(A, 'POST', 'quitar-canal', { id: canal.id });
     ok(pedidos.at(-1).m === 'DELETE' && (await enviar(wa, 'x')).e === 404, 'al quitar un número se desconecta y no responde más');
   }
