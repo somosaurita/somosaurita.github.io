@@ -1,6 +1,6 @@
 // Instagram y Facebook Messenger por la vía oficial de Meta.
 import { hmac, iguales, cifrar, descifrar } from './cripto.js';
-import { guardarMensaje, guardarHistoria, guardarCanal, canalPor } from './datos.js';
+import { guardarMensaje, guardarHistoria, guardarCanal, canalPor, FILAS_DIA, filasDeHoy, hoy } from './datos.js';
 
 const api = (env) => env.META_API || 'https://graph.facebook.com/v27.0';
 
@@ -58,18 +58,15 @@ async function ponerNombre(env, canal, contacto, conv) {
 const CAMPOS = (n) => encodeURIComponent(`messages.limit(${n}){id,message,created_time,from,to,attachments{image_data,video_data,file_url}}`);
 // El plan gratis permite 50 consultas por vuelta: lo que no quepa entra en la siguiente.
 const POR_VUELTA = 5;
-// Y 100 mil filas escritas al día para todo el CRM: la copia de chats viejos usa como mucho la mitad.
-const FILAS_DIA = 50000;
 
 /** Cada minuto pregunta por los chats más recientes y guarda solo lo que falta. */
 export async function revisar(env) {
   const canales = (await env.DB.prepare("SELECT * FROM canales WHERE activo=1 AND tipo IN ('facebook','instagram') ORDER BY id LIMIT 4").all()).results;
   const cupo = Math.max(1, Math.floor(POR_VUELTA / (canales.length || 1)));
-  const dia = new Date().toISOString().slice(0, 10);
+  const dia = hoy();
   const copias = canales.map((canal) => ({ canal, h: JSON.parse(canal.historia || '{}') }));
-  const hoy = copias.reduce((n, { h }) => n + (h.dia === dia ? h.filas || 0 : 0), 0);
   // Primero la cuenta recién conectada; después, una página de cada cuenta por turnos.
-  const atrasado = hoy < FILAS_DIA && (copias.filter(({ canal, h }) => !canal.falla && !h.fin)
+  const atrasado = (await filasDeHoy(env)) < FILAS_DIA && (copias.filter(({ canal, h }) => !canal.falla && !h.fin)
     .sort((a, b) => (a.h.vez || 0) - (b.h.vez || 0))[0] || {}).canal;
   await Promise.all(canales.map(async (canal) => {
     let falla = '';

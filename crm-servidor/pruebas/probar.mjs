@@ -72,7 +72,7 @@ const falso = createServer((q, r) => {
 // Copia de la configuración sin la IA, que solo existe con una cuenta de Cloudflare.
 const conf = aqui + 'wrangler.prueba.jsonc', datos = aqui + '.prueba';
 rmSync(datos, { recursive: true, force: true });
-writeFileSync(conf, readFileSync(aqui + 'wrangler.jsonc', 'utf8').replace(/^\s*"ai".*\n/m, ''));
+writeFileSync(conf, readFileSync(aqui + 'wrangler.jsonc', 'utf8').replace(/^\s*"ai"[^\n]*\n/m, ''));
 const opc = { cwd: aqui, shell: true, env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } };
 const W = 'npx --yes wrangler@4.176.0 ', comun = ' -c wrangler.prueba.jsonc --persist-to .prueba';
 execSync(W + 'd1 migrations apply aurita-crm --local' + comun, { ...opc, stdio: 'pipe' });
@@ -165,6 +165,20 @@ try {
   await porWa(numeros[2], 'w3', '584120000002@c.us', 'Precio al mayor');
   await porWa(numeros[0], 'w4', '1203@g.us', 'mensaje de grupo');
   await porWa(numeros[0], 'w5', 'status@broadcast', 'estado');
+
+  /* chats anteriores de WhatsApp, por tandas, en un número aparte que después se quita */
+  const conViejos = (await api(A, 'POST', 'conectar-whatsapp', { marca: 'aura', nombre: 'Viejos' })).j.sesion;
+  const tanda = (payload, clave = alta.hmac.key) => { const t = JSON.stringify({ event: 'history', session: conViejos, payload }); return entra('whatsapp', t, { 'x-webhook-hmac': firmar(clave, t, 'sha512') }); };
+  const viejo = (id, contacto, entrante, dias, texto) => ({ id, contacto, entrante, fecha: Date.now() - dias * 86400000, texto, adjunto: '' });
+  const lote = { mensajes: [viejo('h3', '584140000001@s.whatsapp.net', 1, 1, '¿Tienen splash?'), viejo('h2', '584140000002@s.whatsapp.net', 1, 30, 'Pregunta vieja'), viejo('h1', '584140000001@s.whatsapp.net', 0, 2, 'Hola, dime')] };
+  ok((await tanda(lote, 'mala')) === 401, 'rechaza una tanda con firma falsa');
+  await tanda(lote); await tanda(lote);
+  await tanda({ mensajes: [], nombres: { '584140000001@s.whatsapp.net': 'Carla' } });
+  const idViejos = (await api(A, 'GET', 'yo')).j.canales.find((c) => c.nombre === 'Viejos').id;
+  const entraron = (await api(A, 'GET', 'conversaciones?canal=' + idViejos)).j, carla = entraron.find((c) => c.nombre === 'Carla · +584140000001'), otra = entraron.find((c) => c.nombre === '+584140000002');
+  ok(entraron.length === 2 && carla?.sin_leer === 1 && carla.ultimo_texto === '¿Tienen splash?' && otra?.sin_leer === 0, 'copia los chats anteriores con su nombre, sin repetir, y lo viejo entra leído');
+  ok((await api(A, 'GET', 'conversacion?id=' + carla.id)).j.mensajes.map((m) => m.texto).join('|') === 'Hola, dime|¿Tienen splash?', 'los mensajes anteriores quedan en orden');
+  await api(A, 'POST', 'quitar-canal', { id: idViejos });
 
   const avisaWa = (status) => { const t = JSON.stringify({ event: 'session.status', session: numeros[1], payload: { status } }); return entra('whatsapp', t, { 'x-webhook-hmac': firmar(alta.hmac.key, t, 'sha512') }); };
   const fallaWa = async () => (await api(A, 'GET', 'yo')).j.canales.find((c) => c.nombre === 'Ventas 2').falla;

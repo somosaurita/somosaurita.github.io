@@ -30,24 +30,30 @@ export async function guardarHistoria(env, canal, lista) {
   for (const m of [...lista].sort((a, b) => a.fecha - b.fecha)) {
     const c = chats.get(m.contacto) || { contacto: m.contacto, nombre: '', creado: m.fecha, espera: 0, sinLeer: 0 };
     chats.set(m.contacto, Object.assign(c, {
-      nombre: c.nombre || m.nombre || '', ultimo: m.fecha, texto: (m.texto || (m.adjunto ? '[archivo]' : '[mensaje no compatible]')).slice(0, 140),
+      nombre: c.nombre || m.nombre || '', telefono: m.telefono || '', ultimo: m.fecha, texto: (m.texto || (m.adjunto ? '[archivo]' : '[mensaje no compatible]')).slice(0, 140),
       espera: m.entrante ? c.espera || m.fecha : 0, sinLeer: m.entrante ? c.sinLeer + 1 : 0,
     }));
   }
   for (const c of chats.values()) if (c.ultimo < ahora - 7 * 86400000) c.espera = c.sinLeer = 0;
-  const a = await env.DB.prepare(`INSERT INTO conversaciones (canal_id, ext_id, nombre, etapa, creado, ultimo, ultimo_texto, espera, sin_leer, cambio)
-      SELECT ?1, value->>'contacto', value->>'nombre', 'Lead entrante', value->>'creado', value->>'ultimo', value->>'texto', value->>'espera', value->>'sinLeer', ?3 FROM json_each(?2) WHERE true
+  const a = await env.DB.prepare(`INSERT INTO conversaciones (canal_id, ext_id, nombre, telefono, asignado, etapa, creado, ultimo, ultimo_texto, espera, sin_leer, cambio)
+      SELECT ?1, value->>'contacto', value->>'nombre', value->>'telefono', ?4, 'Lead entrante', value->>'creado', value->>'ultimo', value->>'texto', value->>'espera', value->>'sinLeer', ?3 FROM json_each(?2) WHERE true
       ON CONFLICT (canal_id, ext_id) DO UPDATE SET creado = MIN(creado, excluded.creado), cambio = excluded.cambio,
         ultimo_texto = CASE WHEN excluded.ultimo > ultimo THEN excluded.ultimo_texto ELSE ultimo_texto END,
         espera = CASE WHEN excluded.ultimo > ultimo THEN excluded.espera ELSE espera END,
         sin_leer = CASE WHEN excluded.ultimo > ultimo THEN excluded.sin_leer ELSE sin_leer END, ultimo = MAX(ultimo, excluded.ultimo)`)
-    .bind(canal.id, JSON.stringify([...chats.values()]), ahora).run();
+    .bind(canal.id, JSON.stringify([...chats.values()]), ahora, /^[^,]+$/.test(canal.atiende) ? canal.atiende : '').run();
   const b = await env.DB.prepare(`INSERT OR IGNORE INTO mensajes (conv_id, ext_id, entrante, texto, adjunto, fecha)
       SELECT v.id, j.value->>'id', j.value->>'entrante', IFNULL(j.value->>'texto',''), j.value->>'adjunto', j.value->>'fecha'
       FROM json_each(?2) j JOIN conversaciones v ON v.canal_id=?1 AND v.ext_id=j.value->>'contacto'`)
     .bind(canal.id, JSON.stringify(lista)).run();
   return (a.meta.rows_written || 0) + (b.meta.rows_written || 0);
 }
+
+// El plan gratis deja escribir 100 mil filas al día en todo el CRM: la copia de chats viejos usa como mucho la mitad.
+export const FILAS_DIA = 50000;
+export const hoy = () => new Date().toISOString().slice(0, 10);
+export const filasDeHoy = async (env) =>
+  (await env.DB.prepare("SELECT IFNULL(SUM(historia->>'filas'),0) AS n FROM canales WHERE historia<>'' AND historia->>'dia'=?").bind(hoy()).first()).n;
 
 /** Un lead nuevo pasa a quien atiende esa cuenta; si son varios, les toca uno a cada uno por turnos. */
 async function repartir(env, canal, contacto) {

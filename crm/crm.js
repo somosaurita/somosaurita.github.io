@@ -568,7 +568,7 @@
         if (vuelta !== relojQr) return;
         $('qr-img').hidden = !r.qr;
         if (r.qr) $('qr-img').src = r.qr;
-        if (r.estado === 'WORKING') { $('qr-texto').textContent = 'Número conectado.'; cargarAjustes(); return; }
+        if (r.estado === 'WORKING') { $('qr-texto').textContent = 'Número conectado. ' + (r.tandas ? 'Faltan ' + r.tandas + ' tandas de chats anteriores.' : 'Sus chats recientes entran por tandas en los primeros minutos.'); cargarAjustes(); return; }
         if (r.estado === 'FAILED') { $('qr-texto').textContent = 'No se pudo conectar. Quita el número y agrégalo otra vez.'; return; }
         $('qr-texto').textContent = r.qr ? 'En el teléfono: WhatsApp, Dispositivos vinculados, Vincular dispositivo. Escanea este código.' : 'Preparando el código…';
         setTimeout(mirar, 4000);
