@@ -9,6 +9,7 @@ import { contenido, ordenar, persona } from './mensajes.js';
 const PULSO = 50000; // Cloudflare apaga un objeto quieto a los 70 segundos
 const DIA = 86400000;
 const PAQUETE = 6e6; // un paquete de historial más grande no cabe en los 128 MB del objeto
+const LISTAS = "('Favoritos','Grupos','No leídos','Favorites','Groups','Unread')"; // listas propias de WhatsApp, no son etiquetas del equipo
 let ultimaFalla = ''; // solo la descripción técnica, nunca el contenido de un mensaje
 const mudo = { level: 'silent', child: () => mudo, trace() {}, debug() {}, info() {}, warn() {}, error(o, m) { ultimaFalla = new Date().toISOString() + ' ' + [m, o && (o.err || o.error || o).message].filter(Boolean).join(': ').slice(0, 200); console.error('wa', ultimaFalla); } };
 async function firmar(clave, texto) {
@@ -239,8 +240,16 @@ export class Numeros extends DurableObject {
     clearTimeout(v.reloj);
     v.reloj = setTimeout(() => {
       const chats = {};
-      for (const { contacto, nombre: e } of this.sql.exec('SELECT m.contacto, e.nombre FROM marcados m JOIN etiquetas e ON e.sesion=m.sesion AND e.id=m.etiqueta WHERE m.sesion=? ORDER BY e.nombre', nombre)) (chats[contacto] ||= []).push(e);
-      this.avisar(nombre, 'etiquetas', { event: 'labels', session: nombre, payload: { etiquetas: this.sql.exec('SELECT nombre, color FROM etiquetas WHERE sesion=? ORDER BY nombre', nombre).toArray(), chats } });
+      for (const { contacto, nombre: e } of this.sql.exec('SELECT m.contacto, e.nombre FROM marcados m JOIN etiquetas e ON e.sesion=m.sesion AND e.id=m.etiqueta WHERE m.sesion=? AND e.nombre NOT IN ' + LISTAS + ' ORDER BY e.nombre', nombre)) (chats[contacto] ||= []).push(e);
+      // Con etiqueta pero sin mensajes en la copia: entran solo con su nombre, cuando la copia ya tuvo tiempo de llegar.
+      const solos = {};
+      if (this.sesion(nombre)?.etiquetado > 2) {
+        for (const c of Object.keys(chats)) {
+          const x = this.sql.exec('SELECT nombre, n FROM contactos WHERE sesion=? AND contacto=?', nombre, c).toArray()[0];
+          if (!x?.n) solos[c] = x?.nombre || '';
+        }
+      }
+      this.avisar(nombre, 'etiquetas', { event: 'labels', session: nombre, payload: { etiquetas: this.sql.exec('SELECT nombre, color FROM etiquetas WHERE sesion=? AND nombre NOT IN ' + LISTAS + ' ORDER BY nombre', nombre).toArray(), chats, solos } });
     }, 3000);
   }
 
@@ -362,6 +371,10 @@ export class Numeros extends DurableObject {
     for (const { nombre } of unidos) this.contar(nombre, this.conectar(nombre).estado === 'CONECTADO' ? 'bien' : 'mal');
     this.sql.exec('DELETE FROM enviados WHERE fecha<?', Date.now() - 2 * DIA);
     this.sql.exec('DELETE FROM mensajes WHERE fecha<?', Date.now() - 7 * DIA);
+    for (const { nombre } of this.sql.exec("SELECT nombre FROM sesiones WHERE unido=1 AND clave<>'' AND etiquetado<3 AND creado<?", Date.now() - 600000).toArray()) {
+      this.sql.exec('UPDATE sesiones SET etiquetado=3 WHERE nombre=?', nombre);
+      this.etiquetar(nombre, this.conectar(nombre));
+    }
     await this.entregar();
     await this.entregarViejos().catch((e) => mudo.error(e, 'tandas'));
     if (unidos.length || this.vivos.size) await this.ctx.storage.setAlarm(Date.now() + PULSO);
