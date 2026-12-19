@@ -35,7 +35,9 @@ try {
   ok((await alta('aura_1')).e === 201 && (await alta('aura_2')).e === 201, 'el CRM agrega dos números a la vez');
   ok((await qrCrm('aura_1')).includes('<svg') && (await qrCrm('aura_2')).includes('<svg'), 'cada número tiene su QR');
   ok((await crm('GET', '/api/sessions/aura_1')).j.status === 'SCAN_QR_CODE', 'avisa que espera el teléfono');
-  ok((await alta('aura_3')).e === 201 && (await alta('aura_4')).e === 201 && (await alta('aura_5')).e === 409, 'avisa cuando no caben más números');
+  let entran = 0;
+  for (let i = 3; i <= 10; i++) entran += (await alta('aura_' + i)).e === 201;
+  ok(entran === 8 && (await alta('aura_11')).e === 409, 'acepta diez números y avisa cuando no caben más números');
   ok((await crm('POST', '/api/sendText', { session: 'aura_1', chatId: '1@c.us', text: 'x' })).e === 503, 'el CRM no envía sin teléfono vinculado');
   ok((await crm('DELETE', '/api/sessions/aura_1')).e === 200 && (await crm('GET', '/api/sessions/aura_1')).e === 404, 'el CRM quita un número');
   ok((await fetch(S + '/renovar')).status === 200, 'se le puede pedir que tome la versión nueva');
