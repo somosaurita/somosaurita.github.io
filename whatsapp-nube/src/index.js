@@ -46,6 +46,7 @@ export class Numeros extends DurableObject {
       'marcados (sesion TEXT, contacto TEXT, etiqueta TEXT, PRIMARY KEY (sesion, contacto, etiqueta)) WITHOUT ROWID',
     ]) this.sql.exec('CREATE TABLE IF NOT EXISTS ' + t);
     if (!this.sql.exec("SELECT 1 FROM pragma_table_info('sesiones') WHERE name='etiquetado'").toArray().length) this.sql.exec("ALTER TABLE sesiones ADD COLUMN etiquetado INTEGER NOT NULL DEFAULT 0");
+    if (!this.sql.exec("SELECT 1 FROM pragma_table_info('contactos') WHERE name='agenda'").toArray().length) this.sql.exec('ALTER TABLE contactos ADD COLUMN agenda INTEGER NOT NULL DEFAULT 0');
     this.sql.exec('CREATE TABLE IF NOT EXISTS cola (n INTEGER PRIMARY KEY, sesion TEXT NOT NULL, id TEXT NOT NULL, aviso TEXT NOT NULL, UNIQUE (sesion, id))');
     for (const { nombre } of this.sql.exec('SELECT nombre FROM sesiones WHERE unido=1').toArray()) this.conectar(nombre);
   }
@@ -149,6 +150,7 @@ export class Numeros extends DurableObject {
     sock.ev.on('creds.update', (c) => { Object.assign(l.creds, c); if (this.sesion(nombre)) l.guardar(); });
     sock.ev.on('connection.update', (c) => this.cambio(nombre, v, l, sock, c));
     sock.ev.on('messaging-history.set', (d) => { this.ctx.waitUntil((v.historia = (v.historia || Promise.resolve()).then(() => this.guardarViejos(nombre, sock, d)).catch((e) => mudo.error(e, 'historial')))); });
+    sock.ev.on('contacts.upsert', (c) => this.ctx.waitUntil(this.agenda(nombre, sock, c).catch((e) => mudo.error(e, 'agenda'))));
     sock.ev.on('labels.edit', (e) => {
       if (!this.sesion(nombre)?.clave) return;
       if (e.deleted) {
@@ -213,13 +215,13 @@ export class Numeros extends DurableObject {
     } catch (e) { console.error('entrega', e.message); } finally { this.entregando = false; }
   }
 
-  /** Un número que ya estaba vinculado solo manda cambios: una vez se le pide la lista completa de etiquetas. */
+  /** Un número que ya estaba vinculado solo manda cambios: una vez se le pide la lista completa de etiquetas y la agenda. */
   async pedirEtiquetas(nombre, v, l, sock) {
     const s = this.sesion(nombre);
-    if (!s?.clave || s.etiquetado || v.sock !== sock || !l.creds.myAppStateKeyId) return;
-    await l.keys.set({ 'app-state-sync-version': { regular: null } });
-    await sock.resyncAppState(['regular'], true);
-    if ((await l.keys.get('app-state-sync-version', ['regular'])).regular) this.sql.exec('UPDATE sesiones SET etiquetado=1 WHERE nombre=?', nombre);
+    if (!s?.clave || s.etiquetado > 1 || v.sock !== sock || !l.creds.myAppStateKeyId) return;
+    await l.keys.set({ 'app-state-sync-version': { regular: null, critical_unblock_low: null } });
+    await sock.resyncAppState(['regular', 'critical_unblock_low'], true);
+    if ((await l.keys.get('app-state-sync-version', ['regular'])).regular) this.sql.exec('UPDATE sesiones SET etiquetado=2 WHERE nombre=?', nombre);
     this.etiquetar(nombre, v);
   }
 
@@ -258,22 +260,49 @@ export class Numeros extends DurableObject {
     if (!this.sesion(nombre)) return;
     const poner = (payload) => this.sql.exec('INSERT INTO tandas (sesion, aviso) VALUES (?,?)', nombre, JSON.stringify({ event: 'history', session: nombre, payload }));
     for (const mensajes of r.tandas) poner({ mensajes });
-    // El nombre puede llegar antes o después que los mensajes: se manda cuando ya están los dos.
-    const listos = [];
-    for (const c of new Set([...r.nombres.keys(), ...r.cuantos.keys()])) {
-      const antes = ya(c), nuevo = { nombre: r.nombres.get(c) || antes.nombre, n: r.cuantos.get(c) ?? antes.n };
-      if (nuevo.nombre === antes.nombre && nuevo.n === antes.n) continue;
-      this.sql.exec('INSERT OR REPLACE INTO contactos (sesion, contacto, nombre, n) VALUES (?,?,?,?)', nombre, c, nuevo.nombre, nuevo.n);
-      if (nuevo.nombre && nuevo.n && !(antes.nombre && antes.n)) listos.push([c, nuevo.nombre]);
+    for (const [c, n] of r.cuantos) this.sql.exec('INSERT INTO contactos (sesion, contacto, n) VALUES (?1,?2,?3) ON CONFLICT DO UPDATE SET n=?3', nombre, c, n);
+    this.nombres(nombre, r.nombres);
+  }
+
+  /** Anota cómo se llama cada contacto. El de la agenda manda sobre el que la persona se puso en WhatsApp. */
+  nombres(nombre, lista, agenda = 0) {
+    let nuevos = 0;
+    for (const [c, n] of lista) {
+      nuevos += this.sql.exec(`INSERT INTO contactos (sesion, contacto, nombre, agenda) VALUES (?1,?2,?3,?4) ON CONFLICT DO UPDATE SET nombre=?3, agenda=?4
+        WHERE nombre<>?3 AND (agenda=0 OR ?4=1)`, nombre, c, n, agenda).rowsWritten ? 1 : 0;
     }
-    for (let i = 0; i < listos.length; i += 200) poner({ mensajes: [], nombres: Object.fromEntries(listos.slice(i, i + 200)) });
+    const v = this.vivos.get(nombre);
+    if (!nuevos || !v) return;
+    clearTimeout(v.relojNombres);
+    v.relojNombres = setTimeout(() => {
+      const todos = this.sql.exec("SELECT contacto, nombre FROM contactos WHERE sesion=? AND nombre<>'' ORDER BY contacto", nombre).toArray();
+      for (let k = 0; k < todos.length; k += 500) this.avisar(nombre, 'nombres' + k, { event: 'history', session: nombre, payload: { nombres: Object.fromEntries(todos.slice(k, k + 500).map((x) => [x.contacto, x.nombre])) } });
+    }, 5000);
+  }
+
+  async agenda(nombre, sock, contactos) {
+    if (!this.sesion(nombre)?.clave) return;
+    const lista = [];
+    for (const c of contactos) {
+      if (!c.name || !persona(c.id)) continue;
+      const tel = c.phoneNumber || (c.id.endsWith('@lid') && (await sock.signalRepository.lidMapping.getPNForLID(c.id).catch(() => null)));
+      lista.push([jidNormalizedUser(tel || c.id), String(c.name).slice(0, 80)]);
+    }
+    this.nombres(nombre, lista, 1);
   }
 
   /** Diez tandas por vuelta. Si el CRM ya gastó su cupo del día, se espera media hora y se sigue. */
   async entregarViejos() {
     if (this.pausa > Date.now()) return;
     for (const f of this.sql.exec('SELECT t.n, t.aviso, t.sesion, s.clave FROM tandas t JOIN sesiones s ON s.nombre=t.sesion ORDER BY t.n LIMIT 10').toArray()) {
-      const r = await this.alCrm(f);
+      // Cada chat entra ya con su nombre.
+      const a = JSON.parse(f.aviso), nombres = {};
+      for (const c of new Set((a.payload.mensajes || []).map((m) => m.contacto))) {
+        const x = this.sql.exec("SELECT nombre FROM contactos WHERE sesion=? AND contacto=? AND nombre<>''", f.sesion, c).toArray()[0];
+        if (x) nombres[c] = x.nombre;
+      }
+      Object.assign(a.payload, { nombres: { ...a.payload.nombres, ...nombres } });
+      const r = await this.alCrm({ clave: f.clave, aviso: JSON.stringify(a) });
       if (r.status === 429) this.pausa = Date.now() + 1800000;
       if (!r.ok) return mudo.error({ message: r.status + ' ' + r.causa }, 'tandas');
       this.sql.exec('DELETE FROM tandas WHERE n=?', f.n);
@@ -301,7 +330,7 @@ export class Numeros extends DurableObject {
       if (contacto === yo) continue;
       const fecha = Number(m.messageTimestamp) || Math.floor(Date.now() / 1000);
       if (this.avisar(nombre, k.id, { event: 'message.any', session: nombre, payload: {
-        id: k.id, from: k.fromMe ? yo : contacto, to: k.fromMe ? contacto : yo, fromMe: !!k.fromMe, timestamp: fecha, body: c.texto, hasMedia: c.archivo, _data: { pushName: k.fromMe ? '' : m.pushName || '' },
+        id: k.id, from: k.fromMe ? yo : contacto, to: k.fromMe ? contacto : yo, fromMe: !!k.fromMe, timestamp: fecha, body: c.texto, hasMedia: c.archivo, _data: { pushName: k.fromMe ? '' : this.sql.exec('SELECT nombre FROM contactos WHERE sesion=? AND contacto=?', nombre, contacto).toArray()[0]?.nombre || m.pushName || '' },
       } })) {
         this.contar(nombre, 'mensajes');
         // Primer mensaje de un chat que ya tenía etiqueta: se le pone también en el CRM.
