@@ -47,9 +47,15 @@ export async function estado(env, sesion) {
 export const quitar = (env, sesion) => waha(env, '/api/sessions/' + sesion, 'DELETE').catch((e) => { if (!/404|ya no está/.test(e.message)) throw e; });
 
 /** Las etiquetas de WhatsApp Business. Llega la lista entera, así que lo que ya no está se quita. */
-async function recibirEtiquetas(env, sesion, { etiquetas = [], chats = {} }) {
+async function recibirEtiquetas(env, sesion, { etiquetas = [], chats = {}, solos = {} }) {
   const canal = await canalPor(env, 'whatsapp', sesion);
   if (!canal) return;
+  const faltan = Object.entries(solos).map(([c, n]) => ({ c, t: telefonoDe(c), n: [n, telefonoDe(c)].filter(Boolean).join(' · ') }));
+  if (faltan.length) {
+    await env.DB.prepare(`INSERT OR IGNORE INTO conversaciones (canal_id, ext_id, nombre, telefono, asignado, etapa, creado, ultimo, ultimo_texto, cambio)
+      SELECT ?1, value->>'c', value->>'n', value->>'t', ?4, 'Lead entrante', ?3, ?3, 'Sin mensajes recientes en WhatsApp', ?3 FROM json_each(?2)`)
+      .bind(canal.id, JSON.stringify(faltan), Date.now(), /^[^,]+$/.test(canal.atiende) ? canal.atiende : '').run();
+  }
   await env.DB.prepare(`WITH j AS MATERIALIZED (SELECT key AS k, value AS e FROM json_each(?2)),
       n AS MATERIALIZED (SELECT v.id, IFNULL(j.e,'[]') AS e FROM conversaciones v LEFT JOIN j ON j.k=v.ext_id WHERE v.canal_id=?1)
     UPDATE conversaciones SET etiquetas=n.e, cambio=?3 FROM n WHERE conversaciones.id=n.id AND conversaciones.etiquetas<>n.e`).bind(canal.id, JSON.stringify(chats), Date.now()).run();

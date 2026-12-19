@@ -178,13 +178,15 @@ try {
   const entraron = (await api(A, 'GET', 'conversaciones?canal=' + idViejos)).j, carla = entraron.find((c) => c.nombre === 'Carla · +584140000001'), otra = entraron.find((c) => c.nombre === '+584140000002');
   ok(entraron.length === 3 && carla?.sin_leer === 1 && carla.ultimo_texto === '¿Tienen splash?' && otra?.sin_leer === 0, 'copia los chats anteriores con su nombre, sin repetir, y lo viejo entra leído');
   ok((await api(A, 'GET', 'conversacion?id=' + carla.id)).j.mensajes.map((m) => m.texto).join('|') === 'Hola, dime|¿Tienen splash?', 'los mensajes anteriores quedan en orden');
-  const marca = async (chats) => { const t = JSON.stringify({ event: 'labels', session: conViejos, payload: { etiquetas: [{ nombre: 'En envío', color: 3 }, { nombre: 'Nuevo cliente', color: 1 }], chats } }); return (await entra('whatsapp', t, { 'x-webhook-hmac': firmar(alta.hmac.key, t, 'sha512') })) === 200; };
+  const marca = async (chats, solos) => { const t = JSON.stringify({ event: 'labels', session: conViejos, payload: { etiquetas: [{ nombre: 'En envío', color: 3 }, { nombre: 'Nuevo cliente', color: 1 }], chats, solos } }); return (await entra('whatsapp', t, { 'x-webhook-hmac': firmar(alta.hmac.key, t, 'sha512') })) === 200; };
   const con = async (e) => (await api(A, 'GET', 'conversaciones?etiqueta=' + encodeURIComponent(e))).j.map((c) => c.telefono + ':' + c.etiquetas.join('+')).join();
   await marca({ '584140000001@s.whatsapp.net': ['En envío', 'Nuevo cliente'], '584140000002@s.whatsapp.net': ['Nuevo cliente'], '584149999999@s.whatsapp.net': ['En envío'] });
   ok((await con('En envío')) === '+584140000001:En envío+Nuevo cliente', 'trae las etiquetas de WhatsApp y filtra por ellas');
   ok((await api(A, 'GET', 'yo')).j.canales.find((c) => c.id === idViejos).etiquetas.length === 2, 'la pantalla conoce la lista de etiquetas');
   await marca({ '584140000002@s.whatsapp.net': ['Nuevo cliente'] });
   ok((await con('En envío')) === '' && (await con('Nuevo cliente')) === '+584140000002:Nuevo cliente', 'quitar una etiqueta en el teléfono la quita del CRM');
+  await marca({ '584140000009@s.whatsapp.net': ['En envío'] }, { '584140000009@s.whatsapp.net': 'Dora' });
+  ok((await con('En envío')) === '+584140000009:En envío', 'un cliente con etiqueta entra aunque no tenga mensajes recientes');
   await api(A, 'POST', 'quitar-canal', { id: idViejos });
 
   const avisaWa = (status) => { const t = JSON.stringify({ event: 'session.status', session: numeros[1], payload: { status } }); return entra('whatsapp', t, { 'x-webhook-hmac': firmar(alta.hmac.key, t, 'sha512') }); };
