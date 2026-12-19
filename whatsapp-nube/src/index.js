@@ -42,6 +42,7 @@ export class Numeros extends DurableObject {
       'contactos (sesion TEXT, contacto TEXT, nombre TEXT NOT NULL DEFAULT \'\', n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (sesion, contacto)) WITHOUT ROWID',
       'paquetes (sesion TEXT, id TEXT, intentos INTEGER NOT NULL, PRIMARY KEY (sesion, id)) WITHOUT ROWID',
     ]) this.sql.exec('CREATE TABLE IF NOT EXISTS ' + t);
+    if (!this.sql.exec("SELECT 1 FROM pragma_table_info('sesiones') WHERE name='portada'").toArray().length) this.sql.exec('ALTER TABLE sesiones ADD COLUMN portada INTEGER NOT NULL DEFAULT 0');
     for (const t of [
       'etiquetas (sesion TEXT, id TEXT, nombre TEXT NOT NULL, color INTEGER NOT NULL, PRIMARY KEY (sesion, id)) WITHOUT ROWID',
       'marcados (sesion TEXT, contacto TEXT, etiqueta TEXT, PRIMARY KEY (sesion, contacto, etiqueta)) WITHOUT ROWID',
@@ -243,7 +244,7 @@ export class Numeros extends DurableObject {
       for (const { contacto, nombre: e } of this.sql.exec('SELECT m.contacto, e.nombre FROM marcados m JOIN etiquetas e ON e.sesion=m.sesion AND e.id=m.etiqueta WHERE m.sesion=? AND e.nombre NOT IN ' + LISTAS + ' ORDER BY e.nombre', nombre)) (chats[contacto] ||= []).push(e);
       // Con etiqueta pero sin mensajes en la copia: entran solo con su nombre, cuando la copia ya tuvo tiempo de llegar.
       const solos = {};
-      if (this.sesion(nombre)?.etiquetado > 2) {
+      if (this.sesion(nombre)?.portada) {
         for (const c of Object.keys(chats)) {
           const x = this.sql.exec('SELECT nombre, n FROM contactos WHERE sesion=? AND contacto=?', nombre, c).toArray()[0];
           if (!x?.n) solos[c] = x?.nombre || '';
@@ -300,10 +301,23 @@ export class Numeros extends DurableObject {
     this.nombres(nombre, lista, 1);
   }
 
-  /** Diez tandas por vuelta. Si el CRM ya gastó su cupo del día, se espera media hora y se sigue. */
+  /** Pone de primero el último mensaje de cada chat: así aparecen todos enseguida y lo demás entra después. */
+  adelantar(nombre) {
+    const ultimo = new Map();
+    for (const { aviso } of this.sql.exec('SELECT aviso FROM tandas WHERE sesion=? AND n>0', nombre))
+      for (const m of JSON.parse(aviso).payload.mensajes || []) if (!(ultimo.get(m.contacto)?.fecha >= m.fecha)) ultimo.set(m.contacto, m);
+    const lista = [...ultimo.values()].sort((a, b) => b.fecha - a.fecha);
+    let n = Math.min(0, this.sql.exec('SELECT IFNULL(MIN(n),0) m FROM tandas').one().m);
+    for (let i = 0; i < lista.length; i += 100) this.sql.exec('INSERT INTO tandas (n, sesion, aviso) VALUES (?,?,?)', --n, nombre, JSON.stringify({ event: 'history', session: nombre, payload: { portada: 1, mensajes: lista.slice(i, i + 100) } }));
+  }
+
+  /** Diez tandas por vuelta, por turnos entre los números. Si el CRM ya gastó su cupo del día, se espera media hora y se sigue. */
   async entregarViejos() {
-    if (this.pausa > Date.now()) return;
-    for (const f of this.sql.exec('SELECT t.n, t.aviso, t.sesion, s.clave FROM tandas t JOIN sesiones s ON s.nombre=t.sesion ORDER BY t.n LIMIT 10').toArray()) {
+    const tope = this.pausa > Date.now() ? 0 : Number.MAX_SAFE_INTEGER; // las adelantadas tienen número negativo y no esperan
+    const turnos = this.sql.exec('SELECT n, n<0 AS ya, ROW_NUMBER() OVER (PARTITION BY sesion, n<0 ORDER BY ABS(n)) AS turno FROM tandas WHERE n<? ORDER BY ya DESC, turno, ABS(n) LIMIT 10', tope).toArray();
+    for (const { n } of turnos) {
+      const f = this.sql.exec('SELECT t.n, t.aviso, t.sesion, s.clave FROM tandas t JOIN sesiones s ON s.nombre=t.sesion WHERE t.n=?', n).toArray()[0];
+      if (!f) continue;
       // Cada chat entra ya con su nombre.
       const a = JSON.parse(f.aviso), nombres = {};
       for (const c of new Set((a.payload.mensajes || []).map((m) => m.contacto))) {
@@ -316,7 +330,7 @@ export class Numeros extends DurableObject {
       if (!r.ok) return mudo.error({ message: r.status + ' ' + r.causa }, 'tandas');
       this.sql.exec('DELETE FROM tandas WHERE n=?', f.n);
       // Un chat que acaba de entrar al CRM todavía no tiene sus etiquetas.
-      if (!this.sql.exec('SELECT 1 FROM tandas WHERE sesion=? LIMIT 1', f.sesion).toArray().length) this.etiquetar(f.sesion, this.conectar(f.sesion));
+      if (!this.sql.exec('SELECT 1 FROM tandas WHERE sesion=? AND (n<0 OR ?>0) LIMIT 1', f.sesion, f.n).toArray().length) this.etiquetar(f.sesion, this.conectar(f.sesion));
     }
   }
 
@@ -371,8 +385,9 @@ export class Numeros extends DurableObject {
     for (const { nombre } of unidos) this.contar(nombre, this.conectar(nombre).estado === 'CONECTADO' ? 'bien' : 'mal');
     this.sql.exec('DELETE FROM enviados WHERE fecha<?', Date.now() - 2 * DIA);
     this.sql.exec('DELETE FROM mensajes WHERE fecha<?', Date.now() - 7 * DIA);
-    for (const { nombre } of this.sql.exec("SELECT nombre FROM sesiones WHERE unido=1 AND clave<>'' AND etiquetado<3 AND creado<?", Date.now() - 600000).toArray()) {
-      this.sql.exec('UPDATE sesiones SET etiquetado=3 WHERE nombre=?', nombre);
+    for (const { nombre } of this.sql.exec("SELECT nombre FROM sesiones WHERE unido=1 AND clave<>'' AND portada=0 AND creado<?", Date.now() - 600000).toArray()) {
+      this.sql.exec('UPDATE sesiones SET portada=1 WHERE nombre=?', nombre);
+      this.adelantar(nombre);
       this.etiquetar(nombre, this.conectar(nombre));
     }
     await this.entregar();
