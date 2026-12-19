@@ -10,9 +10,9 @@
   "alias": { "ws": "./src/ws.js", "baileys-core": "./src/generado/nucleo.js", "better-sqlite3": "./src/nada.js" },
   "durable_objects": { "bindings": [{ "name": "NUMEROS", "class_name": "Numeros" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Numeros"] }],
-  // Solo para preguntarle al CRM quién entró. No le manda nada.
+  "version_metadata": { "binding": "VERSION" },
   "services": [{ "binding": "CRM", "service": "aurita-crm" }],
   // El plan gratis alcanza para un solo objeto encendido todo el día (11.060 de 13.000 GB-s):
-  // todos los números comparten ese objeto. Se sube cuando la prueba diga que aguanta.
-  "vars": { "MAXIMO": "1", "ORIGEN": "https://somosaurita.github.io" }
+  // todos los números comparten ese objeto y sus 128 MB. Cuántos caben de verdad está por medirse.
+  "vars": { "MAXIMO": "4", "ORIGEN": "https://somosaurita.github.io" }
 }

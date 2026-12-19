@@ -1,6 +1,6 @@
-name: Publicar prueba de WhatsApp
+name: Publicar WhatsApp
 
-# Sube whatsapp-nube/ a Cloudflare (plan gratis). Va aparte del CRM: no lo cambia ni lo vuelve a publicar.
+# Sube whatsapp-nube/ a Cloudflare (plan gratis). No vuelve a publicar el CRM.
 on:
   push:
     branches: [main]
@@ -35,4 +35,10 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler deploy
+        run: |
+          set -euo pipefail
+          npx wrangler deploy | tee /tmp/salida.txt
+          # El objeto que sostiene las conexiones sigue con el código viejo hasta que se le avisa.
+          URL=$(grep -oE 'https://aurita-whatsapp\.[a-z0-9-]+\.workers\.dev' /tmp/salida.txt | head -1)
+          sleep 10
+          for i in 1 2 3; do curl -s --max-time 20 "$URL/renovar" || true; echo; sleep 5; done

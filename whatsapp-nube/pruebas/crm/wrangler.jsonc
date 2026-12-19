@@ -1,1 +1,2 @@
-{ "name": "aurita-crm", "main": "index.js", "compatibility_date": "2026-12-01" }
+{ "name": "aurita-crm", "main": "index.js", "compatibility_date": "2026-12-01",
+  "services": [{ "binding": "PUBLICO", "service": "aurita-whatsapp" }, { "binding": "WHATSAPP", "service": "aurita-whatsapp", "entrypoint": "ParaElCrm" }] }

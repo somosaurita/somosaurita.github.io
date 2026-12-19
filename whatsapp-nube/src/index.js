@@ -1,6 +1,6 @@
-// Prueba: WhatsApp por QR dentro de Cloudflare, gratis. Va aparte del CRM; solo le pregunta quién entró.
+// WhatsApp por QR dentro de Cloudflare, gratis. Al CRM le habla igual que WAHA, para que sirva con los dos.
 // No es una conexión oficial: ni envíos masivos, ni grupos, ni mensajes a quien no escribió.
-import { DurableObject } from 'cloudflare:workers';
+import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import { makeWASocket, Browsers, DisconnectReason, normalizeMessageContent, jidNormalizedUser, proto } from '@whiskeysockets/baileys';
 import QRCode from 'qrcode';
 import { llaves } from './llaves.js';
@@ -23,6 +23,11 @@ export function contenido(mensaje) {
   return texto || tipo ? { texto: texto || '', archivo: !!tipo } : null;
 }
 
+async function firmar(clave, texto) {
+  const c = new TextEncoder(), k = await crypto.subtle.importKey('raw', c.encode(clave), { name: 'HMAC', hash: 'SHA-512' }, false, ['sign']);
+  return Buffer.from(await crypto.subtle.sign('HMAC', k, c.encode(texto))).toString('hex');
+}
+
 export class Numeros extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -36,12 +41,22 @@ export class Numeros extends DurableObject {
       'salud (sesion TEXT, dia TEXT, bien INTEGER NOT NULL DEFAULT 0, mal INTEGER NOT NULL DEFAULT 0, cortes INTEGER NOT NULL DEFAULT 0, mensajes INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (sesion, dia))',
     ]) this.sql.exec('CREATE TABLE IF NOT EXISTS ' + t);
     if (!this.sql.exec("SELECT 1 FROM pragma_table_info('sesiones') WHERE name='dueno'").toArray().length) this.sql.exec("ALTER TABLE sesiones ADD COLUMN dueno TEXT NOT NULL DEFAULT ''");
+    // Los números del CRM traen su clave para firmar; el de la prueba no, y sus mensajes nunca salen de aquí.
+    if (!this.sql.exec("SELECT 1 FROM pragma_table_info('sesiones') WHERE name='clave'").toArray().length) this.sql.exec("ALTER TABLE sesiones ADD COLUMN clave TEXT NOT NULL DEFAULT ''");
+    this.sql.exec('CREATE TABLE IF NOT EXISTS cola (n INTEGER PRIMARY KEY, sesion TEXT NOT NULL, id TEXT NOT NULL, aviso TEXT NOT NULL, UNIQUE (sesion, id))');
+    for (const { nombre } of this.sql.exec('SELECT nombre FROM sesiones WHERE unido=1').toArray()) this.conectar(nombre);
   }
 
   sesion(nombre) { return this.sql.exec('SELECT * FROM sesiones WHERE nombre=?', nombre).toArray()[0]; }
 
   contar(nombre, campo) {
     this.sql.exec(`INSERT INTO salud (sesion, dia, ${campo}) VALUES (?,?,1) ON CONFLICT DO UPDATE SET ${campo}=${campo}+1`, nombre, new Date().toISOString().slice(0, 10));
+  }
+
+  /** Un objeto con una conexión abierta sigue con el código viejo: se reinicia cuando hay una versión más nueva. */
+  renovar(version) {
+    if (version > this.env.VERSION.timestamp) this.ctx.abort('versión nueva');
+    return this.env.VERSION.timestamp;
   }
 
   /** Los chats de un número solo los ve quien lo vinculó, aunque otros también administren. */
@@ -64,14 +79,28 @@ export class Numeros extends DurableObject {
     };
   }
 
-  /** Pide un QR nuevo. Un número que nunca se escaneó, o que se desconectó desde el teléfono, deja su puesto. */
-  async agregar(nombre, dueno) {
+  /** Pide un QR nuevo. */
+  async agregar(nombre, dueno, clave = '') {
     if (this.sesion(nombre)?.unido === 1) return {};
-    for (const x of this.sql.exec('SELECT nombre FROM sesiones WHERE unido<1').toArray()) await this.quitar(x.nombre);
+    if (this.sesion(nombre)) await this.quitar(nombre);
+    // Los que nadie escaneó en 10 minutos dejan su puesto.
+    for (const x of this.sql.exec('SELECT nombre FROM sesiones WHERE unido=0 AND creado<?', Date.now() - 600000).toArray()) await this.quitar(x.nombre);
     if (this.sql.exec('SELECT COUNT(*) c FROM sesiones').one().c >= Number(this.env.MAXIMO)) return { error: 'Ya están ocupados todos los números.' };
-    this.sql.exec('INSERT INTO sesiones (nombre, dueno, creado) VALUES (?,?,?)', nombre, dueno, Date.now());
+    this.sql.exec('INSERT INTO sesiones (nombre, dueno, clave, creado) VALUES (?,?,?,?)', nombre, dueno, clave, Date.now());
     this.conectar(nombre);
     return {};
+  }
+
+  /** Estado para el CRM. Si WhatsApp cerró la sesión, prepara un código nuevo para el mismo número. */
+  async estado(nombre) {
+    const s = this.sesion(nombre);
+    if (!s) return null;
+    if (s.unido < 0) {
+      this.sql.exec('DELETE FROM llaves WHERE sesion=?', nombre);
+      this.sql.exec('UPDATE sesiones SET unido=0, creado=? WHERE nombre=?', Date.now(), nombre);
+    }
+    const v = this.conectar(nombre);
+    return { estado: v.estado, qr: v.qr ? await QRCode.toString(v.qr, { type: 'svg', margin: 2 }) : '' };
   }
 
   async quitar(nombre) {
@@ -82,7 +111,7 @@ export class Numeros extends DurableObject {
       try { await v.sock.end(undefined); } catch { /* ya estaba cerrada */ }
     }
     this.sql.exec('DELETE FROM sesiones WHERE nombre=?', nombre);
-    for (const t of ['llaves', 'mensajes', 'enviados', 'salud']) this.sql.exec(`DELETE FROM ${t} WHERE sesion=?`, nombre);
+    for (const t of ['llaves', 'mensajes', 'cola', 'enviados', 'salud']) this.sql.exec(`DELETE FROM ${t} WHERE sesion=?`, nombre);
     return {};
   }
 
@@ -103,6 +132,7 @@ export class Numeros extends DurableObject {
       browser: Browsers.ubuntu('Chrome'),
       // El teléfono sigue sonando, y no se copia el historial: ahorra memoria y cupo.
       markOnlineOnConnect: false,
+      emitOwnEvents: false,
       syncFullHistory: false,
       shouldSyncHistoryMessage: () => false,
       shouldIgnoreJid: (j) => !!j && !persona(j),
@@ -124,6 +154,7 @@ export class Numeros extends DurableObject {
     if (connection === 'open') {
       Object.assign(v, { qr: '', estado: 'CONECTADO', intentos: 0 });
       this.sql.exec('UPDATE sesiones SET unido=1 WHERE nombre=?', nombre);
+      this.avisar(nombre, 'estado', { event: 'session.status', session: nombre, payload: { status: 'WORKING' } });
     }
     if (connection !== 'close') return;
     const codigo = lastDisconnect?.error?.output?.statusCode, unido = this.sesion(nombre)?.unido;
@@ -133,12 +164,37 @@ export class Numeros extends DurableObject {
     if (codigo === DisconnectReason.loggedOut || codigo === DisconnectReason.forbidden || codigo === DisconnectReason.connectionReplaced) {
       this.vivos.delete(nombre);
       this.sql.exec('UPDATE sesiones SET unido=-1 WHERE nombre=?', nombre);
+      this.avisar(nombre, 'estado', { event: 'session.status', session: nombre, payload: { status: 'FAILED' } });
       return;
     }
     // Nadie escaneó: se apaga, y vuelve solo si alguien abre el QR otra vez.
     if (!unido && codigo !== DisconnectReason.restartRequired) { this.vivos.delete(nombre); return; }
     const espera = codigo === DisconnectReason.restartRequired ? 0 : Math.min(60000, 2000 * 2 ** v.intentos++);
     setTimeout(() => { if (this.vivos.get(nombre) === v && v.sock === sock) this.abrir(nombre, v, l); }, espera);
+  }
+
+  /** Deja un aviso para el CRM. Uno solo se borra de aquí cuando el CRM confirma que lo guardó. */
+  avisar(nombre, id, aviso) {
+    if (!this.sesion(nombre)?.clave) return false;
+    this.sql.exec(`INSERT INTO cola (sesion, id, aviso) VALUES (?,?,?) ON CONFLICT DO UPDATE SET aviso=excluded.aviso`, nombre, id, JSON.stringify(aviso));
+    this.ctx.waitUntil(this.entregar());
+    return true;
+  }
+
+  async entregar() {
+    if (this.entregando) { this.otra = true; return; }
+    this.entregando = true;
+    try {
+      do {
+        this.otra = false;
+        for (const f of this.sql.exec('SELECT c.n, c.aviso, s.clave FROM cola c JOIN sesiones s ON s.nombre=c.sesion ORDER BY c.n LIMIT 100').toArray()) {
+          const r = await this.env.CRM.fetch('https://crm/entrada/whatsapp', { method: 'POST', body: f.aviso, headers: { 'content-type': 'application/json', 'x-webhook-hmac': await firmar(f.clave, f.aviso) } });
+          await r.body?.cancel();
+          if (!r.ok) throw new Error('El CRM respondió ' + r.status);
+          this.sql.exec('DELETE FROM cola WHERE n=? AND aviso=?', f.n, f.aviso);
+        }
+      } while (this.otra);
+    } catch (e) { console.error('entrega', e.message); } finally { this.entregando = false; }
   }
 
   async llegaron(nombre, sock, mensajes) {
@@ -153,8 +209,12 @@ export class Numeros extends DurableObject {
         if (tel) contacto = jidNormalizedUser(tel);
       }
       if (contacto === yo) continue;
+      const fecha = Number(m.messageTimestamp) || Math.floor(Date.now() / 1000);
+      if (this.avisar(nombre, k.id, { event: 'message.any', session: nombre, payload: {
+        id: k.id, from: k.fromMe ? yo : contacto, to: k.fromMe ? contacto : yo, fromMe: !!k.fromMe, timestamp: fecha, body: c.texto, hasMedia: c.archivo, _data: { pushName: k.fromMe ? '' : m.pushName || '' },
+      } })) { this.contar(nombre, 'mensajes'); continue; }
       const r = this.sql.exec('INSERT OR IGNORE INTO mensajes (id, sesion, contacto, nombre, texto, mio, fecha) VALUES (?,?,?,?,?,?,?)',
-        k.id, nombre, contacto, k.fromMe ? '' : m.pushName || '', c.texto || '(archivo)', k.fromMe ? 1 : 0, (Number(m.messageTimestamp) || Date.now() / 1000) * 1000);
+        k.id, nombre, contacto, k.fromMe ? '' : m.pushName || '', c.texto || '(archivo)', k.fromMe ? 1 : 0, fecha * 1000);
       if (r.rowsWritten) this.contar(nombre, 'mensajes');
     }
   }
@@ -163,10 +223,12 @@ export class Numeros extends DurableObject {
   async responder(nombre, contacto, texto) {
     const v = this.sesion(nombre) && this.vivos.get(nombre);
     if (!v || v.estado !== 'CONECTADO') return { error: 'El número no está conectado.' };
-    if (!this.sql.exec('SELECT 1 FROM mensajes WHERE sesion=? AND contacto=? AND mio=0 LIMIT 1', nombre, contacto).toArray().length) return { error: 'Esa persona todavía no ha escrito.' };
+    // El CRM ya solo deja responder dentro de una conversación que existe.
+    if (!this.sesion(nombre).clave && !this.sql.exec('SELECT 1 FROM mensajes WHERE sesion=? AND contacto=? AND mio=0 LIMIT 1', nombre, contacto).toArray().length) return { error: 'Esa persona todavía no ha escrito.' };
     const r = await v.sock.sendMessage(contacto, { text: texto }, { linkPreview: null });
     this.sql.exec('INSERT OR REPLACE INTO enviados (id, sesion, m, fecha) VALUES (?,?,?,?)', r.key.id, nombre, Buffer.from(proto.Message.encode(r.message).finish()).toString('base64'), Date.now());
-    return {};
+    if (!this.sesion(nombre).clave) this.sql.exec('INSERT OR IGNORE INTO mensajes (id, sesion, contacto, nombre, texto, mio, fecha) VALUES (?,?,?,?,?,1,?)', r.key.id, nombre, contacto, '', texto, Date.now());
+    return { id: r.key.id };
   }
 
   /** Cada 50 segundos: mantiene encendido el objeto, reconecta y anota si estaba conectado. */
@@ -175,7 +237,31 @@ export class Numeros extends DurableObject {
     for (const { nombre } of unidos) this.contar(nombre, this.conectar(nombre).estado === 'CONECTADO' ? 'bien' : 'mal');
     this.sql.exec('DELETE FROM enviados WHERE fecha<?', Date.now() - 2 * DIA);
     this.sql.exec('DELETE FROM mensajes WHERE fecha<?', Date.now() - 7 * DIA);
+    await this.entregar();
     if (unidos.length || this.vivos.size) await this.ctx.storage.setAlarm(Date.now() + PULSO);
+  }
+}
+
+const objeto = (env) => env.NUMEROS.get(env.NUMEROS.idFromName('todos'));
+const di = (o, status = 200) => Response.json(o, { status });
+
+/** Puerta del CRM, con las mismas rutas de WAHA. No tiene dirección pública: solo le llega el servidor del CRM. */
+export class ParaElCrm extends WorkerEntrypoint {
+  async fetch(req) {
+    const [, , a, b] = new URL(req.url).pathname.split('/').map(decodeURIComponent), m = req.method, n = objeto(this.env);
+    if (a === 'sessions' && !b && m === 'POST') {
+      const { name, config } = await req.json(), r = await n.agregar(name, 'crm', config.webhooks[0].hmac.key);
+      return r.error ? di(r, 409) : di({ name, status: 'STARTING' }, 201);
+    }
+    if (a === 'sendText' && m === 'POST') {
+      const { session, chatId, text } = await req.json(), r = await n.responder(session, String(chatId).replace(/@c\.us$/, '@s.whatsapp.net'), String(text));
+      return di(r, r.error ? 503 : 201);
+    }
+    if (a === 'sessions' && m === 'DELETE') return di(await n.quitar(b));
+    const r = await n.estado(a === 'sessions' ? b : a);
+    if (!r) return di({ error: 'Ese número ya no está. Quítalo y agrégalo otra vez.' }, 404);
+    if (a !== 'sessions') return r.qr ? di({ mimetype: 'image/svg+xml', data: btoa(r.qr) }) : di({ error: 'Todavía no hay código.' }, 404);
+    return di({ name: b, status: { CONECTADO: 'WORKING', QR: 'SCAN_QR_CODE' }[r.estado] || 'STARTING' });
   }
 }
 
@@ -197,10 +283,11 @@ const NOMBRE = 'prueba';
 const ERRORES = { 401: 'Entra de nuevo con tu usuario de Somos Aurita.', 403: 'Solo un administrador puede ver esta prueba.' };
 
 async function atender(req, env) {
+  if (new URL(req.url).pathname === '/renovar') return [200, { version: await objeto(env).renovar(env.VERSION.timestamp) }];
   if (new URL(req.url).pathname !== '/api/prueba' || !['GET', 'POST'].includes(req.method)) return [404, { error: 'No existe.' }];
   const { r: p, usuario } = await puerta(env, req);
   if (p !== 200) return [p, { error: ERRORES[p] || 'El CRM no contestó. Intenta de nuevo.' }];
-  const n = env.NUMEROS.get(env.NUMEROS.idFromName('todos'));
+  const n = objeto(env);
   if (!(await n.suyo(NOMBRE, usuario))) return [403, { error: 'Este número lo vinculó otra persona. Solo ella ve sus mensajes.' }];
   if (req.method === 'GET') return [200, await n.ver(NOMBRE)];
   const b = await req.json().catch(() => ({})), texto = String(b.texto || '').trim().slice(0, 2000);

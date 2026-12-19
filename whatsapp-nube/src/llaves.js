@@ -1,5 +1,5 @@
 // Las llaves de la sesión de WhatsApp, guardadas en el propio objeto de Cloudflare.
-import { BufferJSON, initAuthCreds } from '@whiskeysockets/baileys';
+import { BufferJSON, initAuthCreds, proto } from '@whiskeysockets/baileys';
 
 const TROZO = 100000; // cada valor guardado admite hasta 2 MB; así queda holgado
 const aTexto = (v) => JSON.stringify(v, BufferJSON.replacer);
@@ -22,7 +22,8 @@ export function llaves(sql, sesion) {
     creds,
     guardar: () => poner('creds', creds),
     keys: {
-      get: async (tipo, ids) => Object.fromEntries(ids.map((id) => [id, leer(tipo + ':' + id)]).filter(([, v]) => v !== undefined)),
+      get: async (tipo, ids) => Object.fromEntries(ids.map((id) => [id, leer(tipo + ':' + id)]).filter(([, v]) => v !== undefined)
+        .map(([id, v]) => [id, tipo === 'app-state-sync-key' ? proto.Message.AppStateSyncKeyData.fromObject(v) : v])),
       set: async (datos) => {
         for (const [tipo, valores] of Object.entries(datos))
           for (const [id, v] of Object.entries(valores)) v ? poner(tipo + ':' + id, v) : borrar(tipo + ':' + id);
