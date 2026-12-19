@@ -44,6 +44,17 @@ async function buscarConversacion(env, u, id) {
   return c;
 }
 
+/** Orden de Juan Pablo (19-dic-2026): el CRM es solo de quien administra, atiende una cuenta o tiene chats o tarjetas a su nombre. */
+async function tieneGestion(env, u) {
+  if (u.admin) return true;
+  const m = huecos(u.marcas), x = await env.DB.prepare(`SELECT
+    EXISTS (SELECT 1 FROM canales WHERE activo=1 AND marca IN (${m}) AND instr(','||atiende||',', ','||?||',')>0)
+    OR EXISTS (SELECT 1 FROM conversaciones v JOIN canales c ON c.id=v.canal_id WHERE v.asignado=? AND c.activo=1 AND c.marca IN (${m}) AND ${SUYO})
+    OR EXISTS (SELECT 1 FROM tarjetas WHERE activa=1 AND asesor=? AND marca IN (${m})) AS si`)
+    .bind(...u.marcas, u.usuario, u.usuario, ...u.marcas, u.usuario, u.nombre, ...u.marcas).first();
+  return !!x.si;
+}
+
 /** Una cuenta la maneja un administrador o quien la conectó. */
 async function buscarCanal(env, u, cual, valor) {
   const c = await env.DB.prepare(`SELECT * FROM canales WHERE ${cual}=? AND activo=1`).bind(valor).first();
@@ -60,6 +71,9 @@ async function atiendeMarca(env, usuario, marca) {
 }
 
 const RUTAS = {
+  // La portada pregunta esto para mostrar o no el CRM.
+  'GET toca': async (env, u) => ({ toca: await tieneGestion(env, u) }),
+
   'GET yo': async (env, u) => ({
     ...u,
     embudos: { ventas: ETAPAS, ...tarjetas.EMBUDOS },
@@ -274,6 +288,7 @@ async function atender(req, env, ctx) {
   exigir(ruta.startsWith('/api/') && (soloAdmin || Object.hasOwn(RUTAS, clave)), 404, 'No existe.');
   let u = await quien(env, req);
   exigir(!soloAdmin || u.admin, 403, 'Solo un administrador puede hacer eso.');
+  exigir(clave === 'GET toca' || await tieneGestion(env, u), 403, 'Todavía no tienes un número ni chats a tu cargo. Pídeselo a un administrador.');
   const cuerpo = post ? await req.json().catch(() => ({})) : {};
   if (clave.startsWith('POST conectar-')) exigir(u.marcas.includes(cuerpo.marca), 400, 'Elige una de tus marcas.');
   // «Ver como…»: un administrador lee lo mismo que ve esa persona. Solo lectura, y lo que escriba sigue a su propio nombre.

@@ -178,6 +178,7 @@
 
 <script src="tema.js"></script>
 <script src="conciliacion/acceso.js"></script>
+<script src="crm/acceso.js"></script>
 <script>
 (function () {
   'use strict';
@@ -213,7 +214,7 @@
       ventana: function (w) { return w; }
     }
   };
-  var IDS = Object.keys(MARCAS), YO = 'hub_usuario', FALTAN = 'hub_faltan';
+  var IDS = Object.keys(MARCAS), YO = 'hub_usuario', TOCA = 'hub_crm', FALTAN = 'hub_faltan';
   var porEnlazar = null;
   var servidorCrm = fetch('crm/config.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (c) { return c.servidor; }).catch(function () { return ''; });
   var hayCrm = false, hayConc = false, Conc = window.Conciliacion;
@@ -263,6 +264,8 @@
     localStorage.removeItem(YO);
     localStorage.removeItem(FALTAN);
     localStorage.removeItem('aurita_crm_llave');
+    localStorage.removeItem(TOCA);
+    hayCrm = false;
     localStorage.removeItem(Conc.LLAVE);
     $('marcos').textContent = '';
   }
@@ -399,7 +402,37 @@
     var f = Array.prototype.filter.call($('marcos').children, function (x) { return !x.hidden; })[0];
     if (f && !$('marcos').hidden) pintarBarra(f.id.replace('marco-', ''));
   }
-  servidorCrm.then(function (s) { if (s) { hayCrm = true; repintar(); } });
+
+  // El CRM solo le aparece a quien administra o tiene un número, chats o tarjetas a su cargo; lo dice su servidor.
+  // Se recuerda la última respuesta para que el botón salga de una vez, y se vuelve a preguntar al regresar a la página.
+  var CRM = window.AccesoCrm, preguntado = 0;
+  function ponerCrm(si) {
+    localStorage.setItem(TOCA, si ? '1' : '');
+    if (si === hayCrm) return;
+    hayCrm = si;
+    if (!si && $('marco-crm')) {
+      var abierto = !$('marcos').hidden && !$('marco-crm').hidden;
+      $('marco-crm').remove();
+      if (abierto) return dentro();
+    }
+    repintar();
+  }
+  function preguntarCrm(repetida) {
+    preguntado = Date.now();
+    var yo = localStorage.getItem(YO);
+    return servidorCrm.then(function (s) {
+      if (!s || !IDS.some(tiene)) return;
+      var tenia = !!localStorage.getItem(CRM.LLAVE);
+      return (tenia ? Promise.resolve() : CRM.conSesion(s)).then(function () {
+        return fetch(s + '/api/toca', { headers: { authorization: 'Bearer ' + localStorage.getItem(CRM.LLAVE) } });
+      }).then(function (r) {
+        if (r.status === 401 && tenia && !repetida) { localStorage.removeItem(CRM.LLAVE); return preguntarCrm(true); }
+        return r.ok && r.json().then(function (j) { if (localStorage.getItem(YO) === yo) ponerCrm(j.toca === true); });
+      });
+    }).catch(function (e) { if (/incorrectos/.test(e.message)) ponerCrm(false); }); // sin conexión queda como estaba
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && Date.now() - preguntado > 60000) preguntarCrm(); });
+  if (IDS.some(tiene)) { hayCrm = !!localStorage.getItem(TOCA); preguntarCrm(); }
   Conc.servidor.then(function (s) { if (s) { hayConc = true; repintar(); } });
 
   function aviso(x) { return x === 'red' ? 'No se pudo cargar. Revisa tu conexión.' : 'Usuario o clave incorrectos.'; }
@@ -419,6 +452,7 @@
       localStorage.setItem(FALTAN, IDS.filter(function (id, i) { return r[i] === 'clave'; }).join(','));
       $('p').value = '';
       dentro();
+      preguntarCrm();
     }).catch(function (x) { $('e').textContent = aviso(x); })
       .then(function () { b.disabled = false; b.textContent = 'Entrar'; });
   });
@@ -435,6 +469,7 @@
         localStorage.removeItem('aurita_crm_llave');
         if ($('marco-crm')) $('marco-crm').remove();
         abrirPanel(id);
+        preguntarCrm();
       }).catch(function (x) { $('e2').textContent = x === 'red' ? aviso(x) : 'Esa clave no abre esta marca.'; })
       .then(function () { b.disabled = false; b.textContent = 'Abrir'; });
   });

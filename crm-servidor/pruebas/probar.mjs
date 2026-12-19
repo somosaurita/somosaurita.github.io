@@ -26,7 +26,7 @@ const PRE = { aura: 'aura-equipo:', italiana: 'italiana-equipo:' }, mapa = { aur
 const PANEL = { aura: randomBytes(32), italiana: randomBytes(32) }, candado = {};
 for (const m in PANEL) { const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', PANEL[m], iv); candado[m] = Buffer.concat([iv, c.update('panel ' + m), c.final(), c.getAuthTag()]); }
 const sesionDe = (...ms) => Object.fromEntries(ms.map((m) => [m, PANEL[m].toString('base64')]));
-for (const [u, clave, marcas] of [['vendeaura', 'clave-aura', ['aura']], ['vendeita', 'clave-ita', ['italiana']], ['jefe', 'clave-jefe', ['aura', 'italiana']], ['vende2', 'clave-dos', ['aura']], ['sale', 'clave-sale', ['aura']], ['chofer', 'clave-chofer', ['aura', 'italiana']]])
+for (const [u, clave, marcas] of [['vendeaura', 'clave-aura', ['aura']], ['vendeita', 'clave-ita', ['italiana']], ['jefe', 'clave-jefe', ['aura', 'italiana']], ['vende2', 'clave-dos', ['aura']], ['sale', 'clave-sale', ['aura']], ['nuevo', 'clave-nuevo', ['aura']], ['chofer', 'clave-chofer', ['aura', 'italiana']]])
   for (const m of marcas) {
     const sal = randomBytes(16), iv = randomBytes(12), k = pbkdf2Sync(clave, sal, 310000, 32, 'sha256'), c = createCipheriv('aes-256-gcm', k, iv);
     const w = Buffer.concat([iv, c.update(PANEL[m]), c.final(), c.getAuthTag()]);
@@ -76,6 +76,11 @@ writeFileSync(conf, readFileSync(aqui + 'wrangler.jsonc', 'utf8').replace(/^\s*"
 const opc = { cwd: aqui, shell: true, env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } };
 const W = 'npx --yes wrangler@4.176.0 ', comun = ' -c wrangler.prueba.jsonc --persist-to .prueba';
 execSync(W + 'd1 migrations apply aurita-crm --local' + comun, { ...opc, stdio: 'pipe' });
+// Los vendedores de prueba ya atienden una cuenta: sin nada a su cargo el CRM no les abre.
+const base = aqui + '.base.sql';
+writeFileSync(base, `INSERT INTO canales (marca, tipo, nombre, ext_id, datos, creado, atiende) VALUES ('aura','prueba','Base','base-a','{}',1,'vendeaura,vende2,sale'), ('italiana','prueba','Base','base-i','{}',1,'vendeita');`);
+execSync(W + 'd1 execute aurita-crm --local --yes --file .base.sql' + comun, { ...opc, stdio: 'pipe' });
+rmSync(base, { force: true });
 const vars = Object.entries(V).map(([k, v]) => `--var "${k}:${v}"`).join(' ');
 const dev = spawn(W + 'dev --ip 127.0.0.1 --port 8787 --show-interactive-dev-session=false ' + vars + comun, { ...opc, stdio: ['ignore', 'pipe', 'pipe'] });
 let registro = '';
@@ -111,6 +116,9 @@ try {
   ok((await entrar('chofer', llaves.chofer)).e === 401, 'con las dos marcas solo entran los autorizados');
   ok((await entrar('jefe', llaves.vendeaura)).e === 401, 'nadie entra con el usuario de otra persona');
   ok((await entrar('vendeaura', {})).e === 401 && (await entrar('noexiste', llaves.jefe)).e === 401 && (await entrar('vendeaura', { aura: 'basura' })).e === 401, 'sin la clave correcta no se entra');
+  const deNuevo = (await entrar('nuevo', llaves.nuevo)).j.llave;
+  ok((await api(deNuevo, 'GET', 'toca')).j.toca === false && (await api(deAura, 'GET', 'toca')).j.toca === true, 'el CRM solo le aparece a quien tiene algo a su cargo');
+  ok((await api(deNuevo, 'GET', 'yo')).e === 403 && (await api(deNuevo, 'GET', 'conversaciones?marca=aura')).e === 403 && (await api(deNuevo, 'POST', 'conectar-whatsapp', { marca: 'aura', nombre: 'x' })).e === 403, 'sin nada a su cargo el servidor no le abre nada');
   const delJefe = (await entrar('jefe', llaves.jefe)).j.llave, de2 = (await entrar('vende2', llaves.vende2)).j.llave, deSale = (await entrar('sale', llaves.sale)).j.llave;
   const yoJefe = (await api(delJefe, 'GET', 'yo')).j, yoAura = (await api(deAura, 'GET', 'yo')).j;
   ok(yoJefe.admin && yoJefe.marcas.length === 2 && yoJefe.nombre === 'Nombre jefe' && !yoAura.admin && yoAura.nombre === 'Vendeaura', 'cada persona queda registrada sola, con su perfil');
@@ -119,7 +127,7 @@ try {
   ok((await api(delJefe, 'POST', 'persona', { usuario: 'jefe', nombre: 'Jefe' })).e === 400, 'un administrador no se queda fuera por error');
   await entrar('vendeaura', llaves.vendeaura);
   const gente = (await api(delJefe, 'GET', 'personas')).j, va = gente.find((x) => x.usuario === 'vendeaura');
-  ok(gente.length === 5 && va.sesiones.length === 2 && va.sesiones[0].creado > 0 && va.nombre === 'Vendedor Aura', 'guarda las sesiones que abre cada persona y conserva su nombre');
+  ok(gente.length === 6 && va.sesiones.length === 2 && va.sesiones[0].creado > 0 && va.nombre === 'Vendedor Aura', 'guarda las sesiones que abre cada persona y conserva su nombre');
   const conSesion = async (usuario, sesion) => (await api('', 'POST', 'entrar', { usuario, sesion })).j.llave;
   const yaDentro = await conSesion('jefe', sesionDe('aura', 'italiana')), soloAura = await conSesion('jefe', sesionDe('aura'));
   ok((await api(yaDentro, 'GET', 'yo')).j.marcas.length === 2 && (await api(yaDentro, 'GET', 'yo')).j.admin, 'con la sesión abierta en Somos Aurita entra sin clave');
@@ -137,7 +145,7 @@ try {
   ok((await ver(V.META_VERIFICACION)) === '200123' && (await ver('mala')).startsWith('403'), 'Meta verifica la dirección solo con la palabra correcta');
   ok((await api(A, 'POST', 'conectar-meta', { marca: 'aura', red: 'facebook', token: 'usuario' })).j.elegir?.length === 2, 'con varias páginas pregunta cuál');
   ok((await api(A, 'POST', 'conectar-meta', { marca: 'aura', red: 'instagram', token: 'usuario' })).j.error?.includes('no abre ninguna cuenta'), 'avisa si la clave no abre Instagram');
-  const tipos = async () => (await api(A, 'GET', 'yo')).j.canales.filter((c) => c.marca === 'aura').map((c) => c.tipo).join();
+  const tipos = async () => (await api(A, 'GET', 'yo')).j.canales.filter((c) => c.marca === 'aura' && c.tipo !== 'prueba').map((c) => c.tipo).join();
   ok((await api(A, 'POST', 'conectar-meta', { marca: 'aura', red: 'facebook', token: 'usuario', pagina: 'PAG_A' })).j.conectado === 'Página A' && (await tipos()) === 'facebook', 'conecta solo Facebook');
   ok((await api(A, 'POST', 'conectar-meta', { marca: 'aura', red: 'instagram', token: 'sistema' })).j.conectado === '@marca.a' && (await tipos()) === 'facebook,instagram', 'conecta Instagram con su propia clave');
   await api(A, 'POST', 'conectar-meta', { marca: 'italiana', red: 'facebook', token: 'usuario', pagina: 'PAG_B' });

@@ -84,7 +84,7 @@
     }).catch(function () { throw new Error('Sin conexión. Revisa tu internet.'); }).then(function (r) {
       return r.json().then(function (j) {
         if (r.status === 401) { localStorage.removeItem(LLAVE); if (yo) { yo = null; entrar(); } }
-        if (!r.ok) throw new Error(j.error || 'Algo falló. Intenta de nuevo.');
+        if (!r.ok) throw Object.assign(new Error(j.error || 'Algo falló. Intenta de nuevo.'), { estado: r.status });
         return j;
       });
     });
@@ -750,6 +750,7 @@
       // La llave guardada ya no sirve: se pide otra con la sesión de Somos Aurita.
       if (tenia && !repetida && !localStorage.getItem(LLAVE)) return entrar(true);
       if (!localStorage.getItem(LLAVE)) return puerta(tenia ? '' : e.message);
+      if (e.estado === 403) { puerta(); $('f-llave').hidden = true; $('puerta-texto').textContent = e.message; return; }
       // La sesión sigue buena y lo que falla es el servidor: no se pide la clave, se reintenta solo.
       puerta();
       $('f-llave').hidden = true;
