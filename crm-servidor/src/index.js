@@ -63,7 +63,7 @@ const RUTAS = {
     estados: ESTADOS,
     tiposPago: tarjetas.TIPOS,
     metodos: tarjetas.METODOS,
-    canales: (await env.DB.prepare(`SELECT id, marca, tipo, nombre, abrio, atiende FROM canales WHERE activo=1 AND marca IN (${huecos(u.marcas)}) ORDER BY marca, tipo, nombre`).bind(...u.marcas).all()).results
+    canales: (await env.DB.prepare(`SELECT id, marca, tipo, nombre, abrio, atiende, falla FROM canales WHERE activo=1 AND marca IN (${huecos(u.marcas)}) ORDER BY marca, tipo, nombre`).bind(...u.marcas).all()).results
       .map((c) => ({ ...c, atiende: c.atiende ? c.atiende.split(',') : [] })),
     equipo: (await env.DB.prepare('SELECT usuario, nombre, marcas FROM personas WHERE activo=1 ORDER BY nombre').all()).results
       .map((x) => ({ ...x, marcas: x.marcas.split(',') })).filter((x) => x.marcas.some((m) => u.marcas.includes(m))),
@@ -269,4 +269,6 @@ export default {
     for (const k in cabeceras) r.headers.set(k, cabeceras[k]);
     return r;
   },
+
+  scheduled: (evento, env) => meta.revisar(env),
 };

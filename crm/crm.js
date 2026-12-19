@@ -524,6 +524,7 @@
       propias.forEach(function (c) {
         var f = crear('div', 'canal-fila');
         f.appendChild(con(crear('span', '', REDES[c.tipo] + ' · ' + c.nombre), crear('small', '', c.atiende.length ? (c.atiende.length > 1 ? 'Se reparten por turnos: ' : 'Atiende: ') + c.atiende.map(nombreDe).join(', ') : 'Nadie asignado: el lead queda con quien responda primero')));
+        if (c.falla) f.firstChild.appendChild(crear('small', 'alerta', 'No se pudo leer: ' + c.falla));
         if (yo.admin) boton(f, 'Quién atiende', function () { elegirGente(f, c); });
         if (yo.admin || (yo.usuario && c.abrio === yo.usuario)) {
           if (c.tipo === 'whatsapp') boton(f, 'Ver estado', function () { seguirQr('id=' + c.id); });

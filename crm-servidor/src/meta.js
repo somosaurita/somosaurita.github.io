@@ -2,7 +2,7 @@
 import { hmac, iguales, cifrar, descifrar } from './cripto.js';
 import { guardarMensaje, guardarCanal, canalPor } from './datos.js';
 
-const api = (env) => env.META_API || 'https://graph.facebook.com/v23.0';
+const api = (env) => env.META_API || 'https://graph.facebook.com/v27.0';
 
 async function pedir(env, ruta, token, cuerpo) {
   const r = await fetch(api(env) + ruta, {
@@ -55,6 +55,42 @@ async function ponerNombre(env, canal, contacto, conv) {
   if (nombre) await env.DB.prepare("UPDATE conversaciones SET nombre=?, cambio=? WHERE id=? AND nombre=''").bind(nombre, Date.now(), conv).run();
 }
 
+const CAMPOS = 'messages.limit(5){id,message,created_time,from,to,attachments{image_data,video_data,file_url}}';
+// El plan gratis permite 50 consultas por vuelta: lo que no quepa entra en la siguiente.
+const POR_VUELTA = 6;
+
+/** Cada minuto pregunta por los chats más recientes y guarda solo lo que falta. */
+export async function revisar(env) {
+  const canales = (await env.DB.prepare("SELECT * FROM canales WHERE activo=1 AND tipo IN ('facebook','instagram') ORDER BY id LIMIT 4").all()).results;
+  const cupo = Math.max(1, Math.floor(POR_VUELTA / (canales.length || 1)));
+  await Promise.all(canales.map(async (canal) => {
+    let falla = '';
+    try { await leerCanal(env, canal, cupo); } catch (e) { falla = e.message.slice(0, 200); console.error(canal.nombre, falla); }
+    if (falla !== canal.falla) await env.DB.prepare('UPDATE canales SET falla=? WHERE id=?').bind(falla, canal.id).run();
+  }));
+}
+
+async function leerCanal(env, canal, cupo) {
+  const { token } = await descifrar(env.CRM_SECRETO, canal.datos);
+  const red = canal.tipo === 'instagram' ? 'instagram' : 'messenger';
+  const j = await pedir(env, '/' + canal.ext_id + '/conversations?limit=15&platform=' + red + '&fields=' + encodeURIComponent(CAMPOS), token);
+  const lista = (j.data || []).flatMap((c) => (c.messages && c.messages.data) || []).filter((m) => m.id && m.from);
+  if (!lista.length) return;
+  const ya = new Set((await env.DB.prepare(`SELECT ext_id FROM mensajes WHERE ext_id IN (${lista.map(() => '?').join(',')})`).bind(...lista.map((m) => m.id)).all()).results.map((x) => x.ext_id));
+  const propio = (x) => x.id === canal.ext_id || (!!x.username && '@' + x.username === canal.nombre);
+  const nuevos = lista.filter((m) => !ya.has(m.id)).map((m) => ({ ...m, fecha: Date.parse(m.created_time.replace('+0000', 'Z')) })).sort((a, b) => a.fecha - b.fecha);
+  for (const m of nuevos.slice(0, cupo)) {
+    const entrante = !propio(m.from), otro = entrante ? m.from : ((m.to && m.to.data) || [])[0];
+    if (!otro) continue;
+    const a = ((m.attachments && m.attachments.data) || [])[0];
+    await guardarMensaje(env, canal, {
+      id: m.id, contacto: otro.id, entrante, fecha: m.fecha, texto: m.message,
+      nombre: otro.username ? '@' + otro.username : otro.name,
+      adjunto: (a && ((a.image_data && a.image_data.url) || (a.video_data && a.video_data.url) || a.file_url)) || '',
+    });
+  }
+}
+
 export async function enviar(env, datos, contacto, texto) {
   const j = await pedir(env, '/me/messages', datos.token, { recipient: { id: contacto }, messaging_type: 'RESPONSE', message: { text: texto } });
   return j.message_id;
@@ -65,10 +101,11 @@ export async function enviar(env, datos, contacto, texto) {
  * Si la clave abre varias páginas y no se eligió ninguna, devuelve la lista para elegir.
  */
 export async function conectar(env, marca, token, pagina) {
-  if (env.META_APP && env.META_SECRETO) {
+  if (!env.META_APP || !env.META_SECRETO) throw new Error('Falta guardar la clave secreta de la app de Meta en GitHub.');
+  {
+    // Sin este cambio la clave vence en un par de horas.
     const q = new URLSearchParams({ grant_type: 'fb_exchange_token', client_id: env.META_APP, client_secret: env.META_SECRETO, fb_exchange_token: token });
-    const j = await pedir(env, '/oauth/access_token?' + q, token).catch(() => null);
-    if (j && j.access_token) token = j.access_token;
+    token = (await pedir(env, '/oauth/access_token?' + q, token)).access_token;
   }
   const campos = 'id,name,instagram_business_account{id,username}';
   const lista = await pedir(env, '/me/accounts?limit=100&fields=access_token,' + campos, token).catch(() => null);
@@ -77,7 +114,8 @@ export async function conectar(env, marca, token, pagina) {
     : [{ ...(await pedir(env, '/me?fields=' + campos, token)), access_token: token }];
   const p = paginas.length === 1 ? paginas[0] : paginas.find((x) => x.id === pagina);
   if (!p) return { elegir: paginas.map((x) => ({ id: x.id, nombre: x.name })) };
-  await pedir(env, '/' + p.id + '/subscribed_apps', p.access_token, { subscribed_fields: 'messages,message_echoes' });
+  // Los avisos al instante solo llegan con la app publicada y verificada; mientras tanto lee «revisar».
+  await pedir(env, '/' + p.id + '/subscribed_apps', p.access_token, { subscribed_fields: 'messages,message_echoes' }).catch((x) => console.error(x.message));
   const ig = p.instagram_business_account;
   const nuevos = [['facebook', p.id, p.name]];
   if (ig) nuevos.push(['instagram', ig.id, '@' + (ig.username || p.name)]);

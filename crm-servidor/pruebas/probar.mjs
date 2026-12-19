@@ -35,7 +35,7 @@ for (const [u, clave, marcas] of [['vendeaura', 'clave-aura', ['aura']], ['vende
   }
 
 /* ---------- redes de mentira ---------- */
-const pedidos = [];
+const pedidos = [], chats = {};
 let n = 0;
 const falso = createServer((q, r) => {
   let b = '';
@@ -49,6 +49,7 @@ const falso = createServer((q, r) => {
     if (p === '/meta/me/accounts') return di({ data: [
       { id: 'PAG_A', name: 'Página A', access_token: 'tok-a', instagram_business_account: { id: 'IG_A', username: 'marca.a' } },
       { id: 'PAG_B', name: 'Página B', access_token: 'tok-b' }] });
+    if (p.endsWith('/conversations')) return chats[p.split('/')[2]] === null ? di({ error: { message: 'clave vencida' } }, 400) : di({ data: chats[p.split('/')[2]] || [] });
     if (p.endsWith('/subscribed_apps')) return di({ success: true });
     if (p === '/meta/me/messages') return c.recipient.id === 'ig-vencido' ? di({ error: { message: 'ventana vencida' } }, 400) : di({ message_id: 'salida-' + ++n });
     if (p.startsWith('/meta/')) return di({ username: 'cliente_ig', first_name: 'Ana', last_name: 'Prueba' });
@@ -262,6 +263,24 @@ try {
   /* quitar */
   if (!dejar) {
     const canal = (await api(A, 'GET', 'yo')).j.canales.find((c) => c.nombre === 'Ventas 2');
+  // Lectura cada minuto, para cuando Meta no manda avisos
+  const reloj = () => fetch(S + '/cdn-cgi/handler/scheduled').then((r) => r.ok);
+  const linea = (id, de, para, message, min) => ({ id, message, created_time: new Date(Date.now() - min * 60000).toISOString().slice(0, 19) + '+0000', from: de, to: { data: [para] } });
+  const pag = { id: 'PAG_A', name: 'Página A' }, ana = { id: 'lee-1', name: 'Ana Lee' }, igM = { id: 'otro-id', username: 'marca.a' }, igC = { id: 'lee-2', username: 'clienta' };
+  chats.PAG_A = [{ messages: { data: [linea('L2', pag, ana, 'Sí hay', 1), linea('L1', ana, pag, '¿Hay crema?', 3)] } }];
+  chats.IG_A = [{ messages: { data: [linea('L3', igC, igM, 'Precio?', 2)] } }];
+  chats.PAG_B = null;
+  ok(await reloj(), 'el reloj de cada minuto corre');
+  for (let i = 0; i < 4; i++) await reloj();
+  const leidos = (await api(A, 'GET', 'conversaciones?marca=aura')).j, cAna = leidos.find((x) => x.nombre === 'Ana Lee'), cIg = leidos.find((x) => x.nombre === '@clienta');
+  const hAna = cAna && (await api(A, 'GET', 'conversacion?id=' + cAna.id)).j.mensajes;
+  ok(hAna?.length === 2 && hAna[0].entrante === 1 && hAna[1].entrante === 0 && cAna.espera === 0 && cIg?.sin_leer === 1 && cIg.espera > 0, 'lee los chats de Meta sin repetir y sabe quién escribió');
+  const conFalla = (await api(A, 'GET', 'yo')).j.canales;
+  ok(conFalla.find((c) => c.nombre === 'Página B').falla.includes('clave vencida') && !conFalla.find((c) => c.nombre === 'Página A').falla, 'avisa si una cuenta dejó de responder, sin frenar a las demás');
+  delete chats.PAG_A; delete chats.IG_A; delete chats.PAG_B;
+  await reloj();
+  ok(!(await api(A, 'GET', 'yo')).j.canales.some((c) => c.falla), 'quita el aviso cuando la cuenta vuelve');
+
     await api(A, 'POST', 'quitar-canal', { id: canal.id });
     ok(pedidos.at(-1).m === 'DELETE' && (await enviar(wa, 'x')).e === 404, 'al quitar un número se desconecta y no responde más');
   }

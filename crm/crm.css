@@ -26,6 +26,7 @@ button:disabled{opacity:.55;cursor:default}
 .suave{color:var(--suave)}
 .error{margin:6px 0;color:#b3261e;font-size:13px;font-weight:600}
 .error:empty{display:none}
+small.alerta{display:block;margin:4px 0 0;font-weight:500}
 .alerta{margin:12px 0 0;padding:9px 12px;border-radius:8px;background:#fdf0d5;font-weight:600}
 .centro{display:grid;place-items:center;height:100%;padding:24px;text-align:center}
 .caja{width:min(400px,100%);text-align:left}

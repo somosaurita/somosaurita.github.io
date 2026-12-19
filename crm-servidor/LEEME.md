@@ -33,7 +33,7 @@ Si se cambia un secreto, hay que volver a correr ese flujo.
 
 La dirección del servidor queda en `crm/config.json`.
 
-- **Instagram y Facebook.** Secretos `META_APP`, `META_SECRETO` y `META_VERIFICACION` (una palabra inventada). En la app de Meta, webhooks de Página e Instagram hacia `<servidor>/entrada/meta` con esa misma palabra y los campos `messages` y `message_echoes`. La app debe estar en modo Activo. Luego se pega la clave de la página en el CRM.
+- **Instagram y Facebook.** Secreto `META_SECRETO` (la clave secreta de la app «AURA CRM») y pegar la clave de acceso en el CRM. Cada minuto el servidor pregunta por los chats nuevos; no hace falta publicar ni verificar la app. En Instagram hay que permitir el acceso a los mensajes. Para recibirlos al instante, con la app verificada: secreto `META_VERIFICACION` (una palabra inventada) y, en la app de Meta, webhooks de Página e Instagram hacia `<servidor>/entrada/meta` con esa misma palabra y los campos `messages` y `message_echoes`.
 - **WhatsApp.** En el servidor Ubuntu, con las puertas 80 y 443 abiertas en la red de la nube: clonar este repositorio y correr `bash crm-whatsapp/instalar.sh`. Muestra los valores de `WAHA_URL` y `WAHA_CLAVE`. Después, cada número se agrega desde el CRM con su QR.
 - **TikTok.** Requiere una app aprobada con Business Messaging. Dirección de vuelta: `<servidor>/tiktok/vuelta`. Secretos `TIKTOK_APP` y `TIKTOK_SECRETO`.
 
