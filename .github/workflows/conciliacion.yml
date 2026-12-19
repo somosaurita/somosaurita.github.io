@@ -1,0 +1,68 @@
+name: Publicar servidor de Conciliación
+
+# Sube conciliacion-servidor/ a Cloudflare, con su propia base. Usa las mismas claves de Cloudflare que el CRM.
+on:
+  push:
+    branches: [main]
+    paths: ['conciliacion-servidor/**', '.github/workflows/conciliacion.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: conciliacion
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: conciliacion-servidor
+    env:
+      WRANGLER: npx --yes wrangler@4.176.0
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Probar
+        run: node pruebas/probar.mjs
+
+      - name: Publicar
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base() { $WRANGLER d1 list --json | jq -r '.[] | select(.name=="aurita-conciliacion") | .uuid'; }
+          ID=$(base)
+          if [ -z "$ID" ]; then $WRANGLER d1 create aurita-conciliacion; ID=$(base); fi
+          test -n "$ID"
+          sed -i "s/PENDIENTE/$ID/" wrangler.jsonc
+          $WRANGLER d1 migrations apply aurita-conciliacion --remote
+          $WRANGLER deploy | tee /tmp/salida.txt
+
+          # Protege las claves propias. Se crea una sola vez y nadie la ve.
+          if ! $WRANGLER secret list --format json | jq -e 'any(.[]; .name=="SECRETO")' >/dev/null; then
+            openssl rand -hex 32 | tr -d '\n' | $WRANGLER secret put SECRETO
+          fi
+
+          # Enciende Conciliación en el hub.
+          URL=$(grep -oE 'https://aurita-conciliacion\.[a-z0-9-]+\.workers\.dev' /tmp/salida.txt | head -1)
+          test -n "$URL"
+          git checkout wrangler.jsonc
+          echo "{ \"servidor\": \"$URL\" }" > ../conciliacion/config.json
+          if ! git diff --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -am "Encender Conciliación"
+            git pull --rebase && git push
+            gh workflow run "Publicar hub"
+          fi

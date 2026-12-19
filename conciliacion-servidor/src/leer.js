@@ -1,0 +1,53 @@
+// Entiende la observación que el equipo pega desde su Excel en cada recibo, pago o traslado de POS Gold:
+//   fecha · asesor · detalle · referencia · tasa · bolívares · … · comisión · … · dólares   (separado por tabuladores)
+export function numero(s) {
+  s = String(s ?? '').replace(/[^\d.,-]/g, '');
+  if (!/\d/.test(s)) return null;
+  // «1.080» son mil ochenta; «1080.5» es decimal.
+  s = /^-?\d+\.\d{1,2}$/.test(s) ? s : s.replace(/\./g, '').replace(',', '.');
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+const centavos = (n) => Math.round(n * 100);
+
+// La columna de la hoja donde va el monto dice de quién es el ingreso. Cambia según la caja.
+const ITALIANA = 'italiana', MILLER = 'miller', EBC = 'ebc', MARACAIBO = 'maracaibo';
+const DIVISA = { 5: ITALIANA, 6: MILLER, 7: EBC, 8: MARACAIBO };
+const COLUMNAS = { 51: { 5: ITALIANA, 6: EBC }, 49: { 4: ITALIANA, 5: MILLER, 6: EBC }, 44: DIVISA, 55: DIVISA };
+function linea(p, caja, tipo) {
+  if (tipo === 'RCEBC') return EBC;
+  if (!/^RC/.test(tipo)) return '';
+  return (COLUMNAS[caja] || {})[p.findIndex((x, i) => i > 3 && /^(Bs|\$|USD)\s*-?[\d.]/i.test(x))] || '';
+}
+
+export function observacion(texto, caja, tipo = '') {
+  const t = String(texto || ''), p = t.split('\t').map((x) => x.trim());
+  const bs = [...t.matchAll(/Bs\.?\s*(-?[\d.,]+)/gi)].map((m) => Math.abs(numero(m[1]) || 0)).filter(Boolean);
+  const r = { asesor: '', detalle: '', factura: '', referencia: '', tasa: null, bolivares: bs.length ? centavos(bs[0]) : null, comision: null, linea: linea(p, caja, tipo) };
+  // La comisión es el segundo monto en bolívares, siempre mucho menor que el primero.
+  if (bs[1] && bs[1] < bs[0] / 5) r.comision = centavos(bs[1]);
+  if (p.length > 4) {
+    r.asesor = p[1].slice(0, 20); r.detalle = p[2]; r.referencia = p[3]; r.tasa = numero(p[4]);
+    // En las cajas de efectivo la cuarta columna es la factura y la quinta el talonario.
+    if (COLUMNAS[caja] === DIVISA && !bs.length) { r.factura = p[3] === '-' ? '' : p[3]; r.referencia = /\$|USD/.test(p[4]) ? '' : p[4]; }
+  } else {
+    r.detalle = t.replace(/\s+/g, ' ').trim();
+    const m = /(\d{3,14})\s+([\d.,]+)\s+Bs/i.exec(r.detalle);
+    if (m) { r.referencia = m[1]; r.tasa = numero(m[2]); }
+  }
+  if (!(r.tasa > 1) || !r.bolivares) r.tasa = null;
+  r.factura = r.factura.replace(/^(IT|EBC)[\s:]*(?=\d)/i, (x, m) => m.toUpperCase() + ' ').slice(0, 120) || [...r.detalle.matchAll(/\b(IT|EBC)\s*-?\s*(\d[\d\s,/-]*)/gi)].map((m) => m[1].toUpperCase() + ' ' + m[2].trim().replace(/[\s,/-]+$/, '')).join(' · ').slice(0, 120);
+  r.detalle = r.detalle.slice(0, 200); r.referencia = r.referencia.slice(0, 60);
+  if (r.referencia === '-') r.referencia = '';
+  return r;
+}
+
+/** Una fila de «movimientos de caja» de POS Gold, lista para guardar. POS Gold da la fecha a medianoche de Colombia. */
+export function fila(m, caja) {
+  const ms = Number(/\d{10,}/.exec(m.fecha)?.[0]), valor = Number(m.valor);
+  if (!ms || !Number.isFinite(valor) || !m.prefijo || !/^[DC]$/.test(m.nat)) return null;
+  const f = { id: caja + ':' + m.contabdetid, documento: m.prefijo + ' ' + m.numero, tipo: String(m.prefijo), nat: m.nat,
+    fecha: new Date(ms - 5 * 3600000).toISOString().slice(0, 10), tercero: String(m.tercero || '').trim().slice(0, 160), valor: centavos(m.nat === 'C' ? Math.abs(valor) : valor),
+    ...observacion(m.observacion_general, caja, String(m.prefijo)) };
+  return { ...f, huella: JSON.stringify(Object.values(f)) };
+}

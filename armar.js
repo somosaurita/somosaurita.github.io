@@ -6,12 +6,14 @@
  *   aura/index.html   panel de AURA, sin la tienda alrededor
  *   italiana/index.html  panel de Italiana
  *   crm/              pantalla del CRM (su servidor está en crm-servidor/)
+ *   conciliacion/     pagos, recibos y cajas (su servidor está en conciliacion-servidor/)
  *   candados/         algo ya público y cifrado de cada panel: el CRM comprueba con él una sesión abierta
  *   llaves.json       mapa cifrado de usuarios (el mismo que ya publica cada panel)
  * Si algo no cuadra termina con error, y queda publicada la versión anterior.
  */
 const fs = require('fs');
 const path = require('path');
+const { execFileSync } = require('child_process');
 
 const AURA = 'https://www.auramarketve.com/?equipo';
 const ITALIANA = 'https://www.italianadefragancia.com';
@@ -72,6 +74,13 @@ async function candados(aura, italiana) {
   return c;
 }
 
+/** El conector se descarga comprimido. Sin «zip» (en Windows) se publica lo demás. */
+function empacar(carpeta, destino) {
+  fs.rmSync(destino, { force: true });
+  try { execFileSync('zip', ['-q', '-r', destino, '.'], { cwd: carpeta }); }
+  catch (e) { exigir(!process.env.CI, 'No pude comprimir el conector: ' + e.message); console.warn('Sin «zip»: falta conector.zip'); }
+}
+
 function escribir(salida, aura, italiana, cerrados = {}) {
   const poner = (nombre, texto) => {
     const destino = path.join(salida, nombre);
@@ -85,6 +94,11 @@ function escribir(salida, aura, italiana, cerrados = {}) {
   // Cada publicación cambia la dirección de los archivos del CRM, para que nadie se quede con una copia vieja.
   const crm = fs.readFileSync(path.join(__dirname, 'crm/index.html'), 'utf8');
   poner('crm/index.html', crm.replace(/(src|href)="((?:crm|acceso)\.(?:js|css))"/g, '$1="$2?v=' + Date.now() + '"'));
+  fs.cpSync(path.join(__dirname, 'conciliacion'), path.join(salida, 'conciliacion'), { recursive: true });
+  fs.rmSync(path.join(salida, 'conciliacion/conector'), { recursive: true, force: true });
+  const conc = fs.readFileSync(path.join(__dirname, 'conciliacion/index.html'), 'utf8');
+  poner('conciliacion/index.html', conc.replace(/(src|href)="((?:conciliacion|acceso)\.(?:js|css))"/g, '$1="$2?v=' + Date.now() + '"'));
+  empacar(path.join(__dirname, 'conciliacion/conector'), path.resolve(salida, 'conciliacion/conector.zip'));
   poner('aura/index.html', aura.pagina);
   poner('italiana/index.html', italiana.pagina);
   for (const m in cerrados) if (cerrados[m]) poner('candados/' + m + '.bin', Buffer.from(cerrados[m].trim(), 'base64'));

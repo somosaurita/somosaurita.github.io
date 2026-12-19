@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Conciliación · Somos Aurita",
+  "description": "Lee las cajas de POS Gold y las muestra en Conciliación. Solo consulta: no cambia nada en POS Gold.",
+  "version": "1.0",
+  "minimum_chrome_version": "120",
+  "permissions": ["storage", "alarms"],
+  "host_permissions": ["https://comercializadoracc.goldpos.com.co/Tesoreria/CajaControl/*", "https://aurita-conciliacion.bodydear633.workers.dev/*"],
+  "background": { "service_worker": "fondo.js" },
+  "action": { "default_title": "Conciliación" },
+  "content_scripts": [{ "matches": ["https://somosaurita.github.io/conciliacion/*"], "js": ["pagina.js"], "all_frames": true }]
+}

@@ -21,6 +21,9 @@ window.Ceniza = (function () {
     // El logo oficial de AURA trae letras claras: va sobre una placa azul noche para que se lea.
     '.mbar img{filter:none!important}' +
     'html[data-ceniza=aura] .mbar img{box-sizing:border-box;height:42px!important;padding:5px 8px;border-radius:10px;background:' + TINTA + '}' +
+    // Inicio sencillo: quedan el saludo, los avisos y las ventas en vivo. Lo demás se abre con «Ver más».
+    'html:not([data-completo]) :is(#gbhome,#gbcob,#gbuso,#vcomo,#sxst,.sx-feed){display:none!important}' +
+    '#ceniza-mas{display:block;min-height:44px;margin:18px auto;padding:0 22px;border:1.5px solid ' + TINTA + ';border-radius:99px;background:transparent;color:' + TINTA + ';font:700 14px Montserrat,system-ui,sans-serif;cursor:pointer}' +
     'html[data-ceniza=aura] .sx-logo img{background:' + TINTA + ';border-radius:10px;padding:6px 8px;box-sizing:content-box}';
   var COLOR = /#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/gi;
   var FOTO = /url\((?!\s*["']?data:image\/svg)/i;
@@ -236,8 +239,19 @@ window.Ceniza = (function () {
     e.textContent = BASE;
     d.head.appendChild(e);
 
+    // El inicio se vuelve a pintar solo: el botón se repone cada vez que falta.
+    var mas = d.createElement('button');
+    mas.type = 'button'; mas.id = 'ceniza-mas';
+    function rotular() { var si = 'completo' in d.documentElement.dataset; mas.textContent = si ? 'Ver menos' : 'Ver más'; mas.setAttribute('aria-expanded', si); }
+    mas.addEventListener('click', function () {
+      if ('completo' in d.documentElement.dataset) { delete d.documentElement.dataset.completo; w.scrollTo(0, 0); } else d.documentElement.dataset.completo = '';
+      rotular(); pedir(d.body);
+    });
+    rotular();
+    function poner() { var v = d.getElementById('sxvivo'); if (v && v.nextElementSibling !== mas) v.after(mas); }
+
     var sucios = new Set([d.body]), reloj = 0;
-    function pasar() { reloj = 0; var r = Array.from(sucios); sucios.clear(); revisar(w, r); }
+    function pasar() { reloj = 0; poner(); var r = Array.from(sucios); sucios.clear(); revisar(w, r); }
     function pedir(el) { if (el && el.nodeType === 1) sucios.add(el); if (!reloj) reloj = w.setTimeout(pasar, 60); }
     new w.MutationObserver(function (ms) {
       var hoja = false;

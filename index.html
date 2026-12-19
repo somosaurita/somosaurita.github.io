@@ -177,6 +177,7 @@
 <main id="marcos" hidden></main>
 
 <script src="tema.js"></script>
+<script src="conciliacion/acceso.js"></script>
 <script>
 (function () {
   'use strict';
@@ -215,7 +216,7 @@
   var IDS = Object.keys(MARCAS), YO = 'hub_usuario', FALTAN = 'hub_faltan';
   var porEnlazar = null;
   var servidorCrm = fetch('crm/config.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (c) { return c.servidor; }).catch(function () { return ''; });
-  var hayCrm = false;
+  var hayCrm = false, hayConc = false, Conc = window.Conciliacion;
 
   // El usuario «auramarket» pasó a ser «raul», solo en AURA. Quien lo tenía abierto sigue adentro sin volver a entrar.
   if (limpio(localStorage.getItem(YO) || localStorage.getItem('aura_eq_u') || '') === 'auramarket') {
@@ -262,6 +263,7 @@
     localStorage.removeItem(YO);
     localStorage.removeItem(FALTAN);
     localStorage.removeItem('aurita_crm_llave');
+    localStorage.removeItem(Conc.LLAVE);
     $('marcos').textContent = '';
   }
 
@@ -282,8 +284,8 @@
     IDS.filter(tiene).forEach(function (id) {
       barra.appendChild(boton(MARCAS[id].nombre, function () { abrirPanel(id); }, id === actual));
     });
-    barra.appendChild(boton('GangaBeast', abrirGanga));
-    if (hayCrm) barra.appendChild(boton('CRM', abrirCrm, actual === 'crm'));
+    if (hayCrm && IDS.some(tiene)) barra.appendChild(boton('CRM', abrirCrm, actual === 'crm'));
+    if (veConc()) barra.appendChild(boton('Conciliación', abrirConc, actual === 'conciliacion'));
     var hueco = document.createElement('span'); hueco.className = 'empuja'; barra.appendChild(hueco);
     var quien = document.createElement('span'); quien.className = 'quien'; quien.textContent = localStorage.getItem(YO) || ''; barra.appendChild(quien);
     barra.appendChild(boton('Salir', function () { cerrar(); inicio(); }));
@@ -319,6 +321,7 @@
     duo.classList.toggle('uno', duo.children.length === 1);
     $('atajos').textContent = '';
     if (hayCrm) $('atajos').appendChild(boton('CRM', abrirCrm));
+    if (veConc()) $('atajos').appendChild(boton('Conciliación', abrirConc));
     $('atajos').appendChild(boton('Salir', function () { cerrar(); inicio(); }));
     ver('elegir');
   }
@@ -365,33 +368,18 @@
     }, 150);
   }
 
-  function abrirPanel(id, seccion) {
-    var f = mostrarMarco(id, MARCAS[id].nombre, MARCAS[id].url);
-    vestir(id, f);
-    if (seccion) irA(id, f, seccion);
-  }
+  function abrirPanel(id) { vestir(id, mostrarMarco(id, MARCAS[id].nombre, MARCAS[id].url)); }
 
   function abrirCrm() { mostrarMarco('crm', 'CRM', 'crm/?v=' + Date.now()); }
 
-  // Espera a que el panel esté descifrado y lo lleva a la sección.
-  function irA(id, f, seccion) {
-    var intentos = 0, reloj = setInterval(function () {
-      var w = null;
-      try { w = MARCAS[id].ventana(f.contentWindow); } catch (x) {}
-      if (w && (w.AURA_K || w.ITA_K) && w.document.readyState === 'complete') {
-        clearInterval(reloj);
-        w.location.hash = seccion;
-      } else if (++intentos > 100) clearInterval(reloj);
-    }, 200);
-  }
-
-  function abrirGanga() {
-    var abierto = IDS.filter(function (id) { var f = $('marco-' + id); return f && !f.hidden && tiene(id); })[0];
-    abrirPanel(abierto || IDS.filter(tiene)[0], '#/gangabeast');
-  }
+  // El botón solo se muestra a quien corresponde; el que de verdad cuida la entrada es el servidor de Conciliación.
+  function veConc() { return hayConc && (Conc.abierta() || Conc.es(localStorage.getItem(YO))); }
+  function abrirConc() { mostrarMarco('conciliacion', 'Conciliación', 'conciliacion/?v=' + Date.now()); }
 
   function dentro() {
     var con = IDS.filter(tiene);
+    // Kelwin y Gabriela solo tienen Conciliación.
+    if (!con.length) return abrirConc();
     // Con una sola marca no hay nada que elegir.
     if (con.length === 1 && !faltan().length) abrirPanel(con[0]); else elegir();
   }
@@ -399,19 +387,20 @@
   function inicio(mensaje) {
     $('barra').hidden = true;
     $('e').textContent = mensaje || '';
-    if (IDS.some(tiene)) return dentro();
+    if (IDS.some(tiene) || Conc.abierta()) return dentro();
     if (!$('portada').children.length) IDS.forEach(function (id) { $('portada').appendChild(puerta(id)); });
     ver('entrar');
     $('u').focus();
   }
 
-  servidorCrm.then(function (s) {
-    hayCrm = !!s;
-    if (!hayCrm || !IDS.some(tiene)) return;
+  function repintar() {
+    if (!IDS.some(tiene) && !Conc.abierta()) return;
     if (!$('elegir').hidden) elegir();
     var f = Array.prototype.filter.call($('marcos').children, function (x) { return !x.hidden; })[0];
     if (f && !$('marcos').hidden) pintarBarra(f.id.replace('marco-', ''));
-  });
+  }
+  servidorCrm.then(function (s) { if (s) { hayCrm = true; repintar(); } });
+  Conc.servidor.then(function (s) { if (s) { hayConc = true; repintar(); } });
 
   function aviso(x) { return x === 'red' ? 'No se pudo cargar. Revisa tu conexión.' : 'Usuario o clave incorrectos.'; }
 
@@ -421,9 +410,11 @@
     b.disabled = true; b.textContent = 'Entrando…'; $('e').textContent = '';
     usuarios().then(function (mapa) {
       cerrar();
-      return Promise.all(IDS.map(function (id) { return abrirMarca(id, mapa, u, p); }));
+      // Con la misma clave se abre Conciliación, para no pedirla otra vez.
+      var conc = Conc.es(u) ? Conc.entrar(u, p).catch(function (x) { if (window.console) console.warn('Conciliación', x.message); }) : null;
+      return Promise.all(IDS.map(function (id) { return abrirMarca(id, mapa, u, p); }).concat(conc));
     }).then(function (r) {
-      if (r.indexOf('si') < 0) throw 'cred';
+      if (r.indexOf('si') < 0 && !Conc.abierta()) throw 'cred';
       localStorage.setItem(YO, u);
       localStorage.setItem(FALTAN, IDS.filter(function (id, i) { return r[i] === 'clave'; }).join(','));
       $('p').value = '';

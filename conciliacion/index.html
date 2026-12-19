@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Conciliación · Somos Aurita</title>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="conciliacion.css">
+</head>
+<body>
+
+<section id="puerta" class="centro" hidden>
+  <form id="f-puerta" class="caja">
+    <h1 id="puerta-titulo">Conciliación</h1>
+    <p id="puerta-texto"></p>
+    <div id="puerta-usuario"><label for="usuario">Usuario</label><input id="usuario" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
+    <label for="clave">Clave</label><input id="clave" type="password" autocomplete="current-password" required>
+    <div id="puerta-otra" hidden><label for="clave2">Repite la clave</label><input id="clave2" type="password" autocomplete="new-password"></div>
+    <p id="e-puerta" class="error" role="alert"></p>
+    <button id="b-puerta" class="principal">Entrar</button>
+  </form>
+</section>
+
+<main id="app" hidden>
+  <header>
+    <h1>Conciliación</h1>
+    <span id="estado" role="status"></span>
+    <input id="mes" type="month" aria-label="Mes">
+    <button id="b-ajustes">Ajustes</button>
+    <button id="b-cuadre" class="plano">Cuadre</button>
+    <button id="b-anotar" class="principal">Anotar</button>
+  </header>
+
+  <section id="saldos" aria-label="Saldos">
+    <div id="banco"></div>
+    <ul id="cajas"></ul>
+  </section>
+
+  <section id="filtros">
+    <div id="tipos" role="group" aria-label="Tipo de movimiento"></div>
+    <select id="caja" aria-label="Caja"></select>
+    <input id="buscar" type="search" placeholder="Buscar persona, factura o referencia" aria-label="Buscar">
+  </section>
+
+  <dl id="totales"></dl>
+  <p id="lineas" class="num"></p>
+  <div id="lista"></div>
+</main>
+
+<dialog id="d-detalle" aria-labelledby="t-detalle">
+  <form id="f-detalle" method="dialog">
+    <div class="fila"><h2 id="t-detalle"></h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
+    <p id="cuentas"></p>
+    <dl id="datos"></dl>
+    <div id="de-pos">
+      <fieldset id="tasa-tipo"><legend>Tasa</legend>
+        <label><input type="radio" name="tt" value="negociada"> Negociada</label>
+        <label><input type="radio" name="tt" value="personal"> Personal</label>
+        <label><input type="radio" name="tt" value=""> Sin marcar</label>
+      </fieldset>
+      <div id="g-linea"><label for="linea">Ingreso de</label>
+        <select id="linea"><option value="">Sin marcar</option><option value="italiana">Italiana (bodega)</option><option value="miller">Miller</option><option value="ebc">EBC</option><option value="maracaibo">Maracaibo</option></select></div>
+      <div id="corregir" class="tres">
+        <div><label for="c-bs">Bolívares</label><input id="c-bs" inputmode="decimal" autocomplete="off"></div>
+        <div><label for="c-tasa">Tasa</label><input id="c-tasa" inputmode="decimal" autocomplete="off"></div>
+        <div><label for="c-com">Comisión</label><input id="c-com" inputmode="decimal" autocomplete="off"></div>
+      </div>
+      <label for="nota">Observación</label><textarea id="nota" rows="2" maxlength="500"></textarea>
+    </div>
+    <div id="de-aqui">
+      <label for="documento">Número en POS Gold</label>
+      <input id="documento" placeholder="RCBS 4127" autocapitalize="characters" spellcheck="false">
+    </div>
+    <p id="e-detalle" class="error" role="alert"></p>
+    <div class="fila"><button type="button" id="b-anular" class="plano">Anular</button><button class="principal">Guardar</button></div>
+  </form>
+</dialog>
+
+<dialog id="d-anotar" aria-labelledby="t-anotar">
+  <form id="f-anotar" method="dialog">
+    <div class="fila"><h2 id="t-anotar">Anotar movimiento</h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
+    <p class="suave">Para lo que todavía no está en POS Gold. Cuando aparezca allá con la misma referencia y monto, se une solo.</p>
+    <div class="rejilla">
+      <div><label for="a-tipo">Tipo</label><select id="a-tipo"></select></div>
+      <div><label for="a-fecha">Fecha</label><input id="a-fecha" type="date" required></div>
+      <div><label for="a-caja" id="l-caja">Caja</label><select id="a-caja"></select></div>
+      <div id="g-destino"><label for="a-destino">Llega a</label><select id="a-destino"></select></div>
+      <div id="g-quien"><label for="a-quien" id="l-quien">Quién pagó</label><input id="a-quien" maxlength="120"></div>
+      <div id="g-asesor"><label for="a-asesor">Asesor que lo recibió</label><input id="a-asesor" maxlength="120" list="asesores" autocapitalize="characters"><datalist id="asesores"><option>LY<option>LC<option>YP<option>GR<option>IT<option>MG<option>MM<option>YT<option>DB<option>RR<option>RM</datalist></div>
+      <div id="g-banco"><label for="a-banco">Banco de origen</label><input id="a-banco" maxlength="120"></div>
+      <div id="g-factura"><label for="a-factura">Factura (IT)</label><input id="a-factura" maxlength="120"></div>
+      <div><label for="a-referencia">Referencia</label><input id="a-referencia" maxlength="120"></div>
+      <div><label for="a-moneda">Moneda</label><select id="a-moneda"><option value="VES">Bolívares</option><option value="USD">Dólares</option><option value="COP">Pesos colombianos</option></select></div>
+      <div><label for="a-monto">Monto</label><input id="a-monto" inputmode="decimal" autocomplete="off" required></div>
+      <div class="con-tasa"><label for="a-tasa">Tasa</label><input id="a-tasa" inputmode="decimal" autocomplete="off"></div>
+      <div class="con-tasa"><label for="a-tt">Tipo de tasa</label><select id="a-tt"><option value="">Elegir</option><option value="negociada">Negociada</option><option value="personal">Personal</option></select></div>
+      <div><label for="a-comision">Comisión</label><input id="a-comision" inputmode="decimal" autocomplete="off"></div>
+    </div>
+    <label for="a-nota">Observación</label><textarea id="a-nota" rows="2" maxlength="500"></textarea>
+    <p id="a-cuenta" aria-live="polite"></p>
+    <p id="e-anotar" class="error" role="alert"></p>
+    <div class="fila"><span></span><button id="b-guardar" class="principal">Guardar</button></div>
+  </form>
+</dialog>
+
+<dialog id="d-saldo" aria-labelledby="t-saldo">
+  <form id="f-saldo" method="dialog">
+    <div class="fila"><h2 id="t-saldo">Saldo del banco</h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
+    <p class="suave">Escribe lo que muestra el banco en este momento. Desde ahí, cada movimiento lo sube o lo baja.</p>
+    <label for="real">Bolívares</label><input id="real" inputmode="decimal" autocomplete="off" required>
+    <p id="e-saldo" class="error" role="alert"></p>
+    <div class="fila"><span></span><button class="principal">Guardar</button></div>
+  </form>
+</dialog>
+
+<dialog id="d-cuadre" aria-labelledby="t-cuadre">
+  <form id="f-cuadre" method="dialog">
+    <div class="fila"><h2 id="t-cuadre">Cuadre de cajas</h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
+    <p class="suave">Escribe cuánto hay de verdad en cada caja. La diferencia sale sola.</p>
+    <table><thead><tr><th>Caja</th><th class="num">Sistema</th><th class="num">Hay</th><th class="num">Diferencia</th></tr></thead><tbody id="t-cajas"></tbody></table>
+    <div id="cambiaria"><label for="cierre">Tasa de cierre</label><input id="cierre" inputmode="decimal" autocomplete="off"><p id="t-cambiaria" aria-live="polite"></p></div>
+    <p id="e-cuadre" class="error" role="alert"></p>
+    <div class="fila"><span></span><button class="principal">Guardar cuadre</button></div>
+  </form>
+</dialog>
+
+<dialog id="d-ajustes" aria-labelledby="t-ajustes">
+  <div class="fila"><h2 id="t-ajustes">Ajustes</h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
+  <h3>Conexión con POS Gold</h3>
+  <p id="conexion"></p>
+  <div id="instalar">
+    <p class="suave">Se instala una vez, en el Chrome donde se usa POS Gold. Solo lee: no puede crear ni cambiar nada allá.</p>
+    <ol>
+      <li><a href="conector.zip" download>Descarga el conector</a> y descomprímelo en una carpeta que no vayas a borrar.</li>
+      <li>En Chrome abre <b>chrome://extensions</b> y activa «Modo de desarrollador».</li>
+      <li>Toca «Cargar descomprimida» y elige esa carpeta.</li>
+      <li>Recarga esta página y vuelve a Ajustes.</li>
+    </ol>
+  </div>
+  <button id="b-conectar" class="principal" hidden>Conectar este navegador</button>
+  <button id="b-desconectar" class="plano" hidden>Desconectar todos</button>
+  <h3>Quiénes entran</h3>
+  <ul id="personas"></ul>
+  <p id="enlace" hidden></p>
+  <p id="e-ajustes" class="error" role="alert"></p>
+</dialog>
+
+<script src="acceso.js"></script>
+<script src="conciliacion.js"></script>
+</body>
+</html>

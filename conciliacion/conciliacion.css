@@ -1,0 +1,135 @@
+:root{--ceniza:#a1a4a9;--tinta:#0d1d35;--suave:#4a5364;--papel:#f1f2f4;--linea:rgba(13,29,53,.14);--entra:#0c5a36;--sale:#8c1d18}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{color-scheme:light}
+body{margin:0;min-height:100dvh;background:var(--ceniza);color:var(--tinta);font:14px/1.45 Montserrat,system-ui,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--tinta);outline-offset:2px}
+h1,h2,h3,p,dl,dd,ul{margin:0;padding:0}
+ul{list-style:none}
+h1{font-size:26px;font-weight:800;letter-spacing:-.03em}
+h2{font-size:18px;font-weight:800;letter-spacing:-.02em}
+h3{margin:24px 0 8px;font-size:14px;font-weight:700}
+label,legend{display:block;margin:0 0 5px;padding:0;font-size:12.5px;font-weight:600}
+input,select,textarea{width:100%;min-height:42px;padding:8px 12px;border:1px solid #8d939d;border-radius:10px;background:#fff}
+textarea{resize:vertical}
+input[type=radio]{width:18px;min-height:18px;height:18px;margin:0;accent-color:var(--tinta)}
+button{min-height:42px;padding:0 16px;border:0;border-radius:10px;background:none;font-weight:700;cursor:pointer}
+button:disabled{opacity:.55;cursor:default}
+.principal{background:var(--tinta);color:#fff}
+.principal:hover{background:#1b3559}
+.plano{border:1.5px solid var(--tinta)}
+.plano:hover{background:rgba(255,255,255,.4)}
+.fila{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.suave{color:var(--suave)}
+.error{color:#7a1410;font-weight:600}
+.error:empty{display:none}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+
+.centro{display:grid;place-items:center;min-height:100dvh;padding:24px}
+.caja{width:min(360px,100%);display:grid;gap:14px}
+.caja .principal{width:100%;min-height:50px}
+
+#app{max-width:1280px;margin:0 auto;padding:22px clamp(14px,2.4vw,32px) 60px}
+#app>header{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+#estado{margin-right:auto;font-size:13px;color:#1c2a42}
+#estado.tarde{font-weight:700;color:#6b0f0f}
+#mes{width:auto}
+
+#saldos{display:flex;flex-wrap:wrap;align-items:flex-end;gap:18px 48px;margin:30px 0}
+#banco b{display:block;font-size:clamp(32px,4.6vw,54px);font-weight:800;letter-spacing:-.04em;line-height:1.05;font-variant-numeric:tabular-nums}
+#banco button{min-height:0;padding:0;font-size:13px;text-decoration:underline;text-underline-offset:3px}
+#banco .principal{min-height:42px;margin-top:8px;padding:0 16px;font-size:14px;text-decoration:none}
+#cajas{display:flex;flex-wrap:wrap;gap:8px 28px;padding-bottom:5px}
+#cajas li{font-size:13px}
+#cajas b{display:block;font-size:17px;font-variant-numeric:tabular-nums}
+
+#filtros{display:grid;grid-template-columns:200px minmax(0,320px) 1fr;gap:10px;align-items:center}
+#tipos{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px}
+#tipos button{flex:none;min-height:36px;padding:0 12px;border-radius:99px;font-size:13px}
+#tipos button:hover{background:rgba(255,255,255,.35)}
+#tipos button[aria-pressed=true]{background:var(--tinta);color:#fff}
+#tipos small{margin-left:5px;font-weight:400}
+
+#totales{display:flex;flex-wrap:wrap;gap:6px 30px;margin:16px 4px 12px}
+#totales div{display:flex;gap:8px}
+#totales dd{font-weight:700;font-variant-numeric:tabular-nums}
+
+#lista{border-radius:16px;background:var(--papel);overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th{padding:12px 10px;font-size:12px;font-weight:600;color:var(--suave);text-align:left;white-space:nowrap}
+td{padding:11px 10px;border-top:1px solid var(--linea);vertical-align:top}
+th:first-child,td:first-child{padding-left:18px}
+th:last-child,td:last-child{padding-right:18px}
+th.num,td.num{text-align:right}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:#fff}
+td small{display:block;max-width:340px;color:var(--suave);font-size:12px}
+td button{min-height:0;padding:0;font-weight:600;text-align:left}
+td .marca{color:var(--sale);font-weight:600}
+.entra{color:var(--entra);font-weight:700}
+.sale{color:var(--sale);font-weight:700}
+#lineas{margin:-6px 4px 14px;font-size:13px;white-space:normal}
+#lineas:empty{display:none}
+.tres{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0}
+#t-cajas td{vertical-align:middle;padding-left:0;cursor:default}
+#t-cajas tr{cursor:default}
+#t-cajas input{max-width:150px;text-align:right}
+#d-cuadre th{padding-left:0}
+#cambiaria{max-width:360px}
+#t-cambiaria{margin-top:8px}
+.vacio{padding:44px 20px;text-align:center}
+#mas{width:100%;border-top:1px solid var(--linea);border-radius:0}
+
+dialog{width:min(620px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:24px;border:0;border-radius:18px;background:var(--papel);color:inherit;box-shadow:0 24px 70px rgba(13,29,53,.4)}
+dialog::backdrop{background:rgba(13,29,53,.45)}
+dialog form{display:grid;gap:14px}
+.cerrar{min-width:42px;padding:0}
+#d-saldo{width:min(400px,calc(100vw - 24px))}
+.rejilla{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#cuentas,#a-cuenta{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
+#a-cuenta:empty,#cuentas:empty{display:none}
+#datos{display:grid;grid-template-columns:auto 1fr;gap:6px 18px}
+#datos dt{color:var(--suave)}
+#datos dd{font-weight:600;overflow-wrap:anywhere}
+fieldset{display:flex;flex-wrap:wrap;gap:8px 20px;margin:0 0 14px;padding:0;border:0}
+legend{float:left;width:100%}
+fieldset label{display:flex;align-items:center;gap:8px;min-height:32px;margin:0;font-size:14px}
+ol{margin:10px 0 16px;padding-left:20px}
+li{margin:4px 0}
+#personas li{display:flex;align-items:center;justify-content:space-between;min-height:44px;margin:0;border-top:1px solid var(--linea)}
+#enlace{margin-top:12px;padding:12px;border-radius:10px;background:#fff;overflow-wrap:anywhere}
+
+@media(max-width:760px){
+  #app>header h1{width:100%}
+  #app>header{gap:8px}
+  #estado{width:100%}
+  #mes{flex:1 1 100%;min-width:0}
+  #app>header button{flex:1}
+  #saldos{margin:22px 0}
+  #lista{overflow:visible}
+  #filtros{grid-template-columns:1fr 1fr}
+  #tipos{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:-14px}
+  #lista thead{display:none}
+  #lista table,#lista tbody{display:block}
+  #lista tbody tr{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:12px 16px;border-top:1px solid var(--linea)}
+  #lista tbody tr:first-child{border-top:0}
+  #lista td{padding:0;border:0}
+  td.num{text-align:right}
+  td[data-c=mov]{grid-area:1/1}
+  td[data-c=usd]{grid-area:1/2}
+  td[data-c=doc]{grid-area:2/1;font-size:12px}
+  td[data-c=bs]{grid-area:2/2;font-size:12px}
+  td[data-c=doc]::after{content:" · " attr(data-f);font-weight:400}
+  td[data-c=fecha],td[data-c=fac],td[data-c=ref],td[data-c=caja],td[data-c=tasa],td[data-c=com],td[data-c=saldo]{display:none}
+  .rejilla{grid-template-columns:1fr}
+  #d-cuadre thead{display:none}
+  #d-cuadre table,#t-cajas{display:block}
+  #t-cajas tr{display:grid;grid-template-columns:1fr 150px;gap:2px 12px;padding:12px 0;border-top:1px solid var(--linea)}
+  #t-cajas td{padding:0;border:0}
+  #t-cajas td:nth-child(2){grid-area:2/1;text-align:left;font-weight:700}
+  #t-cajas td:nth-child(3){grid-area:1/2}
+  #t-cajas td:nth-child(4){grid-area:2/2}
+  dialog{padding:18px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
