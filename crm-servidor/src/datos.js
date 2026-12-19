@@ -49,11 +49,11 @@ export async function guardarHistoria(env, canal, lista) {
   return gasto(a) + gasto(b);
 }
 
-// El plan gratis deja escribir 100 mil filas al día en todo el CRM, y al pasarse la base no contesta hasta las 8 p. m. de Venezuela.
-// La copia de chats viejos se detiene mucho antes: 60 mil contando WhatsApp, 65 mil con el último mensaje de cada chat.
+// Plan de pago desde el 19-dic-2026: 50 millones de filas escritas y 25 mil millones leídas AL MES; lo demás se cobra aparte.
+// Este tope diario es un freno para la copia de chats viejos, por si un error la dispara: no es el límite del plan.
 // CROSS JOIN obliga a buscar chat por chat; con JOIN a secas la base recorre todos los chats del canal por cada mensaje.
-export const FILAS_DIA = 50000;
-// También hay tope de lectura (5 millones al día): cada 40 filas leídas cuentan como una escrita.
+export const FILAS_DIA = 500000;
+// Lo leído también cuenta: cada 40 filas leídas cuentan como una escrita.
 export const gasto = (r) => (r.meta.rows_written || 0) + Math.ceil((r.meta.rows_read || 0) / 40);
 export const hoy = () => new Date().toISOString().slice(0, 10);
 export const filasDeHoy = async (env) =>
