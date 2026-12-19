@@ -5,6 +5,8 @@
   "workers_dev": true,
   "observability": { "enabled": true },
   "ai": { "binding": "AI" },
+  // Los números de WhatsApp por QR: whatsapp-nube/. Sin dirección pública, solo le habla este servidor.
+  "services": [{ "binding": "WHATSAPP", "service": "aurita-whatsapp", "entrypoint": "ParaElCrm" }],
   "triggers": { "crons": ["* * * * *"] },
   // El flujo de GitHub crea la base la primera vez y pone aquí su número al publicar.
   "d1_databases": [{ "binding": "DB", "database_name": "aurita-crm", "database_id": "PENDIENTE", "migrations_dir": "migraciones" }],

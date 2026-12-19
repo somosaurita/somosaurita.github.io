@@ -166,6 +166,13 @@ try {
   await porWa(numeros[0], 'w4', '1203@g.us', 'mensaje de grupo');
   await porWa(numeros[0], 'w5', 'status@broadcast', 'estado');
 
+  const avisaWa = (status) => { const t = JSON.stringify({ event: 'session.status', session: numeros[1], payload: { status } }); return entra('whatsapp', t, { 'x-webhook-hmac': firmar(alta.hmac.key, t, 'sha512') }); };
+  const fallaWa = async () => (await api(A, 'GET', 'yo')).j.canales.find((c) => c.nombre === 'Ventas 2').falla;
+  await avisaWa('FAILED');
+  ok((await fallaWa()).includes('escanea'), 'avisa si WhatsApp cierra un número');
+  await avisaWa('WORKING');
+  ok((await fallaWa()) === '', 'quita el aviso cuando vuelve');
+
   /* TikTok */
   const { url } = (await api(A, 'POST', 'conectar-tiktok', { marca: 'aura' })).j;
   const estado = new URL(url).searchParams.get('state');

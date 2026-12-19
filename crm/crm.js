@@ -525,7 +525,7 @@
       propias.forEach(function (c) {
         var f = crear('div', 'canal-fila');
         f.appendChild(con(crear('span', '', REDES[c.tipo] + ' · ' + c.nombre), crear('small', '', c.atiende.length ? (c.atiende.length > 1 ? 'Se reparten por turnos: ' : 'Atiende: ') + c.atiende.map(nombreDe).join(', ') : 'Nadie asignado: el lead queda con quien responda primero')));
-        if (c.falla) f.firstChild.appendChild(crear('small', 'alerta', 'No se pudo leer: ' + c.falla));
+        if (c.falla) f.firstChild.appendChild(crear('small', 'alerta', (c.tipo === 'whatsapp' ? '' : 'No se pudo leer: ') + c.falla));
         if (yo.admin) boton(f, 'Quién atiende', function () { elegirGente(f, c); });
         if (yo.admin || (yo.usuario && c.abrio === yo.usuario)) {
           if (c.tipo === 'whatsapp') boton(f, 'Ver estado', function () { seguirQr('id=' + c.id); });
@@ -568,7 +568,7 @@
         if (vuelta !== relojQr) return;
         $('qr-img').hidden = !r.qr;
         if (r.qr) $('qr-img').src = r.qr;
-        if (r.estado === 'WORKING') { $('qr-texto').textContent = 'Número conectado.'; return; }
+        if (r.estado === 'WORKING') { $('qr-texto').textContent = 'Número conectado.'; cargarAjustes(); return; }
         if (r.estado === 'FAILED') { $('qr-texto').textContent = 'No se pudo conectar. Quita el número y agrégalo otra vez.'; return; }
         $('qr-texto').textContent = r.qr ? 'En el teléfono: WhatsApp, Dispositivos vinculados, Vincular dispositivo. Escanea este código.' : 'Preparando el código…';
         setTimeout(mirar, 4000);

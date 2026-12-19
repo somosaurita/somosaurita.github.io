@@ -1,4 +1,4 @@
-// WhatsApp por QR con WAHA (código abierto): varios números, sin costo por mensaje.
+// WhatsApp por QR: varios números, sin costo por mensaje. Lo atiende whatsapp-nube/, o un servidor con WAHA si se configura WAHA_URL.
 // No es una conexión oficial: el CRM solo responde a quien ya escribió y no hace envíos masivos.
 import { hmac, iguales, cifrar, aleatoria } from './cripto.js';
 import { guardarMensaje, guardarCanal, canalPor } from './datos.js';
@@ -6,14 +6,16 @@ import { guardarMensaje, guardarCanal, canalPor } from './datos.js';
 const firma = (env) => hmac(env.CRM_SECRETO, 'waha');
 
 async function waha(env, ruta, metodo = 'GET', cuerpo) {
-  if (!env.WAHA_URL || !env.WAHA_CLAVE) throw new Error('Falta encender el servidor de WhatsApp.');
-  const r = await fetch(env.WAHA_URL.replace(/\/$/, '') + ruta, {
+  const propio = !env.WAHA_URL && env.WHATSAPP;
+  if (!propio && !(env.WAHA_URL && env.WAHA_CLAVE)) throw new Error('Falta encender el servidor de WhatsApp.');
+  const r = await (propio || globalThis).fetch((propio ? 'https://whatsapp' : env.WAHA_URL.replace(/\/$/, '')) + ruta, {
     method: metodo,
-    headers: { 'x-api-key': env.WAHA_CLAVE, 'content-type': 'application/json', accept: 'application/json' },
+    headers: { 'x-api-key': env.WAHA_CLAVE || '', 'content-type': 'application/json', accept: 'application/json' },
     body: cuerpo && JSON.stringify(cuerpo),
   });
-  if (!r.ok) throw new Error('WhatsApp respondió ' + r.status + '.');
-  return r.json().catch(() => ({}));
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error('WhatsApp: ' + (typeof j.error === 'string' ? j.error : 'respondió ' + r.status + '.'));
+  return j;
 }
 
 export async function agregar(env, marca, nombre, origen) {
@@ -24,7 +26,7 @@ export async function agregar(env, marca, nombre, origen) {
     config: {
       webhooks: [{
         url: origen + '/entrada/whatsapp',
-        events: ['message.any'],
+        events: ['message.any', 'session.status'],
         hmac: { key: await firma(env) },
         retries: { policy: 'linear', delaySeconds: 2, attempts: 15 },
       }],
@@ -41,13 +43,19 @@ export async function estado(env, sesion) {
   return { estado: s.status, qr: q && q.data ? 'data:' + (q.mimetype || 'image/png') + ';base64,' + q.data : '' };
 }
 
-export const quitar = (env, sesion) => waha(env, '/api/sessions/' + sesion, 'DELETE');
+// Si el número ya no existe allá, igual se quita del CRM.
+export const quitar = (env, sesion) => waha(env, '/api/sessions/' + sesion, 'DELETE').catch((e) => { if (!/404|ya no está/.test(e.message)) throw e; });
 
 export async function recibir(env, req) {
   const crudo = await req.text();
   if (!iguales((req.headers.get('x-webhook-hmac') || '').toLowerCase(), await hmac(await firma(env), crudo, 'SHA-512')))
     return new Response('firma', { status: 401 });
   const a = JSON.parse(crudo), p = a.payload || {};
+  if (a.event === 'session.status') {
+    const falla = { WORKING: '', FAILED: 'WhatsApp cerró la conexión. Toca «Ver estado» y escanea el código otra vez.' }[p.status];
+    if (falla !== undefined) await env.DB.prepare("UPDATE canales SET falla=? WHERE tipo='whatsapp' AND ext_id=?").bind(falla, String(a.session)).run();
+    return new Response('ok');
+  }
   const contacto = p.fromMe ? p.to || p.from : p.from;
   // Solo chats de persona a persona: ni grupos, ni estados, ni canales.
   if (a.event !== 'message.any' || !p.id || !/@(c\.us|s\.whatsapp\.net|lid)$/.test(contacto || '')) return new Response('ok');
