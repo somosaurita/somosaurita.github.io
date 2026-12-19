@@ -18,7 +18,7 @@
       .then(function (r) {
         return r.json().then(function (j) {
           if (r.status === 401 && !reintento) { reintento = true; return AccesoCrm.conSesion(CRM).catch(function () { throw new Error('Entra primero en Somos Aurita y vuelve a abrir esta página.'); }).then(function () { return pedir(metodo, cuerpo); }); }
-          if (!r.ok) throw new Error(j.error);
+          if (!r.ok) throw new Error(j.error + (j.causa ? ' (' + j.causa + ')' : ''));
           reintento = false;
           return j;
         });

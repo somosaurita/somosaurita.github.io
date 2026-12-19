@@ -215,7 +215,7 @@ export default {
   async fetch(req, env) {
     const headers = { 'access-control-allow-origin': env.ORIGEN, 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'GET,POST', 'access-control-max-age': '86400', 'cache-control': 'no-store' };
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
-    const [status, o] = await atender(req, env).catch((e) => { console.error(e.stack); return [500, { error: 'Algo falló. Intenta de nuevo.' }]; });
+    const [status, o] = await atender(req, env).catch((e) => { console.error(e.stack); return [500, { error: 'Algo falló. Intenta de nuevo.', causa: String(e.message).slice(0, 200) }]; });
     return Response.json(o, { status, headers });
   },
 };
