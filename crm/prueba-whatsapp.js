@@ -27,7 +27,7 @@
 
   function pintar(d) {
     var t = TEXTOS[d.estado];
-    $('estado').textContent = t[0];
+    $('estado').textContent = t[0] + (d.numero ? ': +' + d.numero : '');
     $('estado').className = d.estado === 'CONECTADO' ? 'bien' : '';
     $('ayuda').textContent = t[1];
     $('qr').hidden = !d.qr;

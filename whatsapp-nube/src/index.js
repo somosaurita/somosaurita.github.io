@@ -35,12 +35,20 @@ export class Numeros extends DurableObject {
       'enviados (id TEXT PRIMARY KEY, sesion TEXT NOT NULL, m TEXT NOT NULL, fecha INTEGER NOT NULL)',
       'salud (sesion TEXT, dia TEXT, bien INTEGER NOT NULL DEFAULT 0, mal INTEGER NOT NULL DEFAULT 0, cortes INTEGER NOT NULL DEFAULT 0, mensajes INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (sesion, dia))',
     ]) this.sql.exec('CREATE TABLE IF NOT EXISTS ' + t);
+    if (!this.sql.exec("SELECT 1 FROM pragma_table_info('sesiones') WHERE name='dueno'").toArray().length) this.sql.exec("ALTER TABLE sesiones ADD COLUMN dueno TEXT NOT NULL DEFAULT ''");
   }
 
   sesion(nombre) { return this.sql.exec('SELECT * FROM sesiones WHERE nombre=?', nombre).toArray()[0]; }
 
   contar(nombre, campo) {
     this.sql.exec(`INSERT INTO salud (sesion, dia, ${campo}) VALUES (?,?,1) ON CONFLICT DO UPDATE SET ${campo}=${campo}+1`, nombre, new Date().toISOString().slice(0, 10));
+  }
+
+  /** Los chats de un número solo los ve quien lo vinculó, aunque otros también administren. */
+  suyo(nombre, usuario) {
+    const s = this.sesion(nombre);
+    if (s && !s.dueno) this.sql.exec('UPDATE sesiones SET dueno=? WHERE nombre=?', usuario, nombre);
+    return !s || !s.dueno || s.dueno === usuario;
   }
 
   async ver(nombre) {
@@ -50,18 +58,18 @@ export class Numeros extends DurableObject {
     return {
       estado: s.unido < 0 ? 'DESCONECTADO' : v ? v.estado : 'VENCIDO',
       qr: v && v.qr ? await QRCode.toString(v.qr, { type: 'svg', margin: 2 }) : '',
-      desde: s.creado,
+      numero: v && v.estado === 'CONECTADO' ? (v.sock.user?.id || '').split(/[:@]/)[0] : '',
       salud: this.sql.exec('SELECT dia, bien, mal, cortes, mensajes FROM salud WHERE sesion=? ORDER BY dia DESC LIMIT 7', nombre).toArray(),
       mensajes: this.sql.exec('SELECT id, contacto, nombre, texto, mio, fecha FROM mensajes WHERE sesion=? ORDER BY fecha DESC LIMIT 40', nombre).toArray(),
     };
   }
 
   /** Pide un QR nuevo. Un número que nunca se escaneó, o que se desconectó desde el teléfono, deja su puesto. */
-  async agregar(nombre) {
+  async agregar(nombre, dueno) {
     if (this.sesion(nombre)?.unido === 1) return {};
     for (const x of this.sql.exec('SELECT nombre FROM sesiones WHERE unido<1').toArray()) await this.quitar(x.nombre);
     if (this.sql.exec('SELECT COUNT(*) c FROM sesiones').one().c >= Number(this.env.MAXIMO)) return { error: 'Ya están ocupados todos los números.' };
-    this.sql.exec('INSERT INTO sesiones (nombre, creado) VALUES (?,?)', nombre, Date.now());
+    this.sql.exec('INSERT INTO sesiones (nombre, dueno, creado) VALUES (?,?,?)', nombre, dueno, Date.now());
     this.conectar(nombre);
     return {};
   }
@@ -175,14 +183,14 @@ export class Numeros extends DurableObject {
 const vistos = new Map();
 async function puerta(env, req) {
   const llave = req.headers.get('authorization') || '';
-  if (llave.length < 39) return 401;
+  if (llave.length < 39) return { r: 401 };
   const visto = vistos.get(llave);
-  if (visto && visto.hasta > Date.now()) return visto.r;
+  if (visto && visto.hasta > Date.now()) return visto;
   const x = await env.CRM.fetch('https://crm/api/yo', { headers: { authorization: llave } }), u = await x.json();
-  const r = !x.ok ? x.status : u.admin ? 200 : 403;
+  const r = !x.ok ? x.status : u.admin ? 200 : 403, v = { r, usuario: u.usuario || 'administrador', hasta: Date.now() + (r === 200 ? 300000 : 10000) };
   if (vistos.size > 100) vistos.clear();
-  if (r < 500) vistos.set(llave, { r, hasta: Date.now() + (r === 200 ? 300000 : 10000) });
-  return r;
+  if (r < 500) vistos.set(llave, v);
+  return v;
 }
 
 const NOMBRE = 'prueba';
@@ -190,13 +198,14 @@ const ERRORES = { 401: 'Entra de nuevo con tu usuario de Somos Aurita.', 403: 'S
 
 async function atender(req, env) {
   if (new URL(req.url).pathname !== '/api/prueba' || !['GET', 'POST'].includes(req.method)) return [404, { error: 'No existe.' }];
-  const p = await puerta(env, req);
+  const { r: p, usuario } = await puerta(env, req);
   if (p !== 200) return [p, { error: ERRORES[p] || 'El CRM no contestó. Intenta de nuevo.' }];
   const n = env.NUMEROS.get(env.NUMEROS.idFromName('todos'));
+  if (!(await n.suyo(NOMBRE, usuario))) return [403, { error: 'Este número lo vinculó otra persona. Solo ella ve sus mensajes.' }];
   if (req.method === 'GET') return [200, await n.ver(NOMBRE)];
   const b = await req.json().catch(() => ({})), texto = String(b.texto || '').trim().slice(0, 2000);
   let r = { error: 'No existe.' };
-  if (b.accion === 'conectar') r = await n.agregar(NOMBRE);
+  if (b.accion === 'conectar') r = await n.agregar(NOMBRE, usuario);
   if (b.accion === 'quitar') r = await n.quitar(NOMBRE);
   if (b.accion === 'responder') r = texto ? await n.responder(NOMBRE, String(b.contacto), texto) : { error: 'Escribe el mensaje.' };
   return [r.error ? 400 : 200, r];

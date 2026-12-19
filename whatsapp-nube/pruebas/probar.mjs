@@ -22,6 +22,7 @@ try {
   ok((await api('POST', { accion: 'conectar' })).e === 200, 'pide un QR');
   const q = await esperarQr();
   ok(q.estado === 'QR' && q.qr.includes('<svg'), 'WhatsApp entrega el QR');
+  ok((await api('GET', null, 'jefa2')).e === 403 && (await api('POST', { accion: 'quitar' }, 'jefa2')).e === 403, 'otro administrador no ve el número ajeno');
   ok((await api('POST', { accion: 'responder', contacto: '584120000000@s.whatsapp.net', texto: 'x' })).e === 400, 'no envía sin teléfono vinculado');
   ok((await api('POST', { accion: 'conectar' })).e === 200 && (await esperarQr()).estado === 'QR', 'se puede pedir otro QR');
   ok((await api('POST', { accion: 'quitar' })).e === 200 && (await api('GET')).j.estado === 'VACIO', 'se quita por completo');

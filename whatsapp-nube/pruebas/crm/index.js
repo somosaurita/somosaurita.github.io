@@ -2,7 +2,7 @@
 export default {
   fetch(req) {
     const l = req.headers.get('authorization') || '';
-    if (new URL(req.url).pathname !== '/api/yo' || !/(jefe|otro)/.test(l)) return Response.json({ error: 'no' }, { status: 401 });
-    return Response.json({ admin: l.includes('jefe') });
+    if (new URL(req.url).pathname !== '/api/yo' || !/(jef|otro)/.test(l)) return Response.json({ error: 'no' }, { status: 401 });
+    return Response.json({ admin: l.includes('jef'), usuario: l.slice(7, 12) });
   },
 };
