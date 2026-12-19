@@ -41,6 +41,11 @@ export class Numeros extends DurableObject {
       'contactos (sesion TEXT, contacto TEXT, nombre TEXT NOT NULL DEFAULT \'\', n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (sesion, contacto)) WITHOUT ROWID',
       'paquetes (sesion TEXT, id TEXT, intentos INTEGER NOT NULL, PRIMARY KEY (sesion, id)) WITHOUT ROWID',
     ]) this.sql.exec('CREATE TABLE IF NOT EXISTS ' + t);
+    for (const t of [
+      'etiquetas (sesion TEXT, id TEXT, nombre TEXT NOT NULL, color INTEGER NOT NULL, PRIMARY KEY (sesion, id)) WITHOUT ROWID',
+      'marcados (sesion TEXT, contacto TEXT, etiqueta TEXT, PRIMARY KEY (sesion, contacto, etiqueta)) WITHOUT ROWID',
+    ]) this.sql.exec('CREATE TABLE IF NOT EXISTS ' + t);
+    if (!this.sql.exec("SELECT 1 FROM pragma_table_info('sesiones') WHERE name='etiquetado'").toArray().length) this.sql.exec("ALTER TABLE sesiones ADD COLUMN etiquetado INTEGER NOT NULL DEFAULT 0");
     this.sql.exec('CREATE TABLE IF NOT EXISTS cola (n INTEGER PRIMARY KEY, sesion TEXT NOT NULL, id TEXT NOT NULL, aviso TEXT NOT NULL, UNIQUE (sesion, id))');
     for (const { nombre } of this.sql.exec('SELECT nombre FROM sesiones WHERE unido=1').toArray()) this.conectar(nombre);
   }
@@ -99,7 +104,7 @@ export class Numeros extends DurableObject {
       this.sql.exec('UPDATE sesiones SET unido=0, creado=? WHERE nombre=?', Date.now(), nombre);
     }
     const v = this.conectar(nombre);
-    return { estado: v.estado, qr: v.qr ? await QRCode.toString(v.qr, { type: 'svg', margin: 2 }) : '', tandas: this.sql.exec('SELECT COUNT(*) c FROM tandas WHERE sesion=?', nombre).one().c, paquetes: this.sql.exec('SELECT COUNT(*) c FROM paquetes WHERE sesion=?', nombre).one().c, chats: this.sql.exec('SELECT COUNT(*) c FROM contactos WHERE sesion=? AND n>0', nombre).one().c, falla: ultimaFalla };
+    return { estado: v.estado, qr: v.qr ? await QRCode.toString(v.qr, { type: 'svg', margin: 2 }) : '', tandas: this.sql.exec('SELECT COUNT(*) c FROM tandas WHERE sesion=?', nombre).one().c, paquetes: this.sql.exec('SELECT COUNT(*) c FROM paquetes WHERE sesion=?', nombre).one().c, chats: this.sql.exec('SELECT COUNT(*) c FROM contactos WHERE sesion=? AND n>0', nombre).one().c, etiquetados: this.sql.exec('SELECT COUNT(DISTINCT contacto) c FROM marcados WHERE sesion=?', nombre).one().c, sinchat: this.sql.exec('SELECT COUNT(DISTINCT contacto) c FROM marcados WHERE sesion=?1 AND contacto NOT IN (SELECT contacto FROM contactos WHERE sesion=?1 AND n>0)', nombre).one().c, falla: ultimaFalla };
   }
 
   async quitar(nombre) {
@@ -110,7 +115,7 @@ export class Numeros extends DurableObject {
       try { await v.sock.end(undefined); } catch { /* ya estaba cerrada */ }
     }
     this.sql.exec('DELETE FROM sesiones WHERE nombre=?', nombre);
-    for (const t of ['llaves', 'mensajes', 'cola', 'tandas', 'contactos', 'paquetes', 'enviados', 'salud']) this.sql.exec(`DELETE FROM ${t} WHERE sesion=?`, nombre);
+    for (const t of ['llaves', 'mensajes', 'cola', 'tandas', 'contactos', 'paquetes', 'etiquetas', 'marcados', 'enviados', 'salud']) this.sql.exec(`DELETE FROM ${t} WHERE sesion=?`, nombre);
     return {};
   }
 
@@ -144,6 +149,15 @@ export class Numeros extends DurableObject {
     sock.ev.on('creds.update', (c) => { Object.assign(l.creds, c); if (this.sesion(nombre)) l.guardar(); });
     sock.ev.on('connection.update', (c) => this.cambio(nombre, v, l, sock, c));
     sock.ev.on('messaging-history.set', (d) => { this.ctx.waitUntil((v.historia = (v.historia || Promise.resolve()).then(() => this.guardarViejos(nombre, sock, d)).catch((e) => mudo.error(e, 'historial')))); });
+    sock.ev.on('labels.edit', (e) => {
+      if (!this.sesion(nombre)?.clave) return;
+      if (e.deleted) {
+        this.sql.exec('DELETE FROM etiquetas WHERE sesion=? AND id=?', nombre, e.id);
+        this.sql.exec('DELETE FROM marcados WHERE sesion=? AND etiqueta=?', nombre, e.id);
+      } else this.sql.exec('INSERT OR REPLACE INTO etiquetas (sesion, id, nombre, color) VALUES (?,?,?,?)', nombre, e.id, String(e.name || '').slice(0, 60), Number(e.color) || 0);
+      this.etiquetar(nombre, v);
+    });
+    sock.ev.on('labels.association', (e) => this.ctx.waitUntil(this.marcar(nombre, v, sock, e).catch((x) => mudo.error(x, 'etiqueta'))));
     sock.ev.on('messages.upsert', ({ messages }) => { this.ctx.waitUntil(this.llegaron(nombre, sock, messages).catch((e) => console.error('mensaje', e.message))); });
     this.ctx.storage.getAlarm().then((a) => a || this.ctx.storage.setAlarm(Date.now() + PULSO));
   }
@@ -155,6 +169,7 @@ export class Numeros extends DurableObject {
       Object.assign(v, { qr: '', estado: 'CONECTADO', intentos: 0 });
       this.sql.exec('UPDATE sesiones SET unido=1 WHERE nombre=?', nombre);
       this.avisar(nombre, 'estado', { event: 'session.status', session: nombre, payload: { status: 'WORKING' } });
+      setTimeout(() => this.ctx.waitUntil(this.pedirEtiquetas(nombre, v, l, sock).catch((e) => mudo.error(e, 'etiquetas'))), 8000);
     }
     if (connection !== 'close') return;
     const codigo = lastDisconnect?.error?.output?.statusCode, unido = this.sesion(nombre)?.unido;
@@ -198,6 +213,35 @@ export class Numeros extends DurableObject {
     } catch (e) { console.error('entrega', e.message); } finally { this.entregando = false; }
   }
 
+  /** Un número que ya estaba vinculado solo manda cambios: una vez se le pide la lista completa de etiquetas. */
+  async pedirEtiquetas(nombre, v, l, sock) {
+    const s = this.sesion(nombre);
+    if (!s?.clave || s.etiquetado || v.sock !== sock || !l.creds.myAppStateKeyId) return;
+    await l.keys.set({ 'app-state-sync-version': { regular: null } });
+    await sock.resyncAppState(['regular'], true);
+    if ((await l.keys.get('app-state-sync-version', ['regular'])).regular) this.sql.exec('UPDATE sesiones SET etiquetado=1 WHERE nombre=?', nombre);
+    this.etiquetar(nombre, v);
+  }
+
+  async marcar(nombre, v, sock, { type, association: a }) {
+    if (a.type !== 'label_jid' || !persona(a.chatId) || !this.sesion(nombre)?.clave) return;
+    const tel = a.chatId.endsWith('@lid') && (await sock.signalRepository.lidMapping.getPNForLID(a.chatId).catch(() => null));
+    const contacto = jidNormalizedUser(tel || a.chatId);
+    if (type === 'add') this.sql.exec('INSERT OR IGNORE INTO marcados (sesion, contacto, etiqueta) VALUES (?,?,?)', nombre, contacto, a.labelId);
+    else this.sql.exec('DELETE FROM marcados WHERE sesion=? AND contacto=? AND etiqueta=?', nombre, contacto, a.labelId);
+    this.etiquetar(nombre, v);
+  }
+
+  /** Las etiquetas llegan de a muchas: se espera a que paren y se manda al CRM la lista entera, en un solo aviso. */
+  etiquetar(nombre, v) {
+    clearTimeout(v.reloj);
+    v.reloj = setTimeout(() => {
+      const chats = {};
+      for (const { contacto, nombre: e } of this.sql.exec('SELECT m.contacto, e.nombre FROM marcados m JOIN etiquetas e ON e.sesion=m.sesion AND e.id=m.etiqueta WHERE m.sesion=? ORDER BY e.nombre', nombre)) (chats[contacto] ||= []).push(e);
+      this.avisar(nombre, 'etiquetas', { event: 'labels', session: nombre, payload: { etiquetas: this.sql.exec('SELECT nombre, color FROM etiquetas WHERE sesion=? ORDER BY nombre', nombre).toArray(), chats } });
+    }, 3000);
+  }
+
   /** ¿Se baja este paquete del historial? Solo para el CRM, y no más de dos veces: si tumba el objeto, no entra en un ciclo. */
   cabe(nombre, h) {
     if (!this.sesion(nombre)?.clave || h.syncType === proto.HistorySync.HistorySyncType.FULL) return false;
@@ -225,21 +269,22 @@ export class Numeros extends DurableObject {
     for (let i = 0; i < listos.length; i += 200) poner({ mensajes: [], nombres: Object.fromEntries(listos.slice(i, i + 200)) });
   }
 
-  /** Cinco tandas por vuelta. Si el CRM ya gastó su cupo del día, se espera media hora y se sigue. */
+  /** Diez tandas por vuelta. Si el CRM ya gastó su cupo del día, se espera media hora y se sigue. */
   async entregarViejos() {
     if (this.pausa > Date.now()) return;
-    for (const f of this.sql.exec('SELECT t.n, t.aviso, s.clave FROM tandas t JOIN sesiones s ON s.nombre=t.sesion ORDER BY t.n LIMIT 5').toArray()) {
+    for (const f of this.sql.exec('SELECT t.n, t.aviso, t.sesion, s.clave FROM tandas t JOIN sesiones s ON s.nombre=t.sesion ORDER BY t.n LIMIT 10').toArray()) {
       const r = await this.alCrm(f);
       if (r.status === 429) this.pausa = Date.now() + 1800000;
-      if (!r.ok) return;
+      if (!r.ok) return mudo.error({ message: r.status + ' ' + r.causa }, 'tandas');
       this.sql.exec('DELETE FROM tandas WHERE n=?', f.n);
+      // Un chat que acaba de entrar al CRM todavía no tiene sus etiquetas.
+      if (!this.sql.exec('SELECT 1 FROM tandas WHERE sesion=? LIMIT 1', f.sesion).toArray().length) this.etiquetar(f.sesion, this.conectar(f.sesion));
     }
   }
 
   async alCrm({ clave, aviso }) {
     const r = await this.env.CRM.fetch('https://crm/entrada/whatsapp', { method: 'POST', body: aviso, headers: { 'content-type': 'application/json', 'x-webhook-hmac': await firmar(clave, aviso) } });
-    await r.body?.cancel();
-    return r;
+    return { ok: r.ok, status: r.status, causa: r.ok ? (await r.body?.cancel()) && '' : (await r.text()).slice(0, 150) };
   }
 
   async llegaron(nombre, sock, mensajes) {
@@ -257,7 +302,13 @@ export class Numeros extends DurableObject {
       const fecha = Number(m.messageTimestamp) || Math.floor(Date.now() / 1000);
       if (this.avisar(nombre, k.id, { event: 'message.any', session: nombre, payload: {
         id: k.id, from: k.fromMe ? yo : contacto, to: k.fromMe ? contacto : yo, fromMe: !!k.fromMe, timestamp: fecha, body: c.texto, hasMedia: c.archivo, _data: { pushName: k.fromMe ? '' : m.pushName || '' },
-      } })) { this.contar(nombre, 'mensajes'); continue; }
+      } })) {
+        this.contar(nombre, 'mensajes');
+        // Primer mensaje de un chat que ya tenía etiqueta: se le pone también en el CRM.
+        if (this.sql.exec('SELECT 1 FROM marcados WHERE sesion=? AND contacto=? LIMIT 1', nombre, contacto).toArray().length
+          && this.sql.exec('INSERT OR IGNORE INTO contactos (sesion, contacto) VALUES (?,?)', nombre, contacto).rowsWritten) this.etiquetar(nombre, this.vivos.get(nombre));
+        continue;
+      }
       const r = this.sql.exec('INSERT OR IGNORE INTO mensajes (id, sesion, contacto, nombre, texto, mio, fecha) VALUES (?,?,?,?,?,?,?)',
         k.id, nombre, contacto, k.fromMe ? '' : m.pushName || '', c.texto || '(archivo)', k.fromMe ? 1 : 0, fecha * 1000);
       if (r.rowsWritten) this.contar(nombre, 'mensajes');
@@ -283,7 +334,7 @@ export class Numeros extends DurableObject {
     this.sql.exec('DELETE FROM enviados WHERE fecha<?', Date.now() - 2 * DIA);
     this.sql.exec('DELETE FROM mensajes WHERE fecha<?', Date.now() - 7 * DIA);
     await this.entregar();
-    await this.entregarViejos().catch((e) => console.error('tandas', e.message));
+    await this.entregarViejos().catch((e) => mudo.error(e, 'tandas'));
     if (unidos.length || this.vivos.size) await this.ctx.storage.setAlarm(Date.now() + PULSO);
   }
 }
@@ -307,7 +358,7 @@ export class ParaElCrm extends WorkerEntrypoint {
     const r = await n.estado(a === 'sessions' ? b : a);
     if (!r) return di({ error: 'Ese número ya no está. Quítalo y agrégalo otra vez.' }, 404);
     if (a !== 'sessions') return r.qr ? di({ mimetype: 'image/svg+xml', data: btoa(r.qr) }) : di({ error: 'Todavía no hay código.' }, 404);
-    return di({ name: b, status: { CONECTADO: 'WORKING', QR: 'SCAN_QR_CODE' }[r.estado] || 'STARTING', tandas: r.tandas, paquetes: r.paquetes, chats: r.chats, falla: r.falla });
+    return di({ name: b, status: { CONECTADO: 'WORKING', QR: 'SCAN_QR_CODE' }[r.estado] || 'STARTING', tandas: r.tandas, paquetes: r.paquetes, chats: r.chats, etiquetados: r.etiquetados, sinchat: r.sinchat, falla: r.falla });
   }
 }
 
