@@ -30,6 +30,7 @@ jobs:
           node-version: 24
       # Sin ejecutar instaladores de terceros; los dos que hacen falta para publicar vienen ya listos.
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node pruebas/mensajes.mjs
       - run: node preparar.mjs
       - name: Publicar
         env:
