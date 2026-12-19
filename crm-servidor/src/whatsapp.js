@@ -68,13 +68,14 @@ const telefonoDe = (contacto) => (contacto.endsWith('@lid') ? '' : '+' + contact
 async function recibirTanda(env, sesion, { mensajes = [], nombres = {}, portada }) {
   const canal = await canalPor(env, 'whatsapp', sesion);
   if (!canal) return new Response('ok');
-  if (mensajes.length && (await filasDeHoy(env)) >= FILAS_DIA * (portada ? 1.7 : 1.5)) return new Response('cupo', { status: 429 });
+  if (mensajes.length && (await filasDeHoy(env)) >= FILAS_DIA * (portada ? 1.3 : 1.2)) return new Response('cupo', { status: 429 });
   let filas = 0;
   if (mensajes.length) filas += await guardarHistoria(env, canal, mensajes.map((m) => ({ ...m, nombre: telefonoDe(m.contacto), telefono: telefonoDe(m.contacto) })));
   const lista = Object.entries(nombres).map(([c, n]) => ({ c, n: [n, telefonoDe(c)].filter(Boolean).join(' · ') }));
   if (lista.length) {
-    filas += (await env.DB.prepare(`UPDATE conversaciones SET nombre=j.value->>'n', cambio=?3 FROM json_each(?2) j
-      WHERE canal_id=?1 AND ext_id=j.value->>'c' AND nombre IN ('', telefono)`).bind(canal.id, JSON.stringify(lista), Date.now()).run()).meta.rows_written || 0;
+    filas += (await env.DB.prepare(`WITH n AS MATERIALIZED (SELECT v.id, j.value->>'n' AS n FROM json_each(?2) j
+        CROSS JOIN conversaciones v ON v.canal_id=?1 AND v.ext_id=j.value->>'c' WHERE v.nombre IN ('', v.telefono))
+      UPDATE conversaciones SET nombre=n.n, cambio=?3 FROM n WHERE conversaciones.id=n.id`).bind(canal.id, JSON.stringify(lista), Date.now()).run()).meta.rows_written || 0;
   }
   const h = JSON.parse(canal.historia || '{}');
   await env.DB.prepare('UPDATE canales SET historia=? WHERE id=?').bind(JSON.stringify({ dia: hoy(), filas: (h.dia === hoy() ? h.filas || 0 : 0) + filas }), canal.id).run();

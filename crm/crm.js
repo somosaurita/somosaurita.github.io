@@ -304,7 +304,8 @@
     var texto = $('texto').value.trim(), id = abierta.id;
     if (!texto) return;
     trabajar($('enviar'), $('e-enviar'), function () {
-      return pedir('POST', 'enviar', { id: id, texto: texto }).then(function () {
+      return pedir('POST', 'enviar', { id: id, texto: texto }).then(function (r) {
+        if (r.aviso) avisar({ message: r.aviso });
         if (abierta && abierta.id === id) { $('texto').value = ''; return abrir(id); }
       });
     });
@@ -671,7 +672,12 @@
     }).catch(function (e) {
       // La llave guardada ya no sirve: se pide otra con la sesión de Somos Aurita.
       if (tenia && !repetida && !localStorage.getItem(LLAVE)) return entrar(true);
-      puerta(tenia ? '' : e.message);
+      if (!localStorage.getItem(LLAVE)) return puerta(tenia ? '' : e.message);
+      // La sesión sigue buena y lo que falla es el servidor: no se pide la clave, se reintenta solo.
+      puerta();
+      $('f-llave').hidden = true;
+      $('puerta-texto').textContent = e.message + ' Tu sesión sigue abierta: se reintenta solo.';
+      setTimeout(entrar, 20000);
     });
   }
   $('f-llave').onsubmit = function (ev) {

@@ -335,7 +335,7 @@ try {
     [{ messages: { data: [linea('H2', gente(1), pagB, '¿Siguen abiertos?', 60), linea('H1', pagB, gente(1), 'Hola', 70)] } }],
     [{ messages: { data: [linea('H4', gente(2), pagB, 'Quedo atenta', 40 * dia), linea('H3', pagB, gente(2), 'Buenas', 41 * dia)] } }]];
   await api(A, 'POST', 'conectar-meta', { marca: 'italiana', red: 'facebook', token: 'usuario', pagina: 'PAG_B' });
-  for (let i = 0; i < 6; i++) await reloj();
+  for (let i = 0; i < 6; i++) await otroDia();
   const viejos = (await api(A, 'GET', 'conversaciones?marca=italiana')).j, v1 = viejos.find((x) => x.nombre === 'Vieja 1'), v2 = viejos.find((x) => x.nombre === 'Vieja 2');
   const h2 = v2 && (await api(A, 'GET', 'conversacion?id=' + v2.id)).j.mensajes;
   ok(v1?.sin_leer === 1 && v1.espera > 0 && v1.ultimo_texto === '¿Siguen abiertos?', 'un chat reciente sin responder queda pendiente');
@@ -356,6 +356,25 @@ try {
     await api(A, 'POST', 'quitar-canal', { id: canal.id });
     ok(pedidos.at(-1).m === 'DELETE' && (await enviar(wa, 'x')).e === 404, 'al quitar un número se desconecta y no responde más');
   }
+
+  /* el día que se acaba el cupo gratis: la base lee, pero no guarda nada */
+  const sql = (t) => { writeFileSync(aqui + '.prueba/orden.sql', t); execSync(W + 'd1 execute aurita-crm --local --file .prueba/orden.sql' + comun, { ...opc, stdio: 'pipe' }); };
+  const lleno = ['sesiones', 'personas', 'conversaciones', 'mensajes', 'canales'].flatMap((t) => ['INSERT', 'UPDATE'].map((o) => [`lleno_${t}_${o}`, o, t]));
+  const igV = (await api(deAura, 'GET', 'conversaciones?tipo=instagram')).j[0];
+  sql(lleno.map(([k, o, t]) => `CREATE TRIGGER ${k} BEFORE ${o} ON ${t} BEGIN SELECT RAISE(ABORT, 'exceeded daily row write limit'); END;`).join('\n'));
+  await new Promise((r) => setTimeout(r, 1700));
+  ok((await api(deAura, 'GET', 'yo')).e === 200 && (await api(deAura, 'GET', 'conversacion?id=' + igV.id)).e === 200, 'sin cupo, el equipo sigue adentro y lee sus chats');
+  const sinGuardar = await enviar(igV, 'Sale aunque no se guarde');
+  ok(sinGuardar.e === 200 && sinGuardar.j.aviso.includes('sí salió') && pedidos.at(-1).c.message.text === 'Sale aunque no se guarde', 'sin cupo, una respuesta sale y avisa que no se repita');
+  const sinCupo = await api(deAura, 'POST', 'nota', { id: igV.id, texto: 'x' }), ficha = await api(deAura, 'POST', 'ficha', { id: igV.id, valor: 9 });
+  ok(sinCupo.e === 200 && ficha.e === 503 && ficha.j.error.includes('8 de la noche'), 'sin cupo, dice por qué no guarda y cuándo vuelve');
+  sql(lleno.map(([k]) => `DROP TRIGGER ${k};`).join('\n'));
+  /* al otro día se repasan los chats recientes */
+  sql(`UPDATE canales SET historia='{"fin":1,"dia":"2026-01-01"}' WHERE nombre='Página B'; DELETE FROM mensajes WHERE conv_id IN (SELECT v.id FROM conversaciones v JOIN canales c ON c.id=v.canal_id WHERE c.nombre='Página B');`);
+  const deB = async () => { const l = (await api(A, 'GET', 'conversaciones?marca=italiana&tipo=facebook')).j; let t = 0; for (const c of l) t += (await api(A, 'GET', 'conversacion?id=' + c.id)).j.mensajes.length; return t; };
+  const otroDia = () => fetch(S + '/cdn-cgi/handler/scheduled').then((r) => r.ok);
+  const vacio = await deB(); for (let i = 0; i < 6; i++) await otroDia();
+  ok(vacio === 0 && (await deB()) > 5, 'al otro día recupera solo lo que no se pudo guardar');
 } catch (e) { fallas++; console.log('FALLA ' + e.stack); }
 
 console.log(`\n${hechas} pruebas, ${fallas} fallas`);

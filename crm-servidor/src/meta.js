@@ -64,6 +64,11 @@ export async function revisar(env) {
   const canales = (await env.DB.prepare("SELECT * FROM canales WHERE activo=1 AND tipo IN ('facebook','instagram') ORDER BY id LIMIT 4").all()).results;
   const cupo = Math.max(1, Math.floor(POR_VUELTA / (canales.length || 1)));
   const dia = hoy();
+  // Cada día repasa los 100 chats más recientes, por si algo no se pudo guardar el día anterior.
+  for (const c of canales) {
+    const h = JSON.parse(c.historia || '{}');
+    if (h.fin && h.dia !== dia) c.historia = JSON.stringify({ hojas: 5 });
+  }
   const copias = canales.map((canal) => ({ canal, h: JSON.parse(canal.historia || '{}') }));
   // Primero la cuenta recién conectada; después, una página de cada cuenta por turnos.
   const atrasado = (await filasDeHoy(env)) < FILAS_DIA && (copias.filter(({ canal, h }) => !canal.falla && !h.fin)
@@ -104,7 +109,7 @@ async function copiarHistoria(env, canal, dia) {
   const lista = (j.data || []).flatMap((c) => (c.messages && c.messages.data) || []).filter((m) => m.id && m.from).map((m) => traducir(canal, m)).filter(Boolean);
   const filas = lista.length ? await guardarHistoria(env, canal, lista) : 0;
   const despues = j.paging && j.paging.next && j.paging.cursors && j.paging.cursors.after;
-  const sigue = { ...(despues ? { despues } : { fin: 1 }), vez: Date.now(), dia, filas: (h.dia === dia ? h.filas || 0 : 0) + filas };
+  const sigue = { ...(despues && h.hojas !== 1 ? { despues, ...(h.hojas && { hojas: h.hojas - 1 }) } : { fin: 1 }), vez: Date.now(), dia, filas: (h.dia === dia ? h.filas || 0 : 0) + filas };
   await env.DB.prepare('UPDATE canales SET historia=? WHERE id=?').bind(JSON.stringify(sigue), canal.id).run();
 }
 

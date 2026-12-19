@@ -154,11 +154,17 @@ const RUTAS = {
     } catch (e) {
       throw new Falla(502, 'No salió el mensaje. ' + e.message);
     }
+    // El mensaje ya salió: si no se pudo guardar, no se muestra como error, para que nadie lo mande dos veces.
+    try {
     await guardarMensaje(env, { id: c.canal_id }, { id, contacto: c.ext_id, entrante: false, texto, autor: u.nombre });
     // Si el aviso del propio mensaje llegó antes, igual queda el nombre de quien respondió.
     await env.DB.prepare("UPDATE mensajes SET autor=? WHERE conv_id=? AND ext_id=? AND autor=''").bind(u.nombre, c.id, id).run();
     // Un lead sin dueño queda con la primera persona que le responde.
     if (u.usuario) await env.DB.prepare("UPDATE conversaciones SET asignado=? WHERE id=? AND asignado=''").bind(u.usuario, c.id).run();
+    } catch (e) {
+      console.error(e.message);
+      return { ok: true, aviso: 'El mensaje sí salió, no lo mandes otra vez. Aparecerá aquí más tarde.' };
+    }
     return { ok: true };
   },
 
@@ -270,6 +276,7 @@ export default {
     try {
       r = await atender(req, env, ctx);
     } catch (e) {
+      if (/D1.*(limit|exceed)/is.test(e.message)) { console.error(e.message); e = new Falla(503, 'Se llenó el cupo gratis de hoy. Puedes leer los chats; guardar cambios vuelve a las 8 de la noche.'); }
       const clara = e instanceof Falla || /^(Meta|TikTok|WhatsApp|Falta)/.test(e.message);
       if (!clara) console.error(e.stack);
       r = Response.json({ error: clara ? e.message : 'Algo falló. Intenta de nuevo.' }, { status: e.estado || (clara ? 502 : 500) });

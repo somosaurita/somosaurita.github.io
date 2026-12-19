@@ -77,14 +77,14 @@ export async function persona(env, hash) {
       await env.DB.batch([
         env.DB.prepare('UPDATE personas SET activo=0 WHERE usuario=?').bind(u.usuario),
         env.DB.prepare('UPDATE sesiones SET activa=0 WHERE usuario=?').bind(u.usuario),
-      ]);
+      ]).catch((e) => console.error(e.message));
       return null;
     }
     marcas = hoy;
     await env.DB.batch([
       env.DB.prepare('UPDATE sesiones SET visto=? WHERE llave_hash=?').bind(Date.now(), hash),
       env.DB.prepare('UPDATE personas SET marcas=? WHERE usuario=?').bind(marcas.join(','), u.usuario),
-    ]);
+    ]).catch((e) => console.error(e.message)); // sin cupo para escribir, la persona igual entra y lee
   }
   const abiertas = u.abiertas.split(',');
   return { usuario: u.usuario, nombre: u.nombre, marcas: marcas.filter((m) => abiertas.includes(m)), admin: !!u.admin };
