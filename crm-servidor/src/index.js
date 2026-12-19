@@ -26,16 +26,19 @@ async function quien(env, req) {
   return u;
 }
 
+// Un WhatsApp es de quien lo atiende: nadie más del equipo lo ve, aunque todavía no tenga a nadie asignado.
+const SUYO = "(c.tipo<>'whatsapp' OR instr(','||c.atiende||',', ','||?||',')>0)";
+
 /** Lo que cada quien puede ver: su marca y, si no administra, sus leads y los que nadie atiende todavía. */
 function alcance(u) {
   const f = [`c.marca IN (${huecos(u.marcas)})`, 'c.activo=1'], v = [...u.marcas];
-  if (!u.admin) { f.push("v.asignado IN ('',?)"); v.push(u.usuario); }
+  if (!u.admin) { f.push("v.asignado IN ('',?)", SUYO); v.push(u.usuario, u.usuario); }
   return { f, v };
 }
 
 async function buscarConversacion(env, u, id) {
   const { f, v } = alcance(u);
-  const c = await env.DB.prepare(`SELECT v.*, c.tipo, c.marca, c.nombre AS canal, c.datos, c.ext_id AS canal_ext FROM conversaciones v
+  const c = await env.DB.prepare(`SELECT v.*, c.tipo, c.marca, c.nombre AS canal, c.datos, c.ext_id AS canal_ext, c.atiende FROM conversaciones v
     JOIN canales c ON c.id=v.canal_id WHERE v.id=? AND ${f.join(' AND ')}`).bind(Number(id), ...v).first();
   exigir(c, 404, 'No encontré esa conversación.');
   return c;
@@ -63,7 +66,7 @@ const RUTAS = {
     estados: ESTADOS,
     tiposPago: tarjetas.TIPOS,
     metodos: tarjetas.METODOS,
-    canales: (await env.DB.prepare(`SELECT id, marca, tipo, nombre, abrio, atiende, falla, etiquetas FROM canales WHERE activo=1 AND marca IN (${huecos(u.marcas)}) ORDER BY marca, tipo, nombre`).bind(...u.marcas).all()).results
+    canales: (await env.DB.prepare(`SELECT id, marca, tipo, nombre, abrio, atiende, falla, etiquetas FROM canales c WHERE activo=1 AND marca IN (${huecos(u.marcas)})${u.admin ? '' : ' AND ' + SUYO} ORDER BY marca, tipo, nombre`).bind(...u.marcas, ...(u.admin ? [] : [u.usuario])).all()).results
       .map((c) => ({ ...c, etiquetas: JSON.parse(c.etiquetas), atiende: c.atiende ? c.atiende.split(',') : [] })),
     equipo: (await env.DB.prepare('SELECT usuario, nombre, marcas FROM personas WHERE activo=1 ORDER BY nombre').all()).results
       .map((x) => ({ ...x, marcas: x.marcas.split(',') })).filter((x) => x.marcas.some((m) => u.marcas.includes(m))),
@@ -98,7 +101,7 @@ const RUTAS = {
   },
 
   'GET conversacion': async (env, u, p) => {
-    const { datos, canal_ext, ext_id, ...c } = await buscarConversacion(env, u, p.get('id'));
+    const { datos, canal_ext, ext_id, atiende, ...c } = await buscarConversacion(env, u, p.get('id'));
     return { ...c, etiquetas: JSON.parse(c.etiquetas), mensajes: await ultimos(env, c.id, 80), notas: await notasDe(env, 'lead', c.id) };
   },
 
@@ -116,6 +119,7 @@ const RUTAS = {
     exigir(ETAPAS.includes(n.etapa), 400, 'Esa etapa no existe.');
     const valor = b.valor === undefined ? c.valor : Number(b.valor);
     exigir(valor >= 0 && valor < 1e7, 400, 'Revisa el monto.');
+    if (n.asignado && n.asignado !== c.asignado && c.tipo === 'whatsapp') exigir(c.atiende.split(',').includes(n.asignado), 400, 'Ese chat es de un WhatsApp que esa persona no atiende. Primero agrégala en «Quién atiende».');
     if (n.asignado && n.asignado !== c.asignado) exigir(await atiendeMarca(env, n.asignado, c.marca), 400, 'Esa persona no atiende esta marca.');
     await env.DB.prepare('UPDATE conversaciones SET etapa=?, estado=?, asignado=?, nombre=?, telefono=?, correo=?, valor=?, cambio=? WHERE id=?')
       .bind(n.etapa, n.estado, n.asignado, n.nombre, n.telefono, n.correo, valor, Date.now(), c.id).run();

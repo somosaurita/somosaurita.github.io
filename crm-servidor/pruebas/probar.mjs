@@ -212,8 +212,8 @@ try {
   /* bandeja */
   const todas = (await api(A, 'GET', 'conversaciones')).j, deA = (await api(deAura, 'GET', 'conversaciones')).j, deI = (await api(deIta, 'GET', 'conversaciones')).j;
   ok(todas.length === 8, 'guarda 8 conversaciones, sin grupos, estados ni cuentas ajenas (' + todas.length + ')');
-  ok(deA.length === 6 && deA.every((c) => c.marca === 'aura'), 'AURA ve solo AURA');
-  ok(deI.length === 2 && deI.every((c) => c.marca === 'italiana'), 'Italiana ve solo Italiana');
+  ok(deA.length === 4 && deA.every((c) => c.marca === 'aura' && c.tipo !== 'whatsapp'), 'AURA ve solo AURA, y ningún WhatsApp sin asignar');
+  ok(deI.length === 1 && deI.every((c) => c.marca === 'italiana'), 'Italiana ve solo Italiana');
   ok((await api(deIta, 'GET', 'conversaciones?marca=aura')).j.length === 0, 'el filtro no abre la otra marca');
   ok((await api(deAura, 'GET', 'conversacion?id=' + deI[0].id)).e === 404, 'nadie abre una conversación de otra marca');
   ok((await api(deAura, 'POST', 'enviar', { id: deI[0].id, texto: 'x' })).e === 404, 'nadie responde en otra marca');
@@ -233,6 +233,19 @@ try {
   ok(salida.autor === 'Vendedor Aura' && !salida.entrante, 'queda quién respondió');
   await porMeta(aviso('instagram', 'IG_A', 'ig-1', 'salida-' + n, '¡Hola! Te confirmo enseguida', { is_echo: true }));
   ok((await api(deAura, 'GET', 'conversacion?id=' + ig.id)).j.mensajes.length === 2, 'el eco de la respuesta no se duplica');
+  ok((await enviar(wa, 'Claro')).e === 404, 'nadie responde desde un WhatsApp que no atiende');
+  /* dos números de la misma marca, uno de cada vendedor: ninguno ve nada del otro */
+  const numA = (await api(A, 'GET', 'yo')).j.canales.find((c) => c.nombre === 'Ventas 2').id, numB = (await api(A, 'GET', 'yo')).j.canales.find((c) => c.nombre === 'Ventas 1').id;
+  await api(delJefe, 'POST', 'canal', { id: numA, atiende: ['vendeaura'] }); await api(delJefe, 'POST', 'canal', { id: numB, atiende: ['vende2'] });
+  const wb = de('whatsapp', (c) => c.canal === 'Ventas 1');
+  const deQuien = async (k) => (await api(k, 'GET', 'conversaciones?tipo=whatsapp')).j.map((c) => c.canal).join();
+  ok((await deQuien(deAura)) === 'Ventas 2' && (await deQuien(de2)) === 'Ventas 1', 'cada vendedor ve solo los chats de su WhatsApp');
+  const ajeno = [];
+  for (const [k, c] of [[deAura, wb], [de2, wa]]) ajeno.push((await api(k, 'GET', 'conversacion?id=' + c.id)).e, (await api(k, 'POST', 'enviar', { id: c.id, texto: 'x' })).e, (await api(k, 'POST', 'nota', { id: c.id, texto: 'x' })).e, (await api(k, 'POST', 'sugerir', { id: c.id })).e, (await api(k, 'POST', 'ficha', { id: c.id, valor: 1 })).e, (await api(k, 'POST', 'leido', { id: c.id })).e);
+  ok(ajeno.every((x) => x === 404), 'ni abriéndolo por su número se llega al chat de otro');
+  ok((await api(deAura, 'GET', 'yo')).j.canales.every((c) => c.nombre !== 'Ventas 1') && (await api(deAura, 'GET', 'conversaciones?canal=' + numB)).j.length === 0 && (await api(deAura, 'GET', 'tablero?dias=30')).j.every((x) => x.canal !== 'Ventas 1'), 'tampoco aparece en los filtros ni en el tablero');
+  ok((await api(deAura, 'POST', 'ficha', { id: wa.id, asignado: 'vende2' })).e === 400, 'un chat no se pasa a quien no atiende ese número');
+  ok((await api(delJefe, 'GET', 'conversaciones?tipo=whatsapp')).j.length === 3, 'quien administra ve todos los números');
   ok((await enviar(wa, 'Claro')).e === 200 && pedidos.at(-1).c.session === numeros[1], 'responde desde el número que recibió el mensaje');
   ok((await enviar(tt, 'En la web')).e === 200 && pedidos.at(-1).h['access-token'] === 'tt2', 'TikTok: renueva la clave vencida y responde');
   const mala = await enviar(de('instagram', (c) => c.ultimo_texto === 'mensaje viejo'), 'hola');

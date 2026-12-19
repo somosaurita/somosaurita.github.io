@@ -65,10 +65,10 @@ async function recibirEtiquetas(env, sesion, { etiquetas = [], chats = {}, solos
 const telefonoDe = (contacto) => (contacto.endsWith('@lid') ? '' : '+' + contacto.split('@')[0].split(':')[0]);
 
 /** Una tanda de chats anteriores. Con el cupo del día gastado contesta 429 y WhatsApp la vuelve a mandar después. */
-async function recibirTanda(env, sesion, { mensajes = [], nombres = {} }) {
+async function recibirTanda(env, sesion, { mensajes = [], nombres = {}, portada }) {
   const canal = await canalPor(env, 'whatsapp', sesion);
   if (!canal) return new Response('ok');
-  if (mensajes.length && (await filasDeHoy(env)) >= FILAS_DIA * 1.5) return new Response('cupo', { status: 429 });
+  if (mensajes.length && (await filasDeHoy(env)) >= FILAS_DIA * (portada ? 1.7 : 1.5)) return new Response('cupo', { status: 429 });
   let filas = 0;
   if (mensajes.length) filas += await guardarHistoria(env, canal, mensajes.map((m) => ({ ...m, nombre: telefonoDe(m.contacto), telefono: telefonoDe(m.contacto) })));
   const lista = Object.entries(nombres).map(([c, n]) => ({ c, n: [n, telefonoDe(c)].filter(Boolean).join(' · ') }));
