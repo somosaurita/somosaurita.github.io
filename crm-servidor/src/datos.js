@@ -21,6 +21,34 @@ export async function guardarMensaje(env, canal, m) {
   return { conv: conv.id, sinNombre: !conv.nombre && !m.nombre };
 }
 
+/**
+ * Guarda de una vez muchos mensajes anteriores y devuelve cuántas filas escribió.
+ * Lo que lleva más de una semana sin respuesta entra como leído: no es trabajo pendiente de hoy.
+ */
+export async function guardarHistoria(env, canal, lista) {
+  const ahora = Date.now(), chats = new Map();
+  for (const m of [...lista].sort((a, b) => a.fecha - b.fecha)) {
+    const c = chats.get(m.contacto) || { contacto: m.contacto, nombre: '', creado: m.fecha, espera: 0, sinLeer: 0 };
+    chats.set(m.contacto, Object.assign(c, {
+      nombre: c.nombre || m.nombre || '', ultimo: m.fecha, texto: (m.texto || (m.adjunto ? '[archivo]' : '[mensaje no compatible]')).slice(0, 140),
+      espera: m.entrante ? c.espera || m.fecha : 0, sinLeer: m.entrante ? c.sinLeer + 1 : 0,
+    }));
+  }
+  for (const c of chats.values()) if (c.ultimo < ahora - 7 * 86400000) c.espera = c.sinLeer = 0;
+  const a = await env.DB.prepare(`INSERT INTO conversaciones (canal_id, ext_id, nombre, etapa, creado, ultimo, ultimo_texto, espera, sin_leer, cambio)
+      SELECT ?1, value->>'contacto', value->>'nombre', 'Lead entrante', value->>'creado', value->>'ultimo', value->>'texto', value->>'espera', value->>'sinLeer', ?3 FROM json_each(?2) WHERE true
+      ON CONFLICT (canal_id, ext_id) DO UPDATE SET creado = MIN(creado, excluded.creado), cambio = excluded.cambio,
+        ultimo_texto = CASE WHEN excluded.ultimo > ultimo THEN excluded.ultimo_texto ELSE ultimo_texto END,
+        espera = CASE WHEN excluded.ultimo > ultimo THEN excluded.espera ELSE espera END,
+        sin_leer = CASE WHEN excluded.ultimo > ultimo THEN excluded.sin_leer ELSE sin_leer END, ultimo = MAX(ultimo, excluded.ultimo)`)
+    .bind(canal.id, JSON.stringify([...chats.values()]), ahora).run();
+  const b = await env.DB.prepare(`INSERT OR IGNORE INTO mensajes (conv_id, ext_id, entrante, texto, adjunto, fecha)
+      SELECT v.id, j.value->>'id', j.value->>'entrante', IFNULL(j.value->>'texto',''), j.value->>'adjunto', j.value->>'fecha'
+      FROM json_each(?2) j JOIN conversaciones v ON v.canal_id=?1 AND v.ext_id=j.value->>'contacto'`)
+    .bind(canal.id, JSON.stringify(lista)).run();
+  return (a.meta.rows_written || 0) + (b.meta.rows_written || 0);
+}
+
 /** Un lead nuevo pasa a quien atiende esa cuenta; si son varios, les toca uno a cada uno por turnos. */
 async function repartir(env, canal, contacto) {
   const { turno } = await env.DB.prepare('UPDATE canales SET turno=turno+1 WHERE id=? RETURNING turno').bind(canal.id).first();
@@ -39,5 +67,5 @@ export const canalPor = (env, tipo, ext) =>
 
 export const guardarCanal = (env, marca, tipo, nombre, ext, datos) =>
   env.DB.prepare(`INSERT INTO canales (marca, tipo, nombre, ext_id, datos, creado) VALUES (?,?,?,?,?,?)
-    ON CONFLICT (tipo, ext_id) DO UPDATE SET marca=excluded.marca, nombre=excluded.nombre, datos=excluded.datos, activo=1, falla=''`)
+    ON CONFLICT (tipo, ext_id) DO UPDATE SET marca=excluded.marca, nombre=excluded.nombre, datos=excluded.datos, activo=1, falla='', historia=''`)
     .bind(marca, tipo, nombre, String(ext), datos, Date.now()).run();

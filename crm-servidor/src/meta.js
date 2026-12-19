@@ -1,6 +1,6 @@
 // Instagram y Facebook Messenger por la vía oficial de Meta.
 import { hmac, iguales, cifrar, descifrar } from './cripto.js';
-import { guardarMensaje, guardarCanal, canalPor } from './datos.js';
+import { guardarMensaje, guardarHistoria, guardarCanal, canalPor } from './datos.js';
 
 const api = (env) => env.META_API || 'https://graph.facebook.com/v27.0';
 
@@ -55,43 +55,69 @@ async function ponerNombre(env, canal, contacto, conv) {
   if (nombre) await env.DB.prepare("UPDATE conversaciones SET nombre=?, cambio=? WHERE id=? AND nombre=''").bind(nombre, Date.now(), conv).run();
 }
 
-const CAMPOS = 'messages.limit(5){id,message,created_time,from,to,attachments{image_data,video_data,file_url}}';
+const CAMPOS = (n) => encodeURIComponent(`messages.limit(${n}){id,message,created_time,from,to,attachments{image_data,video_data,file_url}}`);
 // El plan gratis permite 50 consultas por vuelta: lo que no quepa entra en la siguiente.
-const POR_VUELTA = 6;
+const POR_VUELTA = 5;
+// Y 100 mil filas escritas al día para todo el CRM: la copia de chats viejos usa como mucho la mitad.
+const FILAS_DIA = 50000;
 
 /** Cada minuto pregunta por los chats más recientes y guarda solo lo que falta. */
 export async function revisar(env) {
   const canales = (await env.DB.prepare("SELECT * FROM canales WHERE activo=1 AND tipo IN ('facebook','instagram') ORDER BY id LIMIT 4").all()).results;
   const cupo = Math.max(1, Math.floor(POR_VUELTA / (canales.length || 1)));
+  const dia = new Date().toISOString().slice(0, 10);
+  const atrasado = canales.find((c) => {
+    const h = JSON.parse(c.historia || '{}');
+    return !c.falla && !h.fin && (h.dia !== dia || h.filas < FILAS_DIA);
+  });
   await Promise.all(canales.map(async (canal) => {
     let falla = '';
-    try { await leerCanal(env, canal, cupo); } catch (e) { falla = e.message.slice(0, 200); console.error(canal.nombre, falla); }
+    try {
+      await leerCanal(env, canal, cupo);
+      if (canal === atrasado) await copiarHistoria(env, canal, dia);
+    } catch (e) { falla = e.message.slice(0, 200); console.error(canal.nombre, falla); }
     if (falla !== canal.falla) await env.DB.prepare('UPDATE canales SET falla=? WHERE id=?').bind(falla, canal.id).run();
   }));
 }
 
-async function leerCanal(env, canal, cupo) {
+async function chats(env, canal, resto) {
   const { token, sistema } = await descifrar(env.CRM_SECRETO, canal.datos);
   // Con la clave de la página, Meta no entrega los chats de Instagram (error 2534084, 19-dic-2026).
   if (canal.tipo === 'instagram' && !sistema) throw new Error('Falta la clave de Instagram.');
-  const red = canal.tipo === 'instagram' ? 'instagram' : 'messenger';
-  const j = await pedir(env, '/' + canal.ext_id + '/conversations?limit=15&platform=' + red + '&fields=' + encodeURIComponent(CAMPOS), token);
+  return pedir(env, '/' + canal.ext_id + '/conversations?platform=' + (canal.tipo === 'instagram' ? 'instagram' : 'messenger') + resto, token);
+}
+
+/** Pasa un mensaje de Meta al formato del CRM; nada si no se sabe con quién es el chat. */
+function traducir(canal, m) {
+  const entrante = !(m.from.id === canal.ext_id || (!!m.from.username && '@' + m.from.username === canal.nombre));
+  const otro = entrante ? m.from : ((m.to && m.to.data) || [])[0];
+  const a = ((m.attachments && m.attachments.data) || [])[0];
+  return otro && {
+    id: m.id, contacto: otro.id, entrante, fecha: Date.parse(m.created_time.replace('+0000', 'Z')), texto: m.message,
+    nombre: otro.username ? '@' + otro.username : otro.name,
+    adjunto: (a && ((a.image_data && a.image_data.url) || (a.video_data && a.video_data.url) || a.file_url)) || '',
+  };
+}
+
+/** Copia una página de chats anteriores por vuelta, hasta llegar al primero. */
+async function copiarHistoria(env, canal, dia) {
+  const h = JSON.parse(canal.historia || '{}');
+  const j = await chats(env, canal, '&limit=20&fields=' + CAMPOS(10) + (h.despues ? '&after=' + encodeURIComponent(h.despues) : ''));
+  const lista = (j.data || []).flatMap((c) => (c.messages && c.messages.data) || []).filter((m) => m.id && m.from).map((m) => traducir(canal, m)).filter(Boolean);
+  const filas = lista.length ? await guardarHistoria(env, canal, lista) : 0;
+  const despues = j.paging && j.paging.next && j.paging.cursors && j.paging.cursors.after;
+  const sigue = despues ? { despues, dia, filas: (h.dia === dia ? h.filas : 0) + filas } : { fin: 1 };
+  await env.DB.prepare('UPDATE canales SET historia=? WHERE id=?').bind(JSON.stringify(sigue), canal.id).run();
+}
+
+async function leerCanal(env, canal, cupo) {
+  const j = await chats(env, canal, '&limit=15&fields=' + CAMPOS(5));
   const lista = (j.data || []).flatMap((c) => (c.messages && c.messages.data) || []).filter((m) => m.id && m.from);
-  if (!lista.length && ((j.data || []).length || red === 'instagram')) throw new Error('Meta no entregó ningún mensaje.');
+  if (!lista.length && ((j.data || []).length || canal.tipo === 'instagram')) throw new Error('Meta no entregó ningún mensaje.');
   if (!lista.length) return;
   const ya = new Set((await env.DB.prepare(`SELECT ext_id FROM mensajes WHERE ext_id IN (${lista.map(() => '?').join(',')})`).bind(...lista.map((m) => m.id)).all()).results.map((x) => x.ext_id));
-  const propio = (x) => x.id === canal.ext_id || (!!x.username && '@' + x.username === canal.nombre);
-  const nuevos = lista.filter((m) => !ya.has(m.id)).map((m) => ({ ...m, fecha: Date.parse(m.created_time.replace('+0000', 'Z')) })).sort((a, b) => a.fecha - b.fecha);
-  for (const m of nuevos.slice(0, cupo)) {
-    const entrante = !propio(m.from), otro = entrante ? m.from : ((m.to && m.to.data) || [])[0];
-    if (!otro) continue;
-    const a = ((m.attachments && m.attachments.data) || [])[0];
-    await guardarMensaje(env, canal, {
-      id: m.id, contacto: otro.id, entrante, fecha: m.fecha, texto: m.message,
-      nombre: otro.username ? '@' + otro.username : otro.name,
-      adjunto: (a && ((a.image_data && a.image_data.url) || (a.video_data && a.video_data.url) || a.file_url)) || '',
-    });
-  }
+  const nuevos = lista.filter((m) => !ya.has(m.id)).map((m) => traducir(canal, m)).filter(Boolean).sort((a, b) => a.fecha - b.fecha);
+  for (const m of nuevos.slice(0, cupo)) await guardarMensaje(env, canal, m);
 }
 
 export async function enviar(env, datos, contacto, texto) {

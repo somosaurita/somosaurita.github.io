@@ -50,7 +50,7 @@ const falso = createServer((q, r) => {
       { id: 'PAG_A', name: 'Página A', access_token: 'tok-a', instagram_business_account: { id: 'IG_A', username: 'marca.a' } },
       { id: 'PAG_B', name: 'Página B', access_token: 'tok-b' }] });
     const cuenta = { 'Bearer tok-a': 'PAG_A', 'Bearer tok-b': 'PAG_B', 'Bearer sistema': 'IG_A' }[q.headers.authorization];
-    if (p.endsWith('/conversations')) return chats[cuenta] === null ? di({ error: { message: 'clave vencida' } }, 400) : di({ data: chats[cuenta] || [] });
+    if (p.endsWith('/conversations')) return chats[cuenta] === null ? di({ error: { message: 'clave vencida' } }, 400) : di(Array.isArray(chats[cuenta]?.[0]) ? { data: chats[cuenta][+u.searchParams.get('after') || 0], paging: chats[cuenta][(+u.searchParams.get('after') || 0) + 1] ? { next: 'x', cursors: { after: String((+u.searchParams.get('after') || 0) + 1) } } : {} } : { data: chats[cuenta] || [] });
     if (p === '/meta/me/assigned_instagram_accounts') return q.headers.authorization === 'Bearer sistema' ? di({ data: [{ id: 'IG_A', username: 'marca.a' }] }) : di({ error: { message: 'campo no existe' } }, 400);
     if (p.endsWith('/subscribed_apps')) return di({ success: true });
     if (p === '/meta/me/messages' || p === '/meta/IG_A/messages') return c.recipient.id === 'ig-vencido' ? di({ error: { message: 'ventana vencida' } }, 400) : di({ message_id: 'salida-' + ++n });
@@ -285,6 +285,21 @@ try {
   delete chats.PAG_A; delete chats.PAG_B;
   await reloj();
   ok(!(await api(A, 'GET', 'yo')).j.canales.some((c) => c.falla), 'quita el aviso cuando la cuenta vuelve');
+
+  // Chats anteriores: 2 páginas, una por vuelta. La cuenta se conecta de nuevo para empezar de cero.
+  const pagB = { id: 'PAG_B', name: 'Página B' }, gente = (i) => ({ id: 'vieja-' + i, name: 'Vieja ' + i }), dia = 1440;
+  chats.PAG_B = [
+    [{ messages: { data: [linea('H2', gente(1), pagB, '¿Siguen abiertos?', 60), linea('H1', pagB, gente(1), 'Hola', 70)] } }],
+    [{ messages: { data: [linea('H4', gente(2), pagB, 'Quedo atenta', 40 * dia), linea('H3', pagB, gente(2), 'Buenas', 41 * dia)] } }]];
+  await api(A, 'POST', 'conectar-meta', { marca: 'italiana', red: 'facebook', token: 'usuario', pagina: 'PAG_B' });
+  for (let i = 0; i < 6; i++) await reloj();
+  const viejos = (await api(A, 'GET', 'conversaciones?marca=italiana')).j, v1 = viejos.find((x) => x.nombre === 'Vieja 1'), v2 = viejos.find((x) => x.nombre === 'Vieja 2');
+  const h2 = v2 && (await api(A, 'GET', 'conversacion?id=' + v2.id)).j.mensajes;
+  ok(v1?.sin_leer === 1 && v1.espera > 0 && v1.ultimo_texto === '¿Siguen abiertos?', 'un chat reciente sin responder queda pendiente');
+  ok(h2?.length === 2 && v2.sin_leer === 0 && v2.espera === 0 && v2.ultimo_texto === 'Quedo atenta' && v2.creado < v2.ultimo, 'copia los chats anteriores de todas las páginas sin marcarlos pendientes');
+  const pedidas = pedidos.length;
+  await reloj();
+  ok(pedidos.slice(pedidas).filter((x) => x.p.endsWith('/conversations')).length === 3, 'al terminar la copia no la repite');
 
     await api(A, 'POST', 'quitar-canal', { id: canal.id });
     ok(pedidos.at(-1).m === 'DELETE' && (await enviar(wa, 'x')).e === 404, 'al quitar un número se desconecta y no responde más');
