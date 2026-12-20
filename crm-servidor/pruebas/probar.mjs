@@ -53,6 +53,9 @@ const falso = createServer((q, r) => {
     if (p === '/meta/cdn/nueva.jpg') { r.writeHead(200, { 'content-type': 'image/jpeg' }); return r.end('foto-meta'); }
     if (p === '/meta/cdn/nota.mp4') { r.writeHead(200, { 'content-type': 'audio/mp4' }); return r.end('audio-meta'); }
     if (p === '/meta/mArch') return di({ attachments: { data: [{ image_data: { url: FALSO + '/meta/cdn/nueva.jpg' } }, { video_data: { url: FALSO + '/meta/cdn/nota.mp4' } }] } });
+    if (p === '/meta/vHist') return di({ story: { mention: { link: '', id: '1' } }, is_unsupported: false });
+    if (p === '/meta/vComp') return di({ shares: { data: [{ link: 'https://www.facebook.com/x' }] } });
+    if (p === '/meta/vNada') return di({ is_unsupported: true });
     if (p.startsWith('/waha/api/archivo/')) {
       const [cuerpo, tipo] = ARCHIVOS[decodeURIComponent(p.split('/')[5])] || [];
       if (!cuerpo) return di({ error: 'ya no está' }, 404);
@@ -307,6 +310,11 @@ try {
   await porMeta(aviso('instagram', 'IG_A', 'ig-1', 'mArch', undefined, { attachments: [{ type: 'image', payload: { url: FALSO + '/meta/cdn/vence.jpg' } }, { type: 'audio', payload: { url: FALSO + '/meta/cdn/nota.mp4' } }] }));
   const deIg = (await api(deAura, 'GET', 'conversacion?id=' + ig.id)).j.mensajes.find((m) => m.archivos.length === 2);
   ok(deIg?.archivos.map((x) => x.tipo).join() === 'image,audio' && (await (await fetch(deIg.archivos[1].url)).text()) === 'audio-meta' && (await (await fetch(deIg.archivos[0].url)).text()) === 'foto-meta', 'Instagram: abre todos los archivos del mensaje y renueva los que vencieron');
+  for (const x of ['vHist', 'vComp', 'vNada']) await porMeta(aviso('instagram', 'IG_A', 'ig-1', x, undefined));
+  const sinTexto = (await api(deAura, 'GET', 'conversaciones?tipo=instagram')).j.find((c) => c.id === ig.id).ultimo_texto;
+  await fetch(S + '/cdn-cgi/handler/scheduled');
+  const raros = (await api(deAura, 'GET', 'conversacion?id=' + ig.id)).j.mensajes.slice(-3).map((m) => m.archivos[0]);
+  ok(sinTexto === '[mensaje no compatible]' && raros[0].nombre.includes('historia') && raros[1].tipo === 'enlace' && raros[1].url === 'https://www.facebook.com/x' && raros[2].nombre.includes('app de Instagram') && !(await api(deAura, 'GET', 'conversaciones?tipo=instagram')).j.find((c) => c.id === ig.id).ultimo_texto.includes('compatible'), 'explica los mensajes que Instagram no entrega completos');
   await enviar(ig, 'Gracias'); await enviar(wa, 'Recibido');
   ok((await enviar(tt, 'En la web')).e === 200 && pedidos.at(-1).h['access-token'] === 'tt2', 'TikTok: renueva la clave vencida y responde');
   const mala = await enviar(de('instagram', (c) => c.ultimo_texto === 'mensaje viejo'), 'hola');

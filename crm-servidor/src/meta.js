@@ -1,6 +1,6 @@
 // Instagram y Facebook Messenger por la vía oficial de Meta.
 import { hmac, iguales, cifrar, descifrar } from './cripto.js';
-import { guardarMensaje, guardarHistoria, guardarCanal, canalPor, FILAS_DIA, filasDeHoy, hoy } from './datos.js';
+import { guardarMensaje, guardarHistoria, guardarCanal, canalPor, queEs, FILAS_DIA, filasDeHoy, hoy } from './datos.js';
 
 const api = (env) => env.META_API || 'https://graph.facebook.com/v27.0';
 
@@ -54,12 +54,13 @@ async function ponerNombre(env, canal, contacto, conv) {
   if (nombre) await env.DB.prepare("UPDATE conversaciones SET nombre=?, cambio=? WHERE id=? AND nombre=''").bind(nombre, Date.now(), conv).run();
 }
 
-const CAMPOS = (n) => encodeURIComponent(`messages.limit(${n}){id,message,created_time,from,to,attachments{image_data,video_data,file_url}}`);
+const CAMPOS = (n) => encodeURIComponent(`messages.limit(${n}){id,message,created_time,from,to,${CAMPOS_ADJUNTOS}}`);
 // El plan gratis permite 50 consultas por vuelta: lo que no quepa entra en la siguiente.
 const POR_VUELTA = 5;
 
 /** Cada minuto pregunta por los chats más recientes y guarda solo lo que falta. */
 export async function revisar(env) {
+  await completarVacios(env).catch((e) => console.error('vacíos', e.message));
   const canales = (await env.DB.prepare("SELECT * FROM canales WHERE activo=1 AND tipo IN ('facebook','instagram') ORDER BY id LIMIT 4").all()).results;
   const cupo = Math.max(1, Math.floor(POR_VUELTA / (canales.length || 1)));
   const dia = hoy();
@@ -91,7 +92,44 @@ async function chats(env, canal, resto) {
 
 // El tipo va al final de la dirección, después de «#»: así la pantalla sabe si es foto, audio o video antes de abrirlo.
 const conTipo = (url, tipo) => url.split('#')[0] + (['image', 'video', 'audio', 'file'].includes(tipo) ? '#' + tipo : '');
-const adjuntosDe = (m) => ((m.attachments && m.attachments.data) || []).map((a) => (a.image_data && a.image_data.url ? conTipo(a.image_data.url, 'image') : a.video_data && a.video_data.url ? conTipo(a.video_data.url, 'video') : a.file_url ? conTipo(a.file_url) : '')).filter(Boolean).join('\n');
+const CAMPOS_ADJUNTOS = 'attachments{image_data,video_data,file_url},shares{link},story,is_unsupported';
+
+/** Todo lo que trae un mensaje además del texto, una cosa por línea: direcciones, o «nota:» cuando solo se puede contar qué fue. */
+function adjuntosDe(m) {
+  const de = (x) => (x && x.data) || [], l = [];
+  for (const a of de(m.attachments)) {
+    if (a.image_data && a.image_data.url) l.push(conTipo(a.image_data.url, 'image'));
+    else if (a.video_data && a.video_data.url) l.push(conTipo(a.video_data.url, 'video'));
+    else if (a.file_url) l.push(conTipo(a.file_url));
+  }
+  // Lo compartido puede ser el archivo mismo o la página de la publicación.
+  for (const a of de(m.shares)) if (/^https:/.test(a.link || '')) l.push(/(fbcdn\.net|fbsbx\.com|cdninstagram\.com)$/.test(new URL(a.link).hostname) ? conTipo(a.link) : a.link.split('#')[0] + '#enlace');
+  const s = m.story && (m.story.mention || m.story.reply_to);
+  if (s) l.push(/^https:/.test(s.link || '') ? conTipo(s.link) : 'nota:' + (m.story.mention ? 'Te mencionó en su historia' : 'Respondió a tu historia') + '. La historia ya venció');
+  return l.join('\n');
+}
+
+/** Los mensajes que llegaron sin decir qué traen se le preguntan a Meta uno por uno; si ella tampoco lo dice, se avisa dónde verlo. */
+async function completarVacios(env) {
+  const l = (await env.DB.prepare(`SELECT m.id, m.ext_id, m.conv_id, c.tipo, c.datos FROM mensajes m INDEXED BY msg_vacio JOIN conversaciones v ON v.id=m.conv_id JOIN canales c ON c.id=v.canal_id
+    WHERE m.texto='' AND m.adjunto='' ORDER BY m.id DESC LIMIT 25`).all()).results;
+  if (!l.length) return;
+  const hecho = {}, resumen = {};
+  await Promise.all(l.map(async (m) => {
+    const red = { instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok' }[m.tipo];
+    let x = '';
+    if (m.tipo !== 'tiktok') {
+      try { x = adjuntosDe(await pedir(env, '/' + encodeURIComponent(m.ext_id) + '?fields=' + encodeURIComponent(CAMPOS_ADJUNTOS), (await descifrar(env.CRM_SECRETO, m.datos)).token)); }
+      catch (e) { if (!/does not exist|unsupported get/i.test(e.message)) return console.error('vacío', e.message); } // una falla de paso se intenta otra vez
+    }
+    hecho[m.id] = x || 'nota:' + red + ' no deja ver este mensaje desde aquí. Ábrelo en la app de ' + red;
+  }));
+  for (const m of l) if (hecho[m.id] && !resumen[m.conv_id]) resumen[m.conv_id] = queEs(hecho[m.id]).slice(0, 140);
+  await env.DB.batch([
+    env.DB.prepare('UPDATE mensajes SET adjunto=j.value FROM json_each(?) j WHERE mensajes.id=CAST(j.key AS INTEGER)').bind(JSON.stringify(hecho)),
+    env.DB.prepare("UPDATE conversaciones SET cambio=?2, ultimo_texto=CASE WHEN ultimo_texto='[mensaje no compatible]' THEN j.value ELSE ultimo_texto END FROM json_each(?1) j WHERE conversaciones.id=CAST(j.key AS INTEGER)").bind(JSON.stringify(resumen), Date.now()),
+  ]);
+}
 
 /** Las direcciones de Meta vencen: si la guardada ya no abre, se pide una nueva con el número del mensaje. */
 export async function archivo(env, m, n, rango) {
@@ -106,18 +144,9 @@ export async function archivo(env, m, n, rango) {
   const ya = await traer(m.adjunto);
   if (ya) return ya;
   const { token } = await descifrar(env.CRM_SECRETO, m.datos);
-  const lista = adjuntosDe(await pedir(env, '/' + encodeURIComponent(m.ext_id) + '?fields=' + encodeURIComponent('attachments{image_data,video_data,file_url}'), token).catch(() => ({})));
+  const lista = adjuntosDe(await pedir(env, '/' + encodeURIComponent(m.ext_id) + '?fields=' + encodeURIComponent(CAMPOS_ADJUNTOS), token).catch(() => ({})));
   if (lista) await env.DB.prepare('UPDATE mensajes SET adjunto=? WHERE id=?').bind(lista, m.id).run().catch(() => {});
   return (await traer(lista)) || new Response('', { status: 404 });
-}
-
-/** Temporal: qué campos entrega Meta de un mensaje. Solo nombres de campos y tipos, nunca el contenido. */
-export async function forma(env, m) {
-  const { token } = await descifrar(env.CRM_SECRETO, m.datos), s = {};
-  const ver = (x) => (Array.isArray(x) ? x.map(ver) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, ver(v)])) : typeof x === 'string' && /^https/.test(x) ? new URL(x).hostname : typeof x);
-  for (const f of ['attachments', 'attachments{image_data,video_data,file_url}', 'shares', 'story', 'is_unsupported', 'sticker', 'reactions'])
-    s[f] = await pedir(env, '/' + encodeURIComponent(m.ext_id) + '?fields=' + encodeURIComponent(f), token).then((j) => (f === 'is_unsupported' ? j : ver(j)), (e) => e.message.slice(0, 160));
-  return { adjunto: m.adjunto ? new URL(m.adjunto.split('\n')[0]).hostname : '', id: undefined, ...s };
 }
 
 /** Pasa un mensaje de Meta al formato del CRM; nada si no se sabe con quién es el chat. */

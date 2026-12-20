@@ -292,31 +292,34 @@
   /* Una foto, un audio, un video o un documento dentro del chat. Si no se puede mostrar, queda el enlace para abrirlo. */
   function pieza(x, alCargar) {
     if (x.tipo === 'telefono') return crear('em', 'archivo', 'Archivo: míralo en el teléfono');
+    if (x.tipo === 'nota') return crear('em', 'archivo', x.nombre + '.');
+    if (x.tipo === 'enlace') return con(crear('div', 'archivo'), enlaceA(x, crear('span', 'documento', 'Ver la publicación que compartió')));
     var caja = crear('div', 'archivo'), NOMBRES = { image: 'Foto', sticker: 'Sticker', video: 'Video', audio: 'Audio', file: 'Documento' };
     var documento = function () { caja.textContent = ''; con(caja, enlaceA(x, crear('span', 'documento', [x.nombre || 'Abrir ' + (NOMBRES[x.tipo] || 'archivo').toLowerCase(), tamano(x.peso)].filter(Boolean).join(' · ')))); };
+    var perdido = function () { caja.textContent = ''; caja.appendChild(crear('em', '', (NOMBRES[x.tipo] || 'Archivo') + ' que ya no está disponible aquí: búscalo en el teléfono.')); };
     var imagen = function (siFalla) {
       var f = crear('img', x.tipo === 'sticker' ? 'sticker' : '');
       f.alt = NOMBRES[x.tipo] || 'Archivo'; f.loading = 'lazy'; f.onload = alCargar; f.onerror = siFalla; f.src = x.url;
       con(caja, enlaceA(x, f));
     };
-    var reproductor = function (cual) {
+    var reproductor = function (cual, siFalla) {
       var r = crear(cual);
       r.controls = true; r.preload = cual === 'video' ? 'metadata' : 'none'; r.setAttribute('playsinline', ''); r.setAttribute('aria-label', x.voz ? 'Nota de voz' : NOMBRES[cual]);
-      r.onloadedmetadata = alCargar; r.onerror = documento; r.src = x.url;
+      r.onloadedmetadata = alCargar; r.onerror = siFalla; r.src = x.url;
       caja.textContent = '';
       con(caja, r, cual === 'audio' ? crear('span', 'detalle', [x.voz ? 'Nota de voz' : x.nombre || 'Audio', x.segundos && Math.floor(x.segundos / 60) + ':' + ('0' + x.segundos % 60).slice(-2)].filter(Boolean).join(' · ')) : null);
     };
-    if (x.tipo === 'image' || x.tipo === 'sticker') imagen(documento);
-    else if (x.tipo === 'video' || x.tipo === 'audio') reproductor(x.tipo);
+    if (x.tipo === 'image' || x.tipo === 'sticker') imagen(perdido);
+    else if (x.tipo === 'video' || x.tipo === 'audio') reproductor(x.tipo, documento);
     else if (x.tipo === 'file') documento();
-    else imagen(function () { reproductor('video'); }); // Meta no siempre dice qué es: se prueba
+    else imagen(function () { caja.textContent = ''; reproductor('video', perdido); }); // Meta no siempre dice qué es: se prueba
     return caja;
   }
   function globo(m, alCargar) {
     var g = crear('div', 'msg' + (m.entrante ? '' : ' mio'));
     (m.archivos || []).forEach(function (x) { g.appendChild(pieza(x, alCargar)); });
     if (m.texto) g.appendChild(crear('span', '', m.texto));
-    else if (!(m.archivos || []).length) g.appendChild(crear('em', '', 'Mensaje que solo se ve en el teléfono'));
+    else if (!(m.archivos || []).length) g.appendChild(crear('em', '', 'Buscando qué trae este mensaje…'));
     g.appendChild(crear('small', '', [m.autor, fecha(m.fecha)].filter(Boolean).join(' · ')));
     return g;
   }

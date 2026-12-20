@@ -20,7 +20,7 @@ export async function conArchivos(env, origen, tipo, mensajes) {
       archivos = [{ tipo: x.t, url: await url(m.id, 0), nombre: x.n || '', peso: x.p, segundos: x.s || 0, voz: !!x.v }];
     } else if (a === 'telefono') archivos = [{ tipo: 'telefono' }];
     else if (a.startsWith(origen + '/foto/')) archivos = [{ tipo: 'image', url: a }];
-    else if (deMeta && (a || !m.texto)) archivos = await Promise.all(a.split('\n').map(async (x, n) => ({ tipo: x.split('#')[1] || '', url: await url(m.id, n) })));
+    else if ((deMeta || a.startsWith('nota:')) && a) archivos = await Promise.all(a.split('\n').map(async (x, n) => (x.startsWith('nota:') ? { tipo: 'nota', nombre: x.slice(5) } : x.endsWith('#enlace') ? { tipo: 'enlace', url: x.slice(0, -7) } : { tipo: x.split('#')[1] || '', url: await url(m.id, n) })));
     return { ...m, adjunto: a.startsWith('wa:') ? 'telefono' : a, archivos };
   }));
 }

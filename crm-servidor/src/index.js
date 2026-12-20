@@ -243,7 +243,6 @@ const RUTAS = {
 };
 
 const ADMIN = {
-  'GET forma': async (env, u, p) => meta.forma(env, await env.DB.prepare('SELECT m.ext_id, m.adjunto, c.datos FROM mensajes m JOIN conversaciones v ON v.id=m.conv_id JOIN canales c ON c.id=v.canal_id WHERE m.id=?').bind(Number(p.get('id'))).first()),
   // Quién entra, desde qué equipo y cuándo.
   'GET personas': async (env) => {
     const s = (await env.DB.prepare(`SELECT usuario, equipo, creado, visto FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY usuario ORDER BY creado DESC) AS n FROM sesiones) WHERE n<=5`).all()).results;

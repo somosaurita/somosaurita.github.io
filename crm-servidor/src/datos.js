@@ -1,8 +1,9 @@
 /** Cómo se nombra un archivo en la lista de chats. */
-function queEs(adjunto) {
+export function queEs(adjunto) {
   if (!adjunto) return '[mensaje no compatible]';
+  if (adjunto.startsWith('nota:')) return adjunto.slice(5).split('\n')[0];
   const x = adjunto.startsWith('wa:') ? JSON.parse(adjunto.slice(3)) : { t: adjunto.split(/[#\n]/)[1] };
-  return { image: 'Foto', video: 'Video', audio: 'Audio', sticker: 'Sticker', file: x.n || 'Documento' }[x.t] || '[archivo]';
+  return { image: 'Foto', video: 'Video', audio: 'Audio', sticker: 'Sticker', enlace: 'Publicación compartida', file: x.n || 'Documento' }[x.t] || '[archivo]';
 }
 
 /** Guarda un mensaje y pone al día su conversación. Repetir el mismo aviso no duplica nada. */
