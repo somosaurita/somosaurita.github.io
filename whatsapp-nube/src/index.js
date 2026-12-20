@@ -324,7 +324,15 @@ export class Numeros extends DurableObject {
     if (pedidos.size > 500) pedidos.clear();
     pedidos.set(marca, Date.now());
     const key = { remoteJid: contacto, fromMe: mio, id };
-    await v.sock.fetchMessageHistory(50, key, fecha);
+    // Como lo pide WhatsApp Web: en segundos y marcado como privado. Baileys lo manda distinto y el teléfono no contesta (su cambio 2853).
+    const { Type } = proto.Message.ProtocolMessage, { PeerDataOperationRequestType: Pide } = proto.Message;
+    await v.sock.relayMessage(jidNormalizedUser(v.sock.user.id), { protocolMessage: {
+      type: Type.PEER_DATA_OPERATION_REQUEST_MESSAGE,
+      peerDataOperationRequestMessage: {
+        peerDataOperationRequestType: Pide.HISTORY_SYNC_ON_DEMAND,
+        historySyncOnDemandRequest: { chatJid: contacto, oldestMsgFromMe: mio, oldestMsgId: id, oldestMsgTimestampMs: Math.floor(fecha / 1000), onDemandMsgCount: 50 },
+      },
+    } }, { additionalAttributes: { category: 'peer', push_priority: 'high_force', privacy_sensitive: '1' }, additionalNodes: [{ tag: 'meta', attrs: { appdata: 'default' } }] });
     // El más nuevo del chat no tiene otro después del cual pedirlo: se pide ese solo.
     if (mismo) this.ctx.waitUntil(v.sock.requestPlaceholderResend(key).catch((e) => mudo.error(e, 'reenvío')));
     return {};
