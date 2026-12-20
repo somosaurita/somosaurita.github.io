@@ -266,6 +266,7 @@
       if (otra) { $('texto').value = ''; $('e-enviar').textContent = ''; ponerFoto(null); $('b-foto').hidden = c.tipo === 'tiktok'; pintarFicha(); if (innerWidth > 1180) $('ficha').hidden = false; }
       pintarNotas($('p-notas'), c.notas);
       pintarChat(otra);
+      traerArchivos(c);
       document.body.classList.add('con-chat');
       if (!como) lista.forEach(function (x) { if (x.id === c.id) x.sin_leer = 0; });
       if (otra || c.sin_leer) pintarLista();
@@ -281,6 +282,52 @@
     $('abierto').hidden = true;
     $('vacio').hidden = false;
   }
+  function tamano(n) { return !n ? '' : n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(1).replace('.', ',') + ' MB'; }
+  function enlaceA(x, hijo) {
+    var a = crear('a');
+    a.href = x.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    a.appendChild(hijo);
+    return a;
+  }
+  /* Una foto, un audio, un video o un documento dentro del chat. Si no se puede mostrar, queda el enlace para abrirlo. */
+  function pieza(x, alCargar) {
+    if (x.tipo === 'telefono') return crear('em', 'archivo', 'Archivo: míralo en el teléfono');
+    var caja = crear('div', 'archivo'), NOMBRES = { image: 'Foto', sticker: 'Sticker', video: 'Video', audio: 'Audio', file: 'Documento' };
+    var documento = function () { caja.textContent = ''; con(caja, enlaceA(x, crear('span', 'documento', [x.nombre || 'Abrir ' + (NOMBRES[x.tipo] || 'archivo').toLowerCase(), tamano(x.peso)].filter(Boolean).join(' · ')))); };
+    var imagen = function (siFalla) {
+      var f = crear('img', x.tipo === 'sticker' ? 'sticker' : '');
+      f.alt = NOMBRES[x.tipo] || 'Archivo'; f.loading = 'lazy'; f.onload = alCargar; f.onerror = siFalla; f.src = x.url;
+      con(caja, enlaceA(x, f));
+    };
+    var reproductor = function (cual) {
+      var r = crear(cual);
+      r.controls = true; r.preload = cual === 'video' ? 'metadata' : 'none'; r.setAttribute('playsinline', ''); r.setAttribute('aria-label', x.voz ? 'Nota de voz' : NOMBRES[cual]);
+      r.onloadedmetadata = alCargar; r.onerror = documento; r.src = x.url;
+      caja.textContent = '';
+      con(caja, r, cual === 'audio' ? crear('span', 'detalle', [x.voz ? 'Nota de voz' : x.nombre || 'Audio', x.segundos && Math.floor(x.segundos / 60) + ':' + ('0' + x.segundos % 60).slice(-2)].filter(Boolean).join(' · ')) : null);
+    };
+    if (x.tipo === 'image' || x.tipo === 'sticker') imagen(documento);
+    else if (x.tipo === 'video' || x.tipo === 'audio') reproductor(x.tipo);
+    else if (x.tipo === 'file') documento();
+    else imagen(function () { reproductor('video'); }); // Meta no siempre dice qué es: se prueba
+    return caja;
+  }
+  function globo(m, alCargar) {
+    var g = crear('div', 'msg' + (m.entrante ? '' : ' mio'));
+    (m.archivos || []).forEach(function (x) { g.appendChild(pieza(x, alCargar)); });
+    if (m.texto) g.appendChild(crear('span', '', m.texto));
+    else if (!(m.archivos || []).length) g.appendChild(crear('em', '', 'Mensaje que solo se ve en el teléfono'));
+    g.appendChild(crear('small', '', [m.autor, fecha(m.fecha)].filter(Boolean).join(' · ')));
+    return g;
+  }
+  /* Los archivos que entraron antes de que el CRM supiera abrirlos se le piden al teléfono una vez; llegan solos a los pocos segundos. */
+  var pedidos = {};
+  function traerArchivos(c) {
+    var faltan = c.tipo === 'whatsapp' ? c.mensajes.filter(function (m) { return m.adjunto === 'telefono' && m.archivos[0].tipo === 'telefono'; }) : [], ultimo = faltan.length && faltan[faltan.length - 1].id;
+    if (!ultimo || pedidos[c.id] === ultimo) return;
+    pedidos[c.id] = ultimo;
+    pedir('POST', 'traer', { id: c.id }).catch(function () {});
+  }
   function pintarChat(alFinal) {
     var caja = $('mensajes'), abajo = alFinal || caja.scrollHeight - caja.scrollTop - caja.clientHeight < 80, r = reloj(abierta.espera);
     $('vacio').hidden = true;
@@ -289,23 +336,18 @@
     $('c-canal').textContent = origen(abierta);
     $('c-espera').textContent = '';
     if (r) $('c-espera').appendChild(r);
-    caja.textContent = '';
-    abierta.mensajes.forEach(function (m) {
-      var g = crear('div', 'msg' + (m.entrante ? '' : ' mio'), m.texto);
-      if (m.adjunto.indexOf(servidor + '/foto/') === 0) {
-        var enlace = crear('a'), f = crear('img');
-        f.src = enlace.href = m.adjunto; f.alt = 'Foto enviada'; f.loading = 'lazy';
-        f.onload = function () { if (abajo) caja.scrollTop = caja.scrollHeight; };
-        enlace.target = '_blank'; enlace.rel = 'noopener noreferrer';
-        g.insertBefore(con(enlace, f), g.firstChild);
-      } else if (/^https:\/\//.test(m.adjunto)) {
-        var a = crear('a', '', 'Abrir archivo');
-        a.href = m.adjunto; a.target = '_blank'; a.rel = 'noopener noreferrer';
-        if (m.texto) g.appendChild(crear('br'));
-        g.appendChild(a);
-      } else if (m.adjunto || !m.texto) g.appendChild(crear('em', '', (m.texto ? '\n' : '') + 'Archivo: míralo en el teléfono'));
-      g.appendChild(crear('small', '', [m.autor, fecha(m.fecha)].filter(Boolean).join(' · ')));
-      caja.appendChild(g);
+    // Solo se cambia lo que cambió: volver a dibujar todo cortaría el audio o el video que se esté reproduciendo.
+    if (caja.dataset.chat !== String(abierta.id)) { caja.textContent = ''; caja.dataset.chat = abierta.id; }
+    var hay = {};
+    abierta.mensajes.forEach(function (m) { hay[m.id] = 1; });
+    [].slice.call(caja.children).forEach(function (g) { if (!hay[g.dataset.id]) g.remove(); });
+    abierta.mensajes.forEach(function (m, i) {
+      var huella = JSON.stringify(m), g = caja.children[i];
+      if (g && g.huella === huella) return;
+      var nuevo = globo(m, function () { if (abajo) caja.scrollTop = caja.scrollHeight; });
+      nuevo.huella = huella;
+      nuevo.dataset.id = m.id;
+      if (g && g.dataset.id === String(m.id)) g.replaceWith(nuevo); else caja.insertBefore(nuevo, g || null);
     });
     if (abajo) caja.scrollTop = caja.scrollHeight;
   }

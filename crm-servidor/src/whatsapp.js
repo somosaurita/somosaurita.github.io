@@ -1,18 +1,22 @@
 // WhatsApp por QR: varios números, sin costo por mensaje. Lo atiende whatsapp-nube/, o un servidor con WAHA si se configura WAHA_URL.
 // No es una conexión oficial: el CRM solo responde a quien ya escribió y no hace envíos masivos.
 import { hmac, iguales, cifrar, aleatoria } from './cripto.js';
-import { guardarMensaje, guardarHistoria, guardarCanal, canalPor, gasto, FILAS_DIA, filasDeHoy, hoy } from './datos.js';
+import { guardarMensaje, completarArchivos, guardarHistoria, guardarCanal, canalPor, gasto, FILAS_DIA, filasDeHoy, hoy } from './datos.js';
 
 const firma = (env) => hmac(env.CRM_SECRETO, 'waha');
 
-async function waha(env, ruta, metodo = 'GET', cuerpo) {
+function llamar(env, ruta, metodo, cuerpo, cabeceras) {
   const propio = !env.WAHA_URL && env.WHATSAPP;
   if (!propio && !(env.WAHA_URL && env.WAHA_CLAVE)) throw new Error('Falta encender el servidor de WhatsApp.');
-  const r = await (propio || globalThis).fetch((propio ? 'https://whatsapp' : env.WAHA_URL.replace(/\/$/, '')) + ruta, {
+  return (propio || globalThis).fetch((propio ? 'https://whatsapp' : env.WAHA_URL.replace(/\/$/, '')) + ruta, {
     method: metodo,
-    headers: { 'x-api-key': env.WAHA_CLAVE || '', 'content-type': 'application/json', accept: 'application/json' },
+    headers: { 'x-api-key': env.WAHA_CLAVE || '', 'content-type': 'application/json', ...cabeceras },
     body: cuerpo && JSON.stringify(cuerpo),
   });
+}
+
+async function waha(env, ruta, metodo = 'GET', cuerpo) {
+  const r = await llamar(env, ruta, metodo, cuerpo, { accept: 'application/json' });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error('WhatsApp: ' + (typeof j.error === 'string' ? j.error : 'respondió ' + r.status + '.'));
   return j;
@@ -45,6 +49,19 @@ export async function estado(env, sesion) {
 
 // Si el número ya no existe allá, igual se quita del CRM.
 export const quitar = (env, sesion) => waha(env, '/api/sessions/' + sesion, 'DELETE').catch((e) => { if (!/404|ya no está/.test(e.message)) throw e; });
+
+/** Los bytes de un archivo, o el pedazo que pida el navegador. */
+export const archivo = (env, sesion, id, rango) => llamar(env, '/api/archivo/' + encodeURIComponent(sesion) + '/' + encodeURIComponent(id), 'GET', undefined, rango ? { range: rango } : {});
+
+/** Le pide al teléfono cómo abrir los archivos que entraron sin eso. La respuesta llega después, como un aviso «files». */
+export async function traer(env, c) {
+  const m = (await env.DB.prepare('SELECT ext_id, entrante, adjunto, fecha FROM mensajes WHERE conv_id=? ORDER BY fecha DESC, id DESC LIMIT 80').bind(c.id).all()).results;
+  const i = m.findIndex((x) => x.adjunto === 'telefono');
+  if (i < 0) return;
+  // Se piden los anteriores a un mensaje: sirve el que va justo después del archivo.
+  const x = m[Math.max(0, i - 1)];
+  await waha(env, '/api/traer', 'POST', { session: c.canal_ext, contacto: c.ext_id, id: x.ext_id, mio: !x.entrante, fecha: x.fecha, mismo: i === 0 });
+}
 
 /** Las etiquetas de WhatsApp Business. Llega la lista entera, así que lo que ya no está se quita. */
 async function recibirEtiquetas(env, sesion, { etiquetas = [], chats = {}, solos = {} }) {
@@ -89,6 +106,11 @@ export async function recibir(env, req) {
   const a = JSON.parse(crudo), p = a.payload || {};
   if (a.event === 'history') return recibirTanda(env, String(a.session), p).catch((e) => new Response(String(e.message).slice(0, 150), { status: 500 }));
   if (a.event === 'labels') { await recibirEtiquetas(env, String(a.session), p); return new Response('ok'); }
+  if (a.event === 'files') {
+    const v = await env.DB.prepare("SELECT v.id FROM conversaciones v JOIN canales c ON c.id=v.canal_id WHERE c.tipo='whatsapp' AND c.activo=1 AND c.ext_id=? AND v.ext_id=?").bind(String(a.session), String(p.contacto)).first();
+    if (v) await completarArchivos(env, v.id, p.archivos);
+    return new Response('ok');
+  }
   if (a.event === 'session.status') {
     const falla = { WORKING: '', FAILED: 'WhatsApp cerró la conexión. Toca «Ver estado» y escanea el código otra vez.' }[p.status];
     if (falla !== undefined) await env.DB.prepare("UPDATE canales SET falla=? WHERE tipo='whatsapp' AND ext_id=?").bind(falla, String(a.session)).run();
@@ -106,7 +128,7 @@ export async function recibir(env, req) {
     id: String(p.id), contacto, entrante: !p.fromMe, fecha: Math.round(Number(p.timestamp) * 1000) || 0, texto: p.body,
     nombre: [alias, tel].filter(Boolean).join(' · '),
     telefono: tel,
-    adjunto: p.hasMedia ? 'telefono' : '',
+    adjunto: p.archivo || (p.hasMedia ? 'telefono' : ''),
   });
   return new Response('ok');
 }

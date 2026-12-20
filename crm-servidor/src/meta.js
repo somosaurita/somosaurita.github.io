@@ -36,10 +36,9 @@ export async function recibir(env, ctx, req) {
       const m = ev.message;
       if (!m || !m.mid || m.is_deleted) continue;
       const contacto = m.is_echo ? ev.recipient.id : ev.sender.id;
-      const adj = (m.attachments || [])[0];
       const r = await guardarMensaje(env, canal, {
         id: m.mid, contacto, entrante: !m.is_echo, fecha: ev.timestamp, texto: m.text,
-        adjunto: (adj && adj.payload && adj.payload.url) || '',
+        adjunto: (m.attachments || []).filter((x) => x.payload && x.payload.url).map((x) => conTipo(x.payload.url, x.type)).join('\n'),
         anuncio: deAnuncio(m.referral || ev.referral),
       });
       if (r.sinNombre) ctx.waitUntil(ponerNombre(env, canal, contacto, r.conv).catch((x) => console.error(x.message)));
@@ -90,15 +89,36 @@ async function chats(env, canal, resto) {
   return pedir(env, '/' + canal.ext_id + '/conversations?platform=' + (canal.tipo === 'instagram' ? 'instagram' : 'messenger') + resto, token);
 }
 
+// El tipo va al final de la dirección, después de «#»: así la pantalla sabe si es foto, audio o video antes de abrirlo.
+const conTipo = (url, tipo) => url.split('#')[0] + (['image', 'video', 'audio', 'file'].includes(tipo) ? '#' + tipo : '');
+const adjuntosDe = (m) => ((m.attachments && m.attachments.data) || []).map((a) => (a.image_data && a.image_data.url ? conTipo(a.image_data.url, 'image') : a.video_data && a.video_data.url ? conTipo(a.video_data.url, 'video') : a.file_url ? conTipo(a.file_url) : '')).filter(Boolean).join('\n');
+
+/** Las direcciones de Meta vencen: si la guardada ya no abre, se pide una nueva con el número del mensaje. */
+export async function archivo(env, m, n, rango) {
+  const traer = async (lista) => {
+    const url = (lista.split('\n')[n] || '').split('#')[0];
+    if (!/^https:/.test(url) && !(env.META_API && url.startsWith(env.META_API))) return null;
+    const r = await fetch(url, { headers: rango ? { range: rango } : {} });
+    if ((r.ok && !/^text\/html/.test(r.headers.get('content-type') || '')) || r.status === 416) return r;
+    if (r.body) await r.body.cancel();
+    return null;
+  };
+  const ya = await traer(m.adjunto);
+  if (ya) return ya;
+  const { token } = await descifrar(env.CRM_SECRETO, m.datos);
+  const lista = adjuntosDe(await pedir(env, '/' + encodeURIComponent(m.ext_id) + '?fields=' + encodeURIComponent('attachments{image_data,video_data,file_url}'), token).catch(() => ({})));
+  if (lista) await env.DB.prepare('UPDATE mensajes SET adjunto=? WHERE id=?').bind(lista, m.id).run().catch(() => {});
+  return (await traer(lista)) || new Response('', { status: 404 });
+}
+
 /** Pasa un mensaje de Meta al formato del CRM; nada si no se sabe con quién es el chat. */
 function traducir(canal, m) {
   const entrante = !(m.from.id === canal.ext_id || (!!m.from.username && '@' + m.from.username === canal.nombre));
   const otro = entrante ? m.from : ((m.to && m.to.data) || [])[0];
-  const a = ((m.attachments && m.attachments.data) || [])[0];
   return otro && {
     id: m.id, contacto: otro.id, entrante, fecha: Date.parse(m.created_time.replace('+0000', 'Z')), texto: m.message,
     nombre: otro.username ? '@' + otro.username : otro.name,
-    adjunto: (a && ((a.image_data && a.image_data.url) || (a.video_data && a.video_data.url) || a.file_url)) || '',
+    adjunto: adjuntosDe(m),
   };
 }
 

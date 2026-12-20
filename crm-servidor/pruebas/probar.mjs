@@ -4,7 +4,7 @@
 import { createHmac, createHash, createCipheriv, pbkdf2Sync, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { spawn, execSync } from 'node:child_process';
-import { readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const aqui = fileURLToPath(new URL('..', import.meta.url));
@@ -36,6 +36,10 @@ for (const [u, clave, marcas] of [['vendeaura', 'clave-aura', ['aura']], ['vende
 
 /* ---------- redes de mentira ---------- */
 const pedidos = [], chats = {};
+// Un audio de verdad (un segundo de tono) y una foto de verdad, para poder verlos en la pantalla.
+const tono = Buffer.alloc(44 + 8000); tono.write('RIFF'); tono.writeUInt32LE(8036, 4); tono.write('WAVEfmt ', 8); tono.writeUInt32LE(16, 16); tono.writeUInt16LE(1, 20); tono.writeUInt16LE(1, 22); tono.writeUInt32LE(8000, 24); tono.writeUInt32LE(8000, 28); tono.writeUInt16LE(1, 32); tono.writeUInt16LE(8, 34); tono.write('data', 36); tono.writeUInt32LE(8000, 40);
+for (let i = 0; i < 8000; i++) tono[44 + i] = 128 + 60 * Math.sin(i / 3);
+const ARCHIVOS = { wfoto: [readFileSync(new URL('../../img/' + readdirSync(new URL('../../img/', import.meta.url)).find((x) => /\.(webp|png)$/.test(x)), import.meta.url))], waudio: [tono], wdoc: [Buffer.from('<script>1</script>')] };
 let n = 0;
 const falso = createServer((q, r) => {
   let b = '';
@@ -45,6 +49,18 @@ const falso = createServer((q, r) => {
     if (p !== '/llaves.json') pedidos.push({ m: q.method, p, c, h: q.headers });
     if (p === '/llaves.json') { r.writeHead(200); return r.end(JSON.stringify(mapa)); }
     const di = (j, e = 200) => { r.writeHead(e, { 'content-type': 'application/json' }); r.end(JSON.stringify(j)); };
+    if (p === '/meta/cdn/vence.jpg') { r.writeHead(403); return r.end(); }
+    if (p === '/meta/cdn/nueva.jpg') { r.writeHead(200, { 'content-type': 'image/jpeg' }); return r.end('foto-meta'); }
+    if (p === '/meta/cdn/nota.mp4') { r.writeHead(200, { 'content-type': 'audio/mp4' }); return r.end('audio-meta'); }
+    if (p === '/meta/mArch') return di({ attachments: { data: [{ image_data: { url: FALSO + '/meta/cdn/nueva.jpg' } }, { video_data: { url: FALSO + '/meta/cdn/nota.mp4' } }] } });
+    if (p.startsWith('/waha/api/archivo/')) {
+      const [cuerpo, tipo] = ARCHIVOS[decodeURIComponent(p.split('/')[5])] || [];
+      if (!cuerpo) return di({ error: 'ya no está' }, 404);
+      const m = /bytes=(\d+)-(\d*)/.exec(q.headers.range || ''), a = m ? +m[1] : 0, z = m && m[2] ? Math.min(+m[2], cuerpo.length - 1) : cuerpo.length - 1;
+      r.writeHead(m ? 206 : 200, { 'content-length': z - a + 1, ...(m && { 'content-range': `bytes ${a}-${z}/${cuerpo.length}` }) });
+      return r.end(cuerpo.subarray(a, z + 1));
+    }
+    if (p === '/waha/api/traer') return di({});
     if (p === '/meta/oauth/access_token') return di({ access_token: 'larga' });
     if (p === '/meta/me/accounts') return di({ data: [
       { id: 'PAG_A', name: 'Página A', access_token: 'tok-a', instagram_business_account: { id: 'IG_A', username: 'marca.a' } },
@@ -271,6 +287,27 @@ try {
   ok((await api(deAura, 'POST', 'enviar', { id: ig.id, foto: { imagen: jpg } })).e === 200 && /\/foto\/[a-f0-9]{64}\.jpg$/.test(pedidos.at(-1).c.message.attachment.payload.url), 'manda una foto por Instagram');
   ok((await api(deAura, 'POST', 'enviar', { id: wa.id, foto: { imagen: 'data:image/svg+xml;base64,AAAA' } })).e === 400 && (await api(deAura, 'POST', 'enviar', { id: tt.id, foto: { imagen: jpg } })).e === 400 && (await api(de2, 'POST', 'enviar', { id: wa.id, foto: { imagen: jpg } })).e === 404, 'solo fotos, donde se puede y en chats propios');
   ok((await fetch(S + '/foto/' + '0'.repeat(64) + '.jpg')).status === 404, 'una dirección inventada no muestra ninguna foto');
+  /* archivos que llegan */
+  const waArch = (t, m, id, extra) => porWa(numeros[1], id, '584120000001@c.us', '', { hasMedia: true, archivo: 'wa:' + JSON.stringify({ t, m, p: ARCHIVOS[id][0].length, ...extra }) });
+  await waArch('image', 'image/webp', 'wfoto'); await waArch('audio', 'audio/wav', 'waudio', { s: 1, v: 1 }); await waArch('file', 'text/html', 'wdoc', { n: 'lista (1) ñ.html' });
+  const chatWa = async (k = deAura) => (await api(k, 'GET', 'conversacion?id=' + wa.id)).j.mensajes, arch = (await chatWa()).slice(-3).map((m) => m.archivos[0]);
+  const ver3 = await Promise.all(arch.map((x) => fetch(x.url)));
+  ok(arch.map((x) => x.tipo).join() === 'image,audio,file' && arch[1].voz && Buffer.from(await ver3[0].arrayBuffer()).equals(ARCHIVOS.wfoto[0]) && ver3[0].headers.get('content-type') === 'image/webp', 'las fotos, audios y documentos que llegan por WhatsApp se abren en el chat');
+  ok(ver3[2].headers.get('content-type') === 'application/octet-stream' && ver3[2].headers.get('content-disposition').startsWith("attachment; filename*=UTF-8''lista%20%281%29%20%C3%B1.html"), 'un documento raro se descarga con su nombre y no se ejecuta');
+  const trozo = await fetch(arch[1].url, { headers: { range: 'bytes=0-3' } });
+  ok(trozo.status === 206 && (await trozo.text()) === 'RIFF' && trozo.headers.get('content-range') === 'bytes 0-3/8044', 'el audio se entrega por pedazos, como lo pide un iPhone');
+  ok((await fetch(arch[0].url.slice(0, -1) + (arch[0].url.endsWith('0') ? '1' : '0'))).status === 404 && (await fetch(arch[0].url.replace(/archivo\/(\d+)/, (_, x) => 'archivo/' + (x - 1)))).status === 404 && (await fetch(arch[0].url.replace(/\/\d{13}\//, '/1000000000000/'))).status === 404, 'nadie abre un archivo con una dirección inventada, cambiada o vencida');
+  ok((await api(deAura, 'GET', 'conversaciones?tipo=whatsapp')).j[0].ultimo_texto === 'lista (1) ñ.html', 'la lista dice qué archivo llegó');
+  await porWa(numeros[1], 'viejo1', '584120000001@c.us', '', { hasMedia: true }); await porWa(numeros[1], 'viejo2', '584120000001@c.us', 'después');
+  ok((await chatWa()).at(-2).archivos[0].tipo === 'telefono' && (await api(de2, 'POST', 'traer', { id: wa.id })).e === 404 && (await api(deAura, 'POST', 'traer', { id: wa.id })).e === 200 && pedidos.at(-1).c.id === 'viejo2' && !pedidos.at(-1).c.mismo, 'los archivos anteriores se le piden al teléfono');
+  const llegaron = JSON.stringify({ event: 'files', session: numeros[1], payload: { contacto: '584120000001@c.us', archivos: { viejo1: 'wa:{"t":"image","m":"image/jpeg","p":9}', viejo2: 'wa:{"t":"image"}' } } });
+  await entra('whatsapp', llegaron, { 'x-webhook-hmac': firmar(alta.hmac.key, llegaron, 'sha512') });
+  ok((await chatWa()).at(-2).archivos[0].tipo === 'image' && !(await chatWa()).at(-1).archivos.length, 'cuando el teléfono contesta, el archivo viejo se puede abrir');
+  ok((await fetch((await chatWa()).at(-2).archivos[0].url)).status === 404, 'si WhatsApp ya no lo tiene, lo dice');
+  await porMeta(aviso('instagram', 'IG_A', 'ig-1', 'mArch', undefined, { attachments: [{ type: 'image', payload: { url: FALSO + '/meta/cdn/vence.jpg' } }, { type: 'audio', payload: { url: FALSO + '/meta/cdn/nota.mp4' } }] }));
+  const deIg = (await api(deAura, 'GET', 'conversacion?id=' + ig.id)).j.mensajes.find((m) => m.archivos.length === 2);
+  ok(deIg?.archivos.map((x) => x.tipo).join() === 'image,audio' && (await (await fetch(deIg.archivos[1].url)).text()) === 'audio-meta' && (await (await fetch(deIg.archivos[0].url)).text()) === 'foto-meta', 'Instagram: abre todos los archivos del mensaje y renueva los que vencieron');
+  await enviar(ig, 'Gracias'); await enviar(wa, 'Recibido');
   ok((await enviar(tt, 'En la web')).e === 200 && pedidos.at(-1).h['access-token'] === 'tt2', 'TikTok: renueva la clave vencida y responde');
   const mala = await enviar(de('instagram', (c) => c.ultimo_texto === 'mensaje viejo'), 'hola');
   ok(mala.e === 502 && mala.j.error.includes('ventana vencida'), 'si la red no lo envía, dice por qué');

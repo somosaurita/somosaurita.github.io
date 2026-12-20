@@ -1,3 +1,10 @@
+/** Cómo se nombra un archivo en la lista de chats. */
+function queEs(adjunto) {
+  if (!adjunto) return '[mensaje no compatible]';
+  const x = adjunto.startsWith('wa:') ? JSON.parse(adjunto.slice(3)) : { t: adjunto.split(/[#\n]/)[1] };
+  return { image: 'Foto', video: 'Video', audio: 'Audio', sticker: 'Sticker', file: x.n || 'Documento' }[x.t] || '[archivo]';
+}
+
 /** Guarda un mensaje y pone al día su conversación. Repetir el mismo aviso no duplica nada. */
 export async function guardarMensaje(env, canal, m) {
   const ahora = Date.now();
@@ -9,7 +16,7 @@ export async function guardarMensaje(env, canal, m) {
   const r = await env.DB.prepare('INSERT OR IGNORE INTO mensajes (conv_id, ext_id, entrante, texto, adjunto, autor, fecha) VALUES (?,?,?,?,?,?,?)')
     .bind(conv.id, m.id, m.entrante ? 1 : 0, m.texto || '', m.adjunto || '', m.autor || '', fecha).run();
   if (r.meta.changes) {
-    const resumen = (m.texto || (m.adjunto ? '[archivo]' : '[mensaje no compatible]')).slice(0, 140);
+    const resumen = (m.texto || queEs(m.adjunto)).slice(0, 140);
     await env.DB.prepare(`UPDATE conversaciones SET
         ultimo_texto = CASE WHEN ?1 >= ultimo THEN ?2 ELSE ultimo_texto END, ultimo = MAX(ultimo, ?1),
         sin_leer = CASE WHEN ?3 = 1 THEN sin_leer + 1 ELSE 0 END,
@@ -17,8 +24,14 @@ export async function guardarMensaje(env, canal, m) {
         espera = CASE WHEN ?3 = 0 THEN 0 WHEN espera = 0 THEN ?1 ELSE espera END,
         nombre = CASE WHEN nombre = '' THEN ?4 ELSE nombre END, telefono = CASE WHEN telefono = '' THEN ?7 ELSE telefono END, cambio = ?5 WHERE id = ?6`)
       .bind(fecha, resumen, m.entrante ? 1 : 0, m.nombre || '', ahora, conv.id, m.telefono || '').run();
-  }
+  } else if (String(m.adjunto).startsWith('wa:')) await completarArchivos(env, conv.id, { [m.id]: m.adjunto });
   return { conv: conv.id, sinNombre: !conv.nombre && !m.nombre };
+}
+
+/** Mensajes que entraron sin la forma de abrir su archivo: se les pone cuando el teléfono la manda. */
+export async function completarArchivos(env, conv, archivos) {
+  const r = await env.DB.prepare(`UPDATE mensajes SET adjunto=j.value FROM json_each(?2) j WHERE mensajes.conv_id=?1 AND mensajes.ext_id=j.key AND mensajes.adjunto='telefono'`).bind(conv, JSON.stringify(archivos)).run();
+  if (r.meta.changes) await env.DB.prepare('UPDATE conversaciones SET cambio=? WHERE id=?').bind(Date.now(), conv).run();
 }
 
 /**
@@ -30,7 +43,7 @@ export async function guardarHistoria(env, canal, lista) {
   for (const m of [...lista].sort((a, b) => a.fecha - b.fecha)) {
     const c = chats.get(m.contacto) || { contacto: m.contacto, nombre: '', creado: m.fecha, espera: 0, sinLeer: 0 };
     chats.set(m.contacto, Object.assign(c, {
-      nombre: c.nombre || m.nombre || '', telefono: m.telefono || '', ultimo: m.fecha, texto: (m.texto || (m.adjunto ? '[archivo]' : '[mensaje no compatible]')).slice(0, 140),
+      nombre: c.nombre || m.nombre || '', telefono: m.telefono || '', ultimo: m.fecha, texto: (m.texto || queEs(m.adjunto)).slice(0, 140),
       espera: m.entrante ? c.espera || m.fecha : 0, sinLeer: m.entrante ? c.sinLeer + 1 : 0,
     }));
   }
@@ -42,9 +55,10 @@ export async function guardarHistoria(env, canal, lista) {
         espera = CASE WHEN excluded.ultimo > ultimo THEN excluded.espera ELSE espera END,
         sin_leer = CASE WHEN excluded.ultimo > ultimo THEN excluded.sin_leer ELSE sin_leer END, ultimo = MAX(ultimo, excluded.ultimo)`)
     .bind(canal.id, JSON.stringify([...chats.values()]), ahora, /^[^,]+$/.test(canal.atiende) ? canal.atiende : '').run();
-  const b = await env.DB.prepare(`INSERT OR IGNORE INTO mensajes (conv_id, ext_id, entrante, texto, adjunto, fecha)
+  const b = await env.DB.prepare(`INSERT INTO mensajes (conv_id, ext_id, entrante, texto, adjunto, fecha)
       SELECT v.id, j.value->>'id', j.value->>'entrante', IFNULL(j.value->>'texto',''), j.value->>'adjunto', j.value->>'fecha'
-      FROM json_each(?2) j CROSS JOIN conversaciones v ON v.canal_id=?1 AND v.ext_id=j.value->>'contacto'`)
+      FROM json_each(?2) j CROSS JOIN conversaciones v ON v.canal_id=?1 AND v.ext_id=j.value->>'contacto' WHERE true
+      ON CONFLICT (conv_id, ext_id) DO UPDATE SET adjunto=excluded.adjunto WHERE adjunto='telefono' AND excluded.adjunto<>'telefono'`)
     .bind(canal.id, JSON.stringify(lista)).run();
   return gasto(a) + gasto(b);
 }

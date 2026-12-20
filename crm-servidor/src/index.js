@@ -2,6 +2,7 @@
 import { sha256, iguales, descifrar, aleatoria } from './cripto.js';
 import { Falla, exigir } from './falla.js';
 import { guardarMensaje, anotar, notasDe } from './datos.js';
+import { conArchivos, servir } from './archivos.js';
 import * as acceso from './acceso.js';
 import * as tarjetas from './tarjetas.js';
 import * as meta from './meta.js';
@@ -114,9 +115,16 @@ const RUTAS = {
       FROM conversaciones v JOIN canales c ON c.id=v.canal_id WHERE ${f.join(' AND ')} GROUP BY 1,2,3,4,5,6`).bind(...v).all()).results;
   },
 
-  'GET conversacion': async (env, u, p) => {
+  'GET conversacion': async (env, u, p, b, origen) => {
     const { datos, canal_ext, ext_id, atiende, ...c } = await buscarConversacion(env, u, p.get('id'));
-    return { ...c, etiquetas: JSON.parse(c.etiquetas), mensajes: await ultimos(env, c.id, 80), notas: await notasDe(env, 'lead', c.id) };
+    return { ...c, etiquetas: JSON.parse(c.etiquetas), mensajes: await conArchivos(env, origen, c.tipo, await ultimos(env, c.id, 80)), notas: await notasDe(env, 'lead', c.id) };
+  },
+
+  // Archivos que entraron antes de que el CRM supiera abrirlos.
+  'POST traer': async (env, u, p, b) => {
+    const c = await buscarConversacion(env, u, b.id);
+    if (c.tipo === 'whatsapp') await whatsapp.traer(env, c);
+    return { ok: true };
   },
 
   'POST leido': async (env, u, p, b) => {
@@ -278,6 +286,8 @@ async function atender(req, env, ctx) {
     exigir(x, 404, 'No existe.');
     return new Response(Uint8Array.from(atob(x.imagen), (l) => l.charCodeAt(0)), { headers: { 'content-type': 'image/jpeg', 'x-content-type-options': 'nosniff', 'x-robots-tag': 'noindex' } });
   }
+  const archivo = !post && /^\/archivo\/(\d+)\/(\d+)\/(\d+)\/([a-f0-9]{64})$/.exec(ruta);
+  if (archivo) return servir(env, archivo, req);
   if (post && ruta === '/api/entrar') {
     const s = await acceso.entrar(env, await req.json().catch(() => ({})), req.headers.get('user-agent'));
     exigir(s, 401, 'Usuario o clave incorrectos.');
@@ -322,7 +332,7 @@ export default {
       r = Response.json({ error: clara ? e.message : 'Algo falló. Intenta de nuevo.' }, { status: e.estado || (clara ? 502 : 500) });
     }
     r = new Response(r.body, r);
-    for (const k in cabeceras) r.headers.set(k, cabeceras[k]);
+    for (const k in cabeceras) if (k !== 'cache-control' || !r.headers.has(k)) r.headers.set(k, cabeceras[k]);
     return r;
   },
 
