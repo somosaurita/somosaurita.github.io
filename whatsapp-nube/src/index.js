@@ -315,26 +315,42 @@ export class Numeros extends DurableObject {
     return f;
   }
 
-  /** Le pide al teléfono los 50 mensajes anteriores a uno, para abrir archivos que entraron al CRM sin su clave. */
-  async traer(nombre, { contacto, id, mio, fecha, mismo }) {
+  /** Le pregunta algo al propio teléfono. Contesta después, como un mensaje más. */
+  preguntar(sock, tipo, datos) {
+    const { Type } = proto.Message.ProtocolMessage, pide = proto.Message.PeerDataOperationRequestType[tipo];
+    // Así lo pide WhatsApp Web: el historial va marcado como privado. Baileys no lo marca y el teléfono no contesta (su cambio 2853).
+    return sock.relayMessage(jidNormalizedUser(sock.user.id), { protocolMessage: { type: Type.PEER_DATA_OPERATION_REQUEST_MESSAGE, peerDataOperationRequestMessage: { peerDataOperationRequestType: pide, ...datos } } }, {
+      additionalAttributes: { category: 'peer', push_priority: 'high_force', ...(tipo === 'HISTORY_SYNC_ON_DEMAND' && { privacy_sensitive: '1' }) },
+      additionalNodes: [{ tag: 'meta', attrs: { appdata: 'default' } }],
+    });
+  }
+
+  /**
+   * Busca cómo abrir archivos que entraron al CRM sin su clave. Primero se piden los 50 mensajes anteriores a uno,
+   * con el teléfono del cliente y luego con su «lid», porque cada aparato guarda el chat de una forma. Lo que falte se pide uno por uno.
+   */
+  async traer(nombre, { contacto, id, mio, fecha, faltan }) {
     const v = this.vivos.get(nombre);
     if (v?.estado !== 'CONECTADO') return { error: 'El número no está conectado.' };
-    const pedidos = (v.pedidos ||= new Map()), marca = id + (mismo ? '!' : '');
+    const pedidos = (v.pedidos ||= new Map()), marca = faltan[0].id;
     if (pedidos.get(marca) > Date.now() - 600000) return {};
     if (pedidos.size > 500) pedidos.clear();
     pedidos.set(marca, Date.now());
-    const key = { remoteJid: contacto, fromMe: mio, id };
-    // Como lo pide WhatsApp Web: en segundos y marcado como privado. Baileys lo manda distinto y el teléfono no contesta (su cambio 2853).
-    const { Type } = proto.Message.ProtocolMessage, { PeerDataOperationRequestType: Pide } = proto.Message;
-    await v.sock.relayMessage(jidNormalizedUser(v.sock.user.id), { protocolMessage: {
-      type: Type.PEER_DATA_OPERATION_REQUEST_MESSAGE,
-      peerDataOperationRequestMessage: {
-        peerDataOperationRequestType: Pide.HISTORY_SYNC_ON_DEMAND,
-        historySyncOnDemandRequest: { chatJid: contacto, oldestMsgFromMe: mio, oldestMsgId: id, oldestMsgTimestampMs: Math.floor(fecha / 1000), onDemandMsgCount: 50 },
-      },
-    } }, { additionalAttributes: { category: 'peer', push_priority: 'high_force', privacy_sensitive: '1' }, additionalNodes: [{ tag: 'meta', attrs: { appdata: 'default' } }] });
-    // El más nuevo del chat no tiene otro después del cual pedirlo: se pide ese solo.
-    if (mismo) this.ctx.waitUntil(v.sock.requestPlaceholderResend(key).catch((e) => mudo.error(e, 'reenvío')));
+    const quedan = () => faltan.filter((x) => !this.ficha(nombre, x.id)), esperar = () => new Promise((r) => setTimeout(r, 8000));
+    const tanda = (chatJid) => this.preguntar(v.sock, 'HISTORY_SYNC_ON_DEMAND', { historySyncOnDemandRequest: { chatJid, oldestMsgFromMe: mio, oldestMsgId: id, oldestMsgTimestampMs: Math.floor(fecha / 1000), onDemandMsgCount: 50 } });
+    this.ctx.waitUntil((async () => {
+      const antes = quedan().length;
+      await tanda(contacto);
+      await esperar();
+      const uno = quedan().length, lid = uno === antes && (await v.sock.signalRepository.lidMapping.getLIDForPN(contacto).catch(() => null));
+      if (lid) { await tanda(jidNormalizedUser(lid)); await esperar(); }
+      const dos = quedan();
+      if (dos.length) {
+        await this.preguntar(v.sock, 'PLACEHOLDER_MESSAGE_RESEND', { placeholderMessageResendRequest: dos.map((x) => ({ messageKey: { remoteJid: contacto, fromMe: x.mio, id: x.id } })) });
+        await esperar();
+      }
+      console.log('traer', nombre, antes, uno, !!lid, dos.length, quedan().length);
+    })().catch((e) => mudo.error(e, 'traer')));
     return {};
   }
 

@@ -60,7 +60,7 @@ export async function traer(env, c) {
   if (i < 0) return;
   // Se piden los anteriores a un mensaje: sirve el que va justo después del archivo.
   const x = m[Math.max(0, i - 1)];
-  await waha(env, '/api/traer', 'POST', { session: c.canal_ext, contacto: c.ext_id, id: x.ext_id, mio: !x.entrante, fecha: x.fecha, mismo: i === 0 });
+  await waha(env, '/api/traer', 'POST', { session: c.canal_ext, contacto: c.ext_id, id: x.ext_id, mio: !x.entrante, fecha: x.fecha, faltan: m.filter((y) => y.adjunto === 'telefono').slice(0, 50).map((y) => ({ id: y.ext_id, mio: !y.entrante })) });
 }
 
 /** Las etiquetas de WhatsApp Business. Llega la lista entera, así que lo que ya no está se quita. */
