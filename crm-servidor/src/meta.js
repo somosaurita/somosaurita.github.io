@@ -111,6 +111,15 @@ export async function archivo(env, m, n, rango) {
   return (await traer(lista)) || new Response('', { status: 404 });
 }
 
+/** Temporal: qué campos entrega Meta de un mensaje. Solo nombres de campos y tipos, nunca el contenido. */
+export async function forma(env, m) {
+  const { token } = await descifrar(env.CRM_SECRETO, m.datos), s = {};
+  const ver = (x) => (Array.isArray(x) ? x.map(ver) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, ver(v)])) : typeof x === 'string' && /^https/.test(x) ? new URL(x).hostname : typeof x);
+  for (const f of ['attachments', 'attachments{image_data,video_data,file_url}', 'shares', 'story', 'is_unsupported', 'sticker', 'reactions'])
+    s[f] = await pedir(env, '/' + encodeURIComponent(m.ext_id) + '?fields=' + encodeURIComponent(f), token).then((j) => (f === 'is_unsupported' ? j : ver(j)), (e) => e.message.slice(0, 160));
+  return { adjunto: m.adjunto ? new URL(m.adjunto.split('\n')[0]).hostname : '', id: undefined, ...s };
+}
+
 /** Pasa un mensaje de Meta al formato del CRM; nada si no se sabe con quién es el chat. */
 function traducir(canal, m) {
   const entrante = !(m.from.id === canal.ext_id || (!!m.from.username && '@' + m.from.username === canal.nombre));
