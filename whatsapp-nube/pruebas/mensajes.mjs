@@ -37,4 +37,27 @@ const ida = proto.Message.decode(proto.Message.encode(proto.Message.fromObject({
 assert.deepEqual([ida.caption, ida.directPath, Number(ida.fileLength), ida.height], ['hola', '/d', 50001, 20]);
 await assert.rejects(subirFoto(sock, { datos: 'AAAA' }, '', async () => Response.json({}, { status: 500 })), /no se pudo subir/);
 console.log('bien  cifra y sube una foto');
+
+// El archivo recibido: entero y por pedazos, aunque WhatsApp lo entregue en trozos de cualquier tamaño.
+const { abrirArchivo, tramo } = await import('../src/archivos.js'), { contenido } = await import('../src/mensajes.js');
+const llega = contenido({ imageMessage: { ...im, fileLength: foto.length } }, { id: 'F1', remoteJid: ana, fromMe: false });
+assert.equal(llega.aviso, 'wa:' + JSON.stringify({ t: 'image', m: 'image/jpeg', p: 50001 }));
+assert.deepEqual(contenido({ audioMessage: { seconds: 3 } }, { id: 'x' }), { texto: '', archivo: true });
+const red = (conRango) => async (url, { headers }) => {
+  assert.equal(new URL(url).hostname, 'mmg.whatsapp.net');
+  const [, a, b] = /bytes=(\d+)-(\d+)/.exec(headers.range).map(Number), c = conRango ? subido.cuerpo.subarray(a, b + 1) : subido.cuerpo;
+  return new Response(new ReadableStream({ start(s) { for (let i = 0; i < c.length; i += 777) s.enqueue(new Uint8Array(c.subarray(i, i + 777))); s.close(); } }), { status: conRango ? 206 : 200 });
+};
+const leer = async (rango, conRango = true) => { const x = await abrirArchivo(llega.ficha, rango, red(conRango)); return [x.status, x.headers.get('content-range'), Buffer.from(await x.arrayBuffer())]; };
+for (const conRango of [true, false]) { const [e, , d] = await leer(null, conRango); assert.ok(e === 200 && d.equals(foto)); }
+for (const [a, b] of [[0, 1], [0, 15], [5, 40], [16, 16], [17, 5000], [31, 32], [49990, 50000], [50000, 50000]]) {
+  const [e, c, d] = await leer(`bytes=${a}-${b}`);
+  assert.ok(e === 206 && c === `bytes ${a}-${b}/50001` && d.equals(foto.subarray(a, b + 1)), a + '-' + b);
+}
+assert.ok((await leer('bytes=-7'))[2].equals(foto.subarray(-7)) && (await leer('bytes=40000-'))[2].equals(foto.subarray(40000)));
+assert.deepEqual([tramo('bytes=60000-', 50001), tramo('cualquiera', 10)], [null, null]);
+assert.equal((await abrirArchivo(llega.ficha, 'bytes=60000-', red(true))).status, 416);
+assert.equal(await abrirArchivo(llega.ficha, null, async () => new Response('', { status: 410 })), 'vencido');
+await assert.rejects(abrirArchivo({ ...llega.ficha, d: '//otro.com/x' }, null, red(true)), /desconocida/);
+console.log('bien  abre los archivos que llegan, enteros y por pedazos');
 process.exit(0);

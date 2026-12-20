@@ -6,6 +6,7 @@ import QRCode from 'qrcode';
 import { llaves } from './llaves.js';
 import { contenido, ordenar, persona } from './mensajes.js';
 import { subirFoto } from './fotos.js';
+import { abrirArchivo } from './archivos.js';
 
 const PULSO = 50000; // Cloudflare apaga un objeto quieto a los 70 segundos
 const DIA = 86400000;
@@ -50,6 +51,7 @@ export class Numeros extends DurableObject {
     ]) this.sql.exec('CREATE TABLE IF NOT EXISTS ' + t);
     if (!this.sql.exec("SELECT 1 FROM pragma_table_info('sesiones') WHERE name='etiquetado'").toArray().length) this.sql.exec("ALTER TABLE sesiones ADD COLUMN etiquetado INTEGER NOT NULL DEFAULT 0");
     if (!this.sql.exec("SELECT 1 FROM pragma_table_info('contactos') WHERE name='agenda'").toArray().length) this.sql.exec('ALTER TABLE contactos ADD COLUMN agenda INTEGER NOT NULL DEFAULT 0');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS archivos (sesion TEXT, id TEXT, ficha TEXT NOT NULL, PRIMARY KEY (sesion, id)) WITHOUT ROWID');
     this.sql.exec('CREATE TABLE IF NOT EXISTS cola (n INTEGER PRIMARY KEY, sesion TEXT NOT NULL, id TEXT NOT NULL, aviso TEXT NOT NULL, UNIQUE (sesion, id))');
     for (const { nombre } of this.sql.exec('SELECT nombre FROM sesiones WHERE unido=1').toArray()) this.conectar(nombre);
   }
@@ -119,7 +121,7 @@ export class Numeros extends DurableObject {
       try { await v.sock.end(undefined); } catch { /* ya estaba cerrada */ }
     }
     this.sql.exec('DELETE FROM sesiones WHERE nombre=?', nombre);
-    for (const t of ['llaves', 'mensajes', 'cola', 'tandas', 'contactos', 'paquetes', 'etiquetas', 'marcados', 'enviados', 'salud']) this.sql.exec(`DELETE FROM ${t} WHERE sesion=?`, nombre);
+    for (const t of ['llaves', 'mensajes', 'cola', 'tandas', 'contactos', 'paquetes', 'etiquetas', 'marcados', 'enviados', 'salud', 'archivos']) this.sql.exec(`DELETE FROM ${t} WHERE sesion=?`, nombre);
     return {};
   }
 
@@ -266,13 +268,66 @@ export class Numeros extends DurableObject {
   }
 
   async guardarViejos(nombre, sock, datos) {
+    const pedido = datos.syncType === proto.HistorySync.HistorySyncType.ON_DEMAND;
     const ya = (c) => this.sql.exec('SELECT nombre, n FROM contactos WHERE sesion=? AND contacto=?', nombre, c).toArray()[0] || { nombre: '', n: 0 };
-    const r = await ordenar(datos, jidNormalizedUser(sock.user?.id), (j) => sock.signalRepository.lidMapping.getPNForLID(j).catch(() => null), (c) => ya(c).n);
+    const r = await ordenar(datos, jidNormalizedUser(sock.user?.id), (j) => sock.signalRepository.lidMapping.getPNForLID(j).catch(() => null), (c) => (pedido ? 0 : ya(c).n));
     if (!this.sesion(nombre)) return;
+    for (const f of r.fichas) this.anotarArchivo(nombre, f);
+    if (pedido) {
+      // Respuesta del teléfono a «traer»: los mensajes ya están en el CRM, solo faltaba cómo abrir sus archivos.
+      const por = {};
+      for (const m of r.tandas.flat()) if (m.adjunto.startsWith('wa:')) (por[m.contacto] ||= {})[m.id] = m.adjunto;
+      console.log('archivos', r.tandas.flat().length, r.fichas.length);
+      for (const [contacto, archivos] of Object.entries(por)) this.avisar(nombre, 'archivos ' + Object.keys(archivos)[0], { event: 'files', session: nombre, payload: { contacto, archivos } });
+      return;
+    }
     const poner = (payload) => this.sql.exec('INSERT INTO tandas (sesion, aviso) VALUES (?,?)', nombre, JSON.stringify({ event: 'history', session: nombre, payload }));
     for (const mensajes of r.tandas) poner({ mensajes });
     for (const [c, n] of r.cuantos) this.sql.exec('INSERT INTO contactos (sesion, contacto, n) VALUES (?1,?2,?3) ON CONFLICT DO UPDATE SET n=?3', nombre, c, n);
     this.nombres(nombre, r.nombres);
+  }
+
+  anotarArchivo(nombre, f) {
+    this.sql.exec('INSERT INTO archivos (sesion, id, ficha) VALUES (?1,?2,?3) ON CONFLICT DO UPDATE SET ficha=?3', nombre, f.id, JSON.stringify(f));
+  }
+
+  ficha(nombre, id) {
+    const f = this.sql.exec('SELECT ficha FROM archivos WHERE sesion=? AND id=?', nombre, id).toArray()[0];
+    return f ? JSON.parse(f.ficha) : null;
+  }
+
+  /** WhatsApp borra su copia a las semanas: se le pide al teléfono que la suba otra vez. Quien abra lo mismo a la vez espera la misma respuesta. */
+  async renovarArchivo(nombre, id, viejo) {
+    const f = this.ficha(nombre, id), v = this.vivos.get(nombre);
+    if (!f || f.d !== viejo) return f;
+    if (v?.estado !== 'CONECTADO') return null;
+    const enCurso = (v.subiendo ||= new Map());
+    if (!enCurso.has(id)) {
+      // Al teléfono solo le llega el número del mensaje: el tipo de archivo no cambia el pedido.
+      const m = { key: { id, remoteJid: f.de, fromMe: f.mio }, message: { imageMessage: { mediaKey: Buffer.from(f.k, 'base64'), directPath: f.d, url: '' } } };
+      enCurso.set(id, Promise.race([v.sock.updateMediaMessage(m).then((x) => x.message.imageMessage.directPath), new Promise((r) => setTimeout(r, 25000))])
+        .catch((e) => { console.log('archivo', e.message); }).finally(() => enCurso.delete(id)));
+    }
+    const d = await enCurso.get(id);
+    if (!d) return null;
+    f.d = d;
+    this.anotarArchivo(nombre, f);
+    return f;
+  }
+
+  /** Le pide al teléfono los 50 mensajes anteriores a uno, para abrir archivos que entraron al CRM sin su clave. */
+  async traer(nombre, { contacto, id, mio, fecha, mismo }) {
+    const v = this.vivos.get(nombre);
+    if (v?.estado !== 'CONECTADO') return { error: 'El número no está conectado.' };
+    const pedidos = (v.pedidos ||= new Map()), marca = id + (mismo ? '!' : '');
+    if (pedidos.get(marca) > Date.now() - 600000) return {};
+    if (pedidos.size > 500) pedidos.clear();
+    pedidos.set(marca, Date.now());
+    const key = { remoteJid: contacto, fromMe: mio, id };
+    await v.sock.fetchMessageHistory(50, key, fecha);
+    // El más nuevo del chat no tiene otro después del cual pedirlo: se pide ese solo.
+    if (mismo) this.ctx.waitUntil(v.sock.requestPlaceholderResend(key).catch((e) => mudo.error(e, 'reenvío')));
+    return {};
   }
 
   /** Anota cómo se llama cada contacto. El de la agenda manda sobre el que la persona se puso en WhatsApp. */
@@ -343,7 +398,7 @@ export class Numeros extends DurableObject {
   async llegaron(nombre, sock, mensajes) {
     const yo = jidNormalizedUser(sock.user?.id);
     for (const m of mensajes) {
-      const k = m.key || {}, c = contenido(m.message);
+      const k = m.key || {}, c = contenido(m.message, k);
       if (!c || !k.id || !persona(k.remoteJid)) continue;
       // WhatsApp a veces esconde el teléfono detrás de un «lid»: el CRM usa siempre el teléfono si se conoce.
       let contacto = jidNormalizedUser(k.remoteJid);
@@ -352,9 +407,10 @@ export class Numeros extends DurableObject {
         if (tel) contacto = jidNormalizedUser(tel);
       }
       if (contacto === yo) continue;
+      if (c.ficha && this.sesion(nombre)?.clave) this.anotarArchivo(nombre, c.ficha);
       const fecha = Number(m.messageTimestamp) || Math.floor(Date.now() / 1000);
       if (this.avisar(nombre, k.id, { event: 'message.any', session: nombre, payload: {
-        id: k.id, from: k.fromMe ? yo : contacto, to: k.fromMe ? contacto : yo, fromMe: !!k.fromMe, timestamp: fecha, body: c.texto, hasMedia: c.archivo, _data: { pushName: k.fromMe ? '' : this.sql.exec('SELECT nombre FROM contactos WHERE sesion=? AND contacto=?', nombre, contacto).toArray()[0]?.nombre || m.pushName || '' },
+        id: k.id, from: k.fromMe ? yo : contacto, to: k.fromMe ? contacto : yo, fromMe: !!k.fromMe, timestamp: fecha, body: c.texto, hasMedia: c.archivo, archivo: c.aviso, _data: { pushName: k.fromMe ? '' : this.sql.exec('SELECT nombre FROM contactos WHERE sesion=? AND contacto=?', nombre, contacto).toArray()[0]?.nombre || m.pushName || '' },
       } })) {
         this.contar(nombre, 'mensajes');
         // Primer mensaje de un chat que ya tenía etiqueta: se le pone también en el CRM.
@@ -422,6 +478,17 @@ export class ParaElCrm extends WorkerEntrypoint {
       const { session, chatId, caption, file, mini, ancho, alto } = await req.json();
       const r = await n.responder(session, String(chatId).replace(/@c\.us$/, '@s.whatsapp.net'), String(caption || ''), { datos: String(file.data), mini, ancho, alto });
       return di(r, r.error ? 503 : 201);
+    }
+    if (a === 'traer' && m === 'POST') {
+      const { session, ...pedido } = await req.json(), r = await n.traer(session, { ...pedido, contacto: String(pedido.contacto).replace(/@c\.us$/, '@s.whatsapp.net') });
+      return di(r, r.error ? 503 : 200);
+    }
+    if (a === 'archivo' && m === 'GET') {
+      // Los bytes pasan por aquí y no por el objeto que sostiene las conexiones, para no llenarle la memoria.
+      const id = new URL(req.url).pathname.split('/')[4], rango = req.headers.get('range');
+      let f = id && (await n.ficha(b, decodeURIComponent(id))), r = f && (await abrirArchivo(f, rango));
+      if (r === 'vencido') { f = await n.renovarArchivo(b, f.id, f.d); r = f && (await abrirArchivo(f, rango)); }
+      return r && r !== 'vencido' ? r : di({ error: 'Ese archivo ya no está en WhatsApp.' }, 404);
     }
     if (a === 'sessions' && m === 'DELETE') return di(await n.quitar(b));
     const r = await n.estado(a === 'sessions' ? b : a);
