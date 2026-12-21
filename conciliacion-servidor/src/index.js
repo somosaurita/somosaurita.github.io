@@ -5,6 +5,7 @@ import * as acceso from './acceso.js';
 import { sha256, aleatoria } from './cripto.js';
 import { fila } from './leer.js';
 import { Falla, exigir } from './falla.js';
+import { leido, comparar } from './api.js';
 
 const SENTIDO = { RC: 'entra', RCBS: 'entra', RCEBC: 'entra', GV: 'sale', GF: 'sale', GP: 'sale', PP: 'sale', TRC: 'traslado' };
 const TASAS = ['negociada', 'personal'], LINEAS = ['', 'italiana', 'miller', 'ebc', 'maracaibo'];
@@ -170,23 +171,24 @@ const RUTAS = {
   'GET ajustes': async (env) => {
     const [personas, conectores] = await env.DB.batch([
       env.DB.prepare('SELECT usuario, nombre, via, clave IS NOT NULL lista FROM personas'),
-      env.DB.prepare('SELECT por, creado, ultimo FROM conectores ORDER BY creado DESC'),
+      env.DB.prepare('SELECT por, creado, ultimo FROM conectores WHERE via=\'navegador\' ORDER BY creado DESC'),
     ]);
     return { personas: personas.results, conectores: conectores.results };
   },
+  'GET comparar': (env, u, p) => comparar(env, p),
   'POST invitar': (env, u, p, b) => { exigir(u.invita, 403, 'Solo Juan Pablo o Miller pueden invitar.'); return acceso.invitar(env, acceso.limpio(b.usuario)); },
   'POST conector': async (env, u) => {
     const llave = aleatoria();
     await env.DB.prepare('INSERT INTO conectores (llave, por, creado) VALUES (?,?,?)').bind(await sha256(llave), u.nombre, Date.now()).run();
     return { llave };
   },
-  'POST desconectar': async (env) => { await env.DB.prepare('DELETE FROM conectores').run(); return { ok: true }; },
+  'POST desconectar': async (env) => { await env.DB.prepare("DELETE FROM conectores WHERE via='navegador'").run(); return { ok: true }; },
 };
 
 /** Lo que envía el conector: los saldos, y de cada caja que cambió, todos sus movimientos entre dos fechas. */
 async function sincronizar(env, req, b) {
   const llave = await sha256((req.headers.get('authorization') || '').replace(/^Bearer /, ''));
-  const c = await env.DB.prepare('UPDATE conectores SET ultimo=? WHERE llave=?').bind(Date.now(), llave).run();
+  const c = await env.DB.prepare('UPDATE conectores SET ultimo=? WHERE llave=? AND via=\'navegador\'').bind(Date.now(), llave).run();
   exigir(c.meta.changes, 401, 'Este conector ya no está autorizado.');
   let cambios = 0;
   if (Array.isArray(b.cajas) && b.cajas.length) {
@@ -219,6 +221,9 @@ async function sincronizar(env, req, b) {
   return { ok: true, cambios };
 }
 
+/** Pasa a los movimientos lo que se leyó por la API. Mientras api_activa sea 0, solo se compara. */
+async function aplicar() {}
+
 const ABIERTAS = { 'POST entrar': acceso.entrar, 'POST invitacion': (env, b) => acceso.verInvitacion(env, b.codigo), 'POST aceptar': acceso.aceptar };
 
 async function atender(req, env) {
@@ -226,6 +231,7 @@ async function atender(req, env) {
   const cuerpo = req.method === 'POST' ? await req.json().catch(() => null) || {} : {};
   if (Object.hasOwn(ABIERTAS, clave)) return ABIERTAS[clave](env, cuerpo);
   if (clave === 'POST sincronizar') return sincronizar(env, req, cuerpo);
+  if (clave === 'POST leido') return leido(env, req, cuerpo, aplicar);
   if (clave === 'POST salir') { await acceso.salir(env, req); return { ok: true }; }
   exigir(Object.hasOwn(RUTAS, clave), 404, 'No existe.');
   return RUTAS[clave](env, await acceso.quien(env, req), url.searchParams, cuerpo);
