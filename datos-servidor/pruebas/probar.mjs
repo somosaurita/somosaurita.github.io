@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { google, formatDate } from '../src/google.js';
 import almacen from '../src/almacen.js';
+import { catalogo } from '../src/catalogo.js';
 import aura from '../marcas/aura.js';
 import italiana from '../marcas/italiana.js';
 let n = 0, mal = 0;
@@ -44,6 +45,10 @@ for (const [m, crear, llaves] of [['aura', aura, { HH_PANEL: 'clave2', HH_EQUIPO
   const antes = pedidos.length; await pide('datos'); ok(pedidos.length === antes, m + ': la segunda vez sale de la copia guardada');
   for (const [a, o] of [['vivo', { u: 'juanpablo' }], ['tareas', { u: 'juanpablo', op: 'ver' }], ['uso', { u: 'juanpablo' }], ['beast', { u: 'juanpablo' }], ['prod', {}], ['cuota', {}], ['ventas', { u: 'juanpablo', v: 'LY', m: '2026-12' }], ['desp', { u: 'juanpablo', op: 'ver' }]].concat(m === 'aura' ? [['logi', { u: 'juanpablo', op: 'ver' }]] : [['inv', {}], ['control', {}]])) {
     const r = await pide(a, o); const s = JSON.stringify(r); ok(r && !/is not|undefined|Promise|await|null \(/.test(r.error || ''), m + ' · ' + a + ': ' + s.slice(0, 90)); ok(!s.includes('{"it":{}') , m + ' · ' + a + ' no deja nada a medias'); }
+  const wix = async (u) => Response.json(u.includes('token') ? { access_token: 'x' } : { products: [{ name: 'Splash inventado', actualPriceRange: { minValue: { amount: '4.50' } }, inventory: { availabilityStatus: 'IN_STOCK' } }] });
+  const cat = await catalogo(m, G, wix), cae = await catalogo(m, G, async () => { throw new Error('sin red'); });
+  ok(cat.productos.length === d.inv.productos.length && cat.productos.every((x) => typeof x[2] === 'number' && x[3].length === (m === 'aura' ? 0 : 3)), m + ': la IA del CRM recibe productos y existencias' + (m === 'aura' ? ', sin los precios internos' : ' con sus tres precios'));
+  ok(m === 'aura' ? cat.tienda[0].join() === 'Splash inventado,4.5,true' && cae.tienda.length === 1 : !cat.tienda.length, m + ': ' + (m === 'aura' ? 'los precios son los de la tienda, y si se cae usa la última copia' : 'no recibe nada de la tienda de AURA'));
   const w = []; const cw = console.warn, ce = console.error; console.warn = console.error = (...a) => w.push(a.join(' '));
   for (const [t] of x.tareas.filter((t) => t[0] !== 'concLeer')) await x[t](); console.warn = cw; console.error = ce;
   ok(!w.some((z) => /TypeError|ReferenceError|is not/.test(z)), m + ': las tareas automáticas corren' + (w.length ? ' · ' + w.join(' / ').slice(0, 300) : ''));

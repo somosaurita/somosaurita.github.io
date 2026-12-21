@@ -1,10 +1,11 @@
 // Servidor de datos de Somos Aurita: lo que antes hacía Google Apps Script para AURA y para Italiana.
 // Una marca, un Durable Object con su propia base: nunca se mezclan.
 // El código de cada marca (marcas/) lleva metas y nombres del equipo: en el repositorio va cifrado.
-import { DurableObject } from 'cloudflare:workers';
+import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { google } from './google.js';
 import almacen from './almacen.js';
+import { catalogo } from './catalogo.js';
 import aura from '../marcas/aura.js';
 import italiana from '../marcas/italiana.js';
 
@@ -37,6 +38,8 @@ export class Marca extends DurableObject {
     this.m.gastar();
     return JSON.stringify(r);
   }
+
+  catalogo() { return catalogo(this.nombre, this.g); }
 
   gangabeast(f, a) { return this.almacen[f](...a); }
 
@@ -80,6 +83,14 @@ export class Marca extends DurableObject {
     let v = null; try { v = JSON.parse(this.p.getProperty('ultima_vuelta')); } catch {}
     const conc = this.nombre === 'aura' ? huella(this.p.getProperty('CONC_LLAVE')) : undefined;
     return { conc, motor: this.encendida(), propiedades: n('SELECT COUNT(*) n FROM props'), cache: n('SELECT COUNT(*) n FROM cache'), vuelta: v, clave: !!(this.env.POSGOLD_USUARIO && this.env.POSGOLD_CLAVE) };
+  }
+}
+
+/** Puerta del CRM: solo lee productos, precios y existencias. No tiene dirección pública. */
+export class ParaElCrm extends WorkerEntrypoint {
+  catalogo(marca) {
+    if (!Object.hasOwn(MARCAS, marca)) throw new Error('Esa marca no existe');
+    return this.env.MARCA.get(this.env.MARCA.idFromName(marca), { locationHint: 'enam' }).catalogo();
   }
 }
 
