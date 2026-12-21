@@ -422,9 +422,11 @@ try {
     const antes = pedidos.length, leidas = (await api(delJefe, 'GET', 'oportunidades')).j.hoy, pideIa = async (k) => api(deAura, 'POST', 'sugerir', { id: (await una(k)).id });
     ok((await api(deAura, 'POST', 'saber', { marca: 'aura', texto: 'x' })).e === 403 && (await api(deAura, 'GET', 'saber?marca=aura')).e === 403, 'solo quien administra cambia lo que sabe la IA');
     await api(delJefe, 'POST', 'saber', { marca: 'aura', texto: 'Pedido mínimo $50 de AURA' }); await api(delJefe, 'POST', 'saber', { marca: 'italiana', texto: 'Cosas de Italiana' });
-    await pone('0006', [1, 'Hola, cuánto cuesta el esplash de mangos?']); const b6 = (await pideIa('0006')).j, s6 = borradores.at(-1)[0].content;
+    await pone('0006', [1, 'mi clave: abc-123-x'], [1, 'Hola, cuánto cuesta el esplash de mangos?']); const b6 = (await pideIa('0006')).j, s6 = borradores.at(-1)[0].content;
     ok(b6.texto === 'Claro, el Splash Mango está en $4.50. ¿Cuántos te anoto?' && b6.aviso === '', 'escribe el borrador limpio, sin avisos si el precio es el de la lista');
     ok(s6.includes('Splash Mango 250 ml | tienda web | al mayor $4.50') && s6.includes('SPLASH MANGO 250ML | DEAR BODY | precio: ver tienda | hay') && !/coco/i.test(s6), 'le pasa solo los productos de los que habla el cliente, aunque los escriba mal');
+    ok(!borradores.at(-1)[1].content.includes('abc-123') && borradores.at(-1)[1].content.includes('(oculto)'), 'una clave escrita en el chat no llega a la IA');
+    ok((await api(delJefe, 'GET', 'saber?marca=aura')).j.tienda === 2, 'quien administra ve cuántos productos lee');
     ok(s6.includes('Pedido mínimo $50 de AURA') && !/Cosas de Italiana|INVICTUS/.test(s6), 'nunca mezcla las marcas');
     await pone('0007', [1, 'el splash mango está caro']); ok((await pideIa('0007')).j.aviso.includes('$3'), 'avisa si el borrador trae un precio que no está en la lista');
     await pone('0008', [1, 'hola'], [0, 'dime'], [1, '']); const e8 = await pideIa('0008'); ok(e8.e === 422 && /archivo/.test(e8.j.error), 'si solo mandó un archivo no inventa');

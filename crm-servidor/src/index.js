@@ -277,7 +277,7 @@ const ADMIN = {
   },
 
   // Lo que la IA sabe de cada marca (pagos, envíos, horarios, reglas). Vive en la base, no en el código.
-  'GET saber': async (env, u, p) => ({ texto: await respuestas.saber(env, p.get('marca')) }),
+  'GET saber': async (env, u, p) => ({ texto: await respuestas.saber(env, p.get('marca')), ...(await respuestas.llega(env, p.get('marca'))) }),
   'POST saber': async (env, u, p, b) => {
     exigir(u.marcas.includes(b.marca), 400, 'Elige una de tus marcas.');
     await respuestas.guardarSaber(env, b.marca, String(b.texto || '').trim().slice(0, 6000));

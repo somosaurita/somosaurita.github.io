@@ -18,8 +18,12 @@ async function catalogo(env, marca) {
     const c = env.DATOS_URL ? await (await fetch(env.DATOS_URL + marca)).json() : await env.DATOS.catalogo(marca);
     guardado[marca] = { t: Date.now(), c };
     return c;
-  } catch (e) { console.error('catálogo', marca, e.message); return v ? v.c : { productos: [], tienda: [] }; }
+  } catch (e) { console.error('catálogo', marca, e.message); return v ? v.c : { productos: [], tienda: [], falla: e.message.slice(0, 200) }; }
 }
+/** Para que quien administra vea si le están llegando los productos. */
+export const llega = async (env, marca) => { const c = await catalogo(env, marca); return { productos: c.productos.length, tienda: c.tienda.length, actualizado: c.actualizado || '', falla: c.falla || '' }; };
+// Si alguien escribió una clave en el chat, la IA no la lee.
+const sinClaves = (s) => s.replace(/((?:clave|contrase[nñ]a|password|pin|token|c[oó]digo de (?:acceso|verificaci[oó]n))\s*(?:es)?\s*[:=]?\s+|(?:clave|contrase[nñ]a|password|pin|token)\s*[:=]\s*)(?=\S*\d)\S+/gi, '$1(oculto)');
 
 const llano = (s) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const VACIAS = new Set(('que como para por con los las del una uno unos unas esta este esto ese esa eso hola buenas buenos dias tardes noches gracias quiero quisiera necesito tienes tiene tienen hay precio precios cuanto cuesta ' +
@@ -107,7 +111,7 @@ export async function escribir(env, c, l) {
   exigir(l.some((m) => m.texto), 422, 'Todavía no hay mensajes de texto para responder.');
   const [cat, dice] = await Promise.all([catalogo(env, c.marca), saber(env, c.marca)]);
   const todas = filas(c.marca, cat), lista = buscar(todas, l.filter((m) => m.texto));
-  const charla = l.map((m) => `${m.entrante ? 'CLIENTE' : 'ASESOR'}: ${[m.adjunto && '(' + queEs(m.adjunto).slice(0, 60) + ')', m.texto.slice(0, 500)].filter(Boolean).join(' ')}`).join('\n');
+  const charla = l.map((m) => `${m.entrante ? 'CLIENTE' : 'ASESOR'}: ${[m.adjunto && '(' + queEs(m.adjunto).slice(0, 60) + ')', sinClaves(m.texto).slice(0, 500)].filter(Boolean).join(' ')}`).join('\n');
   const r = await pensar(env, MODELO, [
     { role: 'system', content: instrucciones(c, dice, lista, todas.length) },
     { role: 'user', content: `<conversacion>\n${charla}\n</conversacion>\nEscribe el próximo mensaje del ASESOR.` },
