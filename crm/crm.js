@@ -17,7 +17,10 @@
   ];
   var LLAVE = AccesoCrm.LLAVE, MARCA = 'aurita_crm_marca';
   var servidor = '', yo = null, marca = '', seccion = '', vista = '', embudo = 'ventas', abierta = null, tarjeta = null;
-  var cambio = -1, como = '', lista = [], fichas = [], relojQr = 0, turno = 0, ocupado = false;
+  var cambio = -1, como = '', comoN = '', lista = [], fichas = [], relojQr = 0, turno = 0, ocupado = false;
+
+  // «Ver como» se elige en la barra de Somos Aurita y vale para toda la plataforma. El servidor solo se lo permite a quien administra.
+  try { var visto = JSON.parse(sessionStorage.getItem('hub_como')); if (visto && visto.u) { como = visto.u; comoN = visto.n; } } catch (e) { /* sin nadie elegido */ }
 
   // Todo lo que escribe un cliente entra como texto, nunca como HTML.
   function crear(etiqueta, clase, texto) {
@@ -77,7 +80,8 @@
   }
 
   function pedir(metodo, ruta, cuerpo) {
-    if (como && metodo === 'GET' && /^(tablero|conversacion|conversaciones|tarjeta|tarjetas)\b/.test(ruta)) ruta += (ruta.indexOf('?') < 0 ? '?' : '&') + 'como=' + encodeURIComponent(como);
+    if (como && metodo !== 'GET') return Promise.reject(new Error('Estás viendo como ' + comoN + ': aquí no se cambia nada.'));
+    if (como) ruta += (ruta.indexOf('?') < 0 ? '?' : '&') + 'como=' + encodeURIComponent(como);
     return fetch(servidor + '/api/' + ruta, {
       method: metodo,
       headers: { authorization: 'Bearer ' + localStorage.getItem(LLAVE), 'content-type': 'application/json' },
@@ -110,7 +114,7 @@
   /* ---------- marca y menú ---------- */
   function elegirMarca(m) {
     marca = m;
-    localStorage.setItem(MARCA, m);
+    if (!como) localStorage.setItem(MARCA, m);
     $('marca-nombre').textContent = '';
     con($('marca-nombre'), crear('span', 'largo', MARCAS[m]), crear('span', 'corto', CORTAS[m]));
     $('marca-yo').textContent = yo.nombre;
@@ -125,29 +129,8 @@
       $('marcas').appendChild(b);
     });
     cerrarChat();
-    pintarComo();
     pintarFiltros();
   }
-  // «Ver como…»: el administrador elige una persona y ve lo mismo que ella.
-  function pintarComo() {
-    var gente = companeros().filter(function (p) { return p.usuario !== yo.usuario; });
-    if (!yo.admin || !gente.some(function (p) { return p.usuario === como; })) como = '';
-    $('como-caja').hidden = !yo.admin || !gente.length || seccion === 'equipo' || seccion === 'ajustes';
-    opciones($('como'), [['', 'Ver como… (todo el equipo)']].concat(gente.map(function (p) { return [p.usuario, p.nombre]; })), como);
-    $('como-caja').classList.toggle('activo', !!como);
-    $('como-texto').textContent = como ? 'Ves lo mismo que ' + nombreDe(como) + '. Si respondes, sale a tu nombre.' : '';
-    $('como-salir').hidden = !como;
-  }
-  function verComo(u) {
-    como = u;
-    $('f-canal').value = '';
-    cerrarChat();
-    pintarComo();
-    pintarFiltros();
-    CARGAR[seccion]().catch(avisar);
-  }
-  $('como').onchange = function () { verComo(this.value); };
-  $('como-salir').onclick = function () { verComo(''); };
   $('b-marca').onclick = function () { var v = $('marcas').hidden; $('marcas').hidden = !v; this.setAttribute('aria-expanded', v); };
   document.addEventListener('click', function (ev) { if (!$('cuenta').contains(ev.target)) { $('marcas').hidden = true; $('b-marca').setAttribute('aria-expanded', false); } });
 
@@ -172,7 +155,6 @@
     seccion = s;
     SECCIONES.forEach(function (x) { $('s-' + x[0]).hidden = x[0] !== s; });
     pintarMenu();
-    pintarComo();
     relojQr++;
     $('qr').hidden = true;
     return CARGAR[s]().catch(avisar);
@@ -229,7 +211,7 @@
   /* ---------- conversaciones ---------- */
   function pintarFiltros() {
     pastillas($('vistas'), VISTAS.filter(function (v) { return v[0] !== 'mias' || yo.usuario; }), vista, function (v) { vista = v; pintarFiltros(); cargarLista().catch(avisar); });
-    opciones($('f-canal'), [['', 'Cuentas']].concat(yo.canales.filter(function (c) { return c.marca === marca && (!como || c.tipo !== 'whatsapp' || c.atiende.indexOf(como) >= 0); }).map(function (c) { return [c.id, REDES[c.tipo] + ' · ' + c.nombre]; })), $('f-canal').value);
+    opciones($('f-canal'), [['', 'Cuentas']].concat(yo.canales.filter(function (c) { return c.marca === marca; }).map(function (c) { return [c.id, REDES[c.tipo] + ' · ' + c.nombre]; })), $('f-canal').value);
     if ($('f-canal').selectedIndex < 0) $('f-canal').value = '';
     var e = Object.keys(etiquetasDeMarca()).sort();
     opciones($('f-etiqueta'), [['', 'Etiquetas de WhatsApp']].concat(iguales(e)), $('f-etiqueta').value);
@@ -238,7 +220,7 @@
   }
   function cargarLista(antes) {
     var mio = ++turno, q = { marca: marca, canal: $('f-canal').value, etapa: $('f-etapa').value, etiqueta: $('f-etiqueta').value, buscar: $('buscar').value.trim(), antes: antes || '' };
-    if (vista === 'mias') q.asignado = como || yo.usuario; else if (vista) q[vista] = 1;
+    if (vista === 'mias') q.asignado = yo.usuario; else if (vista) q[vista] = 1;
     return pedir('GET', 'conversaciones?' + new URLSearchParams(q)).then(function (r) {
       if (mio !== turno) return;
       lista = antes ? lista.concat(r) : r;
@@ -671,7 +653,7 @@
   }, 20000);
 
   /* ---------- configuración ---------- */
-  function cargarYo() { return pedir('GET', 'yo').then(function (r) { yo = r; pintarComo(); pintarFiltros(); }); }
+  function cargarYo() { return pedir('GET', 'yo').then(function (r) { yo = r; pintarFiltros(); }); }
   function cargarAjustes() {
     document.querySelectorAll('.solo-admin').forEach(function (x) { x.hidden = !yo.admin; });
     $('wa-texto').textContent = yo.admin ? 'Conecta un número de ' + MARCAS[marca] + ' y elige quién lo atiende.' : 'Conecta tu número. Los leads que lleguen ahí quedan a tu nombre.';

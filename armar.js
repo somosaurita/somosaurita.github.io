@@ -42,12 +42,37 @@ function leerUsuarios(js, marca) {
  */
 const DATOS = 'https://aurita-datos.bodydear633.workers.dev/api/';
 const PUENTE = '<script>(' + function (base) {
+  // «Ver como»: el panel cree que entró esa persona. Lo que guarde se queda en la memoria y nada de lo que cambia datos sale al servidor.
+  var como = null, memoria = Object.create(null);
+  try { como = JSON.parse(sessionStorage.getItem('hub_como')); } catch (e) {}
+  if (!como || !como.u) como = null;
+  var LEE = { datos: 1, panel: 1, factura: 1, estado: 1, reels: 1, reel: 1, vivo: 1, inv: 1, control: 1, ventas: 1, detalle: 1, ping: 1, cuota: 1, cliente: 1, prod: 1,
+    tareas: ',', beast: ',todos,', uso: ',ver,', logi: ',ver,det,item,cli,fac,pts,mov,', desp: 'ver,det,img,seg,' };
+  function freno(u, o) {
+    var p = {};
+    try { if (o && typeof o.body === 'string') p = JSON.parse(o.body); else new URL(u).searchParams.forEach(function (v, k) { p[k] = v; }); } catch (e) {}
+    var l = Object.prototype.hasOwnProperty.call(LEE, p.a) ? LEE[p.a] : 0, op = String(p.op || '');
+    if (l === 1 || (l && (op ? (',' + l).indexOf(',' + op + ',') >= 0 : l.charAt(0) === ','))) return null;
+    return p.a === 'uso' ? { ok: true } : { ok: false, error: 'Estás viendo como ' + como.n + ': aquí no se cambia nada.' };
+  }
+  function disfrazar(w) {
+    var S = w.Storage.prototype, g = S.getItem, s = S.setItem, r = S.removeItem, yo = { aura_eq_u: como.u, ita_eq_u: como.u, ita_eq_n: como.n, hub_usuario: como.u };
+    S.getItem = function (k) {
+      if (this !== w.localStorage) return g.call(this, k);
+      k = String(k);
+      return k in memoria ? memoria[k] : k in yo ? yo[k] : /_eq_kp?$/.test(k) ? g.call(this, k) : null;
+    };
+    S.setItem = function (k, v) { if (this !== w.localStorage) s.call(this, k, v); else if (!(String(k) in yo)) memoria[String(k)] = String(v); };
+    S.removeItem = function (k) { if (this !== w.localStorage) r.call(this, k); else memoria[String(k)] = null; };
+  }
   function poner(w) {
     try {
       if (!w || w.__datos || !w.fetch) return;
       var pedir = w.fetch;
+      if (como) disfrazar(w);
       w.fetch = function (u, o) {
-        var m = /script\.google\.com\/macros\/s\/(AKfycbyIYV|AKfycbxA6yQ7)/.exec(String((u && u.url) || u));
+        var m = /script\.google\.com\/macros\/s\/(AKfycbyIYV|AKfycbxA6yQ7)/.exec(String((u && u.url) || u)), no = m && como && freno(String(u), o);
+        if (no) return Promise.resolve(new w.Response(JSON.stringify(no), { headers: { 'content-type': 'application/json' } }));
         return pedir.call(w, m ? base + (m[1] === 'AKfycbyIYV' ? 'aura' : 'italiana') + (String(u).split('?')[1] ? '?' + String(u).split('?')[1] : '') : u, o);
       };
       w.__datos = 1;

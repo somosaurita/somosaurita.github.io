@@ -333,9 +333,9 @@ async function atender(req, env, ctx) {
   const como = !post && !soloAdmin && url.searchParams.get('como');
   if (como) {
     exigir(u.admin, 403, 'Solo un administrador puede ver como otra persona.');
-    const x = await env.DB.prepare('SELECT usuario, nombre, marcas FROM personas WHERE usuario=? AND activo=1').bind(como).first();
+    const x = await env.DB.prepare('SELECT usuario, nombre, marcas, admin FROM personas WHERE usuario=? AND activo=1').bind(como).first();
     exigir(x, 404, 'No encontré a esa persona.');
-    u = await acotar(env, { usuario: x.usuario, nombre: x.nombre, marcas: x.marcas.split(',').filter((m) => u.marcas.includes(m)), admin: false });
+    u = await acotar(env, { usuario: x.usuario, nombre: x.nombre, marcas: x.marcas.split(',').filter((m) => u.marcas.includes(m)), admin: !!x.admin });
   }
   return Response.json(await (soloAdmin ? ADMIN : RUTAS)[clave](env, u, url.searchParams, cuerpo, url.origin));
 }

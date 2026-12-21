@@ -312,6 +312,9 @@ try {
   const ids = async (k, ruta) => JSON.stringify((await api(k, 'GET', ruta)).j);
   ok((await ids(delJefe, 'conversaciones?como=vende2')) === (await ids(de2, 'conversaciones')) && (await ids(delJefe, 'tablero?dias=30&como=vendeaura')) === (await ids(deAura, 'tablero?dias=30')), '«Ver como» muestra exactamente lo que ve esa persona');
   ok((await api(delJefe, 'GET', 'conversacion?como=vende2&id=' + wa.id)).e === 404 && (await api(delJefe, 'GET', 'conversaciones?como=nadie')).e === 404, '«Ver como» tampoco abre chats que esa persona no tiene');
+  const { desde, ...suYo } = (await api(de2, 'GET', 'yo')).j, vistoYo = (await api(delJefe, 'GET', 'yo?como=vende2')).j;
+  ok(vistoYo.admin === false && JSON.stringify(vistoYo.canales) === JSON.stringify(suYo.canales) && vistoYo.usuario === suYo.usuario && vistoYo.marcas.join() === suYo.marcas.join(), '«Ver como» también trae sus marcas, sus cuentas y que no administra');
+  ok((await api(delJefe, 'GET', 'toca?como=vende2')).j.toca === (await api(de2, 'GET', 'toca')).j.toca, 'y dice si a esa persona le sale el CRM');
   ok((await api(deAura, 'GET', 'conversaciones?como=vende2')).e === 403, 'un vendedor no puede ver como otro');
   await api(delJefe, 'POST', 'enviar', { id: wb.id, texto: 'Apoyo' });
   ok((await api(de2, 'GET', 'conversacion?id=' + wb.id)).e === 200, 'si un administrador responde en un WhatsApp ajeno, el vendedor no pierde su chat');

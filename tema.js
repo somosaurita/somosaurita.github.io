@@ -522,9 +522,9 @@ window.Ceniza = (function () {
     aura: { src: 'img/logo-aura.png', nombre: 'AURA MARKET', w: 560, h: 324 },
     italiana: { src: 'img/logo-italiana.webp', nombre: 'Italiana de Fragancias', w: 230, h: 360 }
   };
-  var ASESOR = { raul: 'Raúl Rojas', reyner: 'Reyner Matos', leonel: 'Leonel', luis: 'Luis Cisneros', lucia: 'Lucía Yépez', yerson: 'Yerson Pérez', gabriel: 'Gabriel Ramírez' };
   // El botón «Pasar a POS Gold» necesita una extensión que no funciona dentro de Somos Aurita.
-  var COTIZAR = '#cotizar :is(#pgt,#hqbar){display:none!important}' +
+  // Para ver como otra persona hay un solo selector, en la barra de arriba.
+  var COTIZAR = '#vcomo{display:none!important}' + '#cotizar :is(#pgt,#hqbar){display:none!important}' +
     '#cotizar #hqel{background:' + TINTA + '!important;color:#fff!important}#cotizar #zwa:not(:disabled){background:' + DURAZNO + '!important;color:' + TINTA + '!important;box-shadow:none!important}' +
     '#cotizar .cz-marca{display:flex;align-items:center;gap:14px;margin:0 0 6px}#cotizar .cz-marca h2{margin:0!important}' +
     '.cz-logo{display:grid;place-items:center;flex:none;width:88px;height:64px;border-radius:16px;background:#0d1d35}.cz-logo img{display:block;width:auto;height:auto;max-width:68px;max-height:50px}';
@@ -594,8 +594,14 @@ window.Ceniza = (function () {
     var guardada = null;
     try { guardada = JSON.parse(w.localStorage.getItem(marca === 'aura' ? 'aura_cot' : 'ita_cot')); } catch (x) { /* sin cotización guardada */ }
     if (ase && !(guardada && guardada.ase)) {
-      var suyo = ASESOR[quien] || (marca === 'aura' ? 'AURA MARKET' : 'Italiana');
-      if (Array.prototype.some.call(ase.options, function (o) { return o.value === suyo; })) { ase.value = suyo; ase.dispatchEvent(new w.Event('input', { bubbles: true })); ase.dispatchEvent(new w.Event('change', { bubbles: true })); }
+      var suya = null, deLaCasa = null, busca = (quien || '').normalize('NFD').replace(/[^a-z]/g, '').replace('mariaa', 'maria');
+      Array.prototype.forEach.call(ase.options, function (o) {
+        var n = o.value.normalize('NFD').toLowerCase().replace(/[^a-z]/g, '');
+        if (busca && n.indexOf(busca) === 0) suya = o.value;
+        if (o.value === (marca === 'aura' ? 'AURA MARKET' : 'Italiana')) deLaCasa = o.value;
+      });
+      var suyo = suya || deLaCasa;
+      if (suyo) { ase.value = suyo; ase.dispatchEvent(new w.Event('input', { bubbles: true })); ase.dispatchEvent(new w.Event('change', { bubbles: true })); }
     }
   }
 
