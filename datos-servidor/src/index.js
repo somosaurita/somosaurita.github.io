@@ -26,6 +26,8 @@ export class Marca extends DurableObject {
     const comun = env.MARCA.get(env.MARCA.idFromName('gangabeast'), { locationHint: 'enam' });
     const GBX = Object.fromEntries(['todo', 'guardar', 'nacer', 'meta', 'ventas', 'tareas', 'rev'].map((f) => [f, (...a) => comun.gangabeast(f, a)]));
     this.m = MARCAS[this.nombre]({ ...this.g, GBX });
+    // La llave del lector de Conciliación nace aquí; hacia afuera solo sale su huella.
+    if (this.nombre === 'aura' && !this.p.getProperty('CONC_LLAVE')) this.p.setProperty('CONC_LLAVE', huella(crypto.randomUUID() + crypto.randomUUID()));
   }
   encendida() { return this.p.getProperty('MOTOR') === '1'; }
 
@@ -67,17 +69,14 @@ export class Marca extends DurableObject {
       if (b.op === 'encender') await this.ctx.storage.setAlarm(Date.now() + 500);
       return { ok: true };
     }
-    if (b.op === 'llave') { // la del lector de Conciliación: nace aquí y solo sale su huella
-      if (!this.p.getProperty('CONC_LLAVE')) this.p.setProperty('CONC_LLAVE', huella(crypto.randomUUID() + crypto.randomUUID()));
-      return { ok: true, huella: huella(this.p.getProperty('CONC_LLAVE')) };
-    }
     return { ok: false };
   }
 
   estado() {
     const n = (q) => this.ctx.storage.sql.exec(q).toArray()[0].n;
     let v = null; try { v = JSON.parse(this.p.getProperty('ultima_vuelta')); } catch {}
-    return { motor: this.encendida(), propiedades: n('SELECT COUNT(*) n FROM props'), cache: n('SELECT COUNT(*) n FROM cache'), vuelta: v, clave: !!(this.env.POSGOLD_USUARIO && this.env.POSGOLD_CLAVE) };
+    const conc = this.nombre === 'aura' ? huella(this.p.getProperty('CONC_LLAVE')) : undefined;
+    return { conc, motor: this.encendida(), propiedades: n('SELECT COUNT(*) n FROM props'), cache: n('SELECT COUNT(*) n FROM cache'), vuelta: v, clave: !!(this.env.POSGOLD_USUARIO && this.env.POSGOLD_CLAVE) };
   }
 }
 
