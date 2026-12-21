@@ -88,9 +88,9 @@ export class Marca extends DurableObject {
 
 /** Puerta del CRM: solo lee productos, precios y existencias. No tiene dirección pública. */
 export class ParaElCrm extends WorkerEntrypoint {
-  catalogo(marca) {
+  async catalogo(marca) {
     if (!Object.hasOwn(MARCAS, marca)) throw new Error('Esa marca no existe');
-    return this.env.MARCA.get(this.env.MARCA.idFromName(marca), { locationHint: 'enam' }).catalogo();
+    try { return await this.env.MARCA.get(this.env.MARCA.idFromName(marca), { locationHint: 'enam' }).catalogo(); } catch (e) { throw new Error('datos de ' + marca + ': ' + e.message); }
   }
 }
 
