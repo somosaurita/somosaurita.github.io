@@ -14,7 +14,7 @@ const V = {
   CRM_SECRETO: 'prueba-secreto', CRM_ADMIN: 'prueba-admin-0123456789-0123456789-abc', META_APP: '1', META_SECRETO: 'prueba-meta', META_VERIFICACION: 'prueba-ver',
   META_API: FALSO + '/meta', WAHA_URL: FALSO + '/waha', WAHA_CLAVE: 'prueba-waha', TIKTOK_APP: 'app', TIKTOK_SECRETO: 'prueba-tiktok', TIKTOK_API: FALSO + '/tiktok',
   LLAVES_URL: FALSO + '/llaves.json', CANDADOS_URL: FALSO + '/candados/', ORIGEN: process.env.ORIGEN || 'http://localhost:8788',
-  ADMINS: 'x,' + createHash('sha256').update('aura-equipo:jefe').digest('hex'), AMBAS: createHash('sha256').update('aura-equipo:doble').digest('hex'), REVISAR_MS: '1500',
+  ADMINS: 'x,' + createHash('sha256').update('aura-equipo:jefe').digest('hex'), AMBAS: createHash('sha256').update('aura-equipo:doble').digest('hex'), IA_URL: FALSO + '/ia', REVISAR_MS: '1500',
 };
 let fallas = 0, hechas = 0;
 const ok = (c, t) => { hechas++; if (!c) fallas++; console.log((c ? 'bien  ' : 'FALLA ') + t); };
@@ -35,7 +35,7 @@ for (const [u, clave, marcas] of [['vendeaura', 'clave-aura', ['aura']], ['vende
   }
 
 /* ---------- redes de mentira ---------- */
-const pedidos = [], chats = {};
+const pedidos = [], chats = {}, preguntas = [];
 let largo = [];
 // Un audio de verdad (un segundo de tono) y una foto de verdad, para poder verlos en la pantalla.
 const tono = Buffer.alloc(44 + 8000); tono.write('RIFF'); tono.writeUInt32LE(8036, 4); tono.write('WAVEfmt ', 8); tono.writeUInt32LE(16, 16); tono.writeUInt16LE(1, 20); tono.writeUInt16LE(1, 22); tono.writeUInt32LE(8000, 24); tono.writeUInt32LE(8000, 28); tono.writeUInt16LE(1, 32); tono.writeUInt16LE(8, 34); tono.write('data', 36); tono.writeUInt32LE(8000, 40);
@@ -57,6 +57,11 @@ const falso = createServer((q, r) => {
     if (p === '/meta/vHist') return di({ story: { mention: { link: '', id: '1' } }, is_unsupported: false });
     if (p === '/meta/vComp') return di({ shares: { data: [{ link: 'https://www.facebook.com/x' }] } });
     if (p === '/meta/chat-largo') return di({ messages: { data: largo } });
+    if (p === '/ia') {
+      preguntas.push(c.messages);
+      const t = c.messages[1].content, e = /ya pagué/.test(t) ? 6 : /ya llegó/.test(t) ? 9 : /vale 10/.test(t) ? 3 : 2;
+      return di({ response: /enredo/.test(t) ? 'no sé' : `{"etapa":${e},"seguro":${/quizás/.test(t) ? 40 : 95},"motivo":"prueba 04141234567"}`, usage: { prompt_tokens: 1000, completion_tokens: 40 } });
+    }
     if (p === '/waha/api/repasar') return di({ ok: true });
     if (p === '/meta/vNada') return di({ is_unsupported: true });
     if (p.startsWith('/waha/api/archivo/')) {
@@ -380,6 +385,36 @@ try {
   const turnos = (await api(delJefe, 'GET', 'conversaciones?buscar=lead%20')).j.sort((a, b) => a.ultimo_texto.localeCompare(b.ultimo_texto));
   ok(turnos.map((c) => c.asignado).join() === 'vendeaura,vende2,vendeaura,vende2', 'los leads de una cuenta se reparten por turnos');
   ok(turnos[3].anuncio === 'Promo splash' && !turnos[0].anuncio, 'distingue los leads que llegan de un anuncio');
+  /* la IA mueve las oportunidades */
+  {
+    const caso = {}, hace = Date.now() - 600000;
+    const pone = async (k, ...l) => { const t = JSON.stringify({ event: 'history', session: suyo, payload: { mensajes: l.map(([entrante, texto], i) => ({ id: k + texto, contacto: '58412100' + k + '@s.whatsapp.net', entrante, texto, adjunto: '', fecha: hace + i * 1000 + (caso[k] = (caso[k] || 0) + 1) * 10000 })) } });
+      const claveWa = pedidos.filter((x) => JSON.stringify(x).includes(suyo)).map((x) => JSON.stringify(x).match(/"key":"([^"]+)"/)?.[1]).find(Boolean);
+      return entra('whatsapp', t, { 'x-webhook-hmac': firmar(claveWa, t, 'sha512') }); };
+    const una = async (k) => (await api(deAura, 'GET', 'conversaciones?muchas=1&buscar=58412100' + k)).j[0], minuto = () => fetch(S + '/cdn-cgi/handler/scheduled').then(() => new Promise((r) => setTimeout(r, 300)));
+    ok((await pone('0001', [1, 'Precio?'], [0, 'El splash vale 10'])) === 200, 'entra la conversación para la IA');
+    await pone('0002', [1, 'Hola, ya pagué'], [0, 'Gracias']); await pone('0003', [1, 'ya pagué quizás'], [0, 'ok']);
+    await pone('0004', [1, 'enredo'], [0, 'ok']); await pone('0005', [1, 'ya pagué sin respuesta']);
+    await minuto();
+    ok(!preguntas.length && (await una('0001')).etapa === 'Lead entrante', 'apagada no lee ni mueve nada');
+    ok((await api(deAura, 'POST', 'oportunidades', { encendida: true })).e === 403, 'solo quien administra la enciende');
+    await api(delJefe, 'POST', 'oportunidades', { encendida: true });
+    for (let i = 0; i < 6 && (await api(delJefe, 'GET', 'oportunidades')).j.pendientes; i++) await minuto();
+    ok((await una('0001')).etapa === 'Cotización entregada' && (await una('0002')).etapa === 'Pago reportado', 'mueve cada oportunidad según la conversación');
+    ok((await una('0003')).etapa === 'Lead entrante' && (await una('0004')).etapa === 'Lead entrante' && (await una('0005')).etapa === 'Lead entrante', 'si duda, no se entiende o nadie ha respondido, no mueve');
+    ok(!preguntas.some((m) => m[1].content.includes('sin respuesta')), 'un chat sin respuesta no gasta');
+    const f1 = (await api(deAura, 'GET', 'conversacion?id=' + (await una('0001')).id)).j;
+    ok(f1.notas.some((x) => x.autor === 'IA' && x.texto.startsWith('Etapa: Cotización entregada · prueba') && !x.texto.includes('0414')), 'deja anotado que fue la IA y por qué, sin datos del cliente');
+    ok((await api(delJefe, 'GET', 'tarjetas?marca=aura&embudo=pagos')).j.filter((x) => x.nombre.includes('58412100')).length === 1, 'el pago reportado nace en el cruce, por confirmar y una sola vez');
+    const antesP = preguntas.length; await minuto();
+    ok(preguntas.length === antesP, 'no vuelve a leer lo que no cambió');
+    await api(deAura, 'POST', 'ficha', { id: f1.id, etapa: 'Datos de envío y orden' });
+    await pone('0001', [1, 'y el otro?'], [0, 'también vale 10']); await minuto();
+    ok((await una('0001')).etapa === 'Datos de envío y orden', 'lo que mueve una persona manda: la IA no lo devuelve');
+    await api(delJefe, 'POST', 'oportunidades', { encendida: false });
+    const gasto = (await api(delJefe, 'GET', 'oportunidades')).j;
+    ok(!gasto.encendida && gasto.hoy.neuronas > 0 && gasto.hoy.neuronas < 200, 'lleva la cuenta de lo gastado y se apaga');
+  }
   /* asesor de las dos marcas */
   const delDoble = (await entrar('doble', llaves.doble)).j.llave, cuentas = async (q = '') => (await api(q ? delJefe : delDoble, 'GET', 'yo' + q)).j;
   ok((await api(delDoble, 'GET', 'yo')).e === 403, 'el asesor de las dos marcas sin número ni chats todavía no entra');
@@ -393,7 +428,7 @@ try {
   const chatsD = (await api(delDoble, 'GET', 'conversaciones?muchas=1')).j;
   ok(Array.isArray(chatsD) && chatsD.every((c) => c.canal === 'Doble'), 'y no le salen chats de otras cuentas');
   const total = (await api(delJefe, 'GET', 'tablero?dias=30')).j, suyos = (await api(de2, 'GET', 'tablero?dias=30')).j, suma = (l) => l.reduce((a, x) => a + x.n, 0);
-  ok(suma(total) === 13 && suma(suyos) < 13 && total.some((x) => x.etapa === 'Cotización entregada' && x.valor === 45.5), 'el tablero suma por origen y etapa, y cada quien ve lo suyo (' + suma(total) + ')');
+  ok(suma(total) === 18 && suma(suyos) < 18 && total.some((x) => x.etapa === 'Cotización entregada' && x.valor === 45.5), 'el tablero suma por origen y etapa, y cada quien ve lo suyo (' + suma(total) + ')');
 
   /* reloj de respuesta */
   const conEspera = (await api(delJefe, 'GET', 'conversaciones?espera=1')).j, igHoy = (await api(deAura, 'GET', 'conversacion?id=' + ig.id)).j;

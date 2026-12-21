@@ -496,11 +496,27 @@
     $('o-estado').hidden = !ventas;
     $('o-nueva').hidden = ventas;
     $('o-nueva').textContent = embudo === 'pagos' ? 'Añadir pago' : 'Añadir pedido';
-    return pedir('GET', ventas ? 'conversaciones?' + new URLSearchParams({ marca: marca, muchas: 1, estado: $('o-estado').value }) : 'tarjetas?marca=' + marca + '&embudo=' + embudo).then(function (r) {
+    $('o-ia').hidden = !ventas || !yo.admin;
+    if (ventas && yo.admin) pedir('GET', 'oportunidades').then(pintarIa).catch(function () { $('o-ia').hidden = true; });
+    var q = { marca: marca, muchas: 1, estado: $('o-estado').value };
+    // Las que ya avanzaron se piden aparte: si no, los leads nuevos las dejan por fuera.
+    return (ventas ? Promise.all([pedir('GET', 'conversaciones?' + new URLSearchParams(Object.assign({ movidas: 1 }, q))), pedir('GET', 'conversaciones?' + new URLSearchParams(Object.assign({ etapa: 'Lead entrante' }, q)))])
+      .then(function (r) { return r[0].concat(r[1]); }) : pedir('GET', 'tarjetas?marca=' + marca + '&embudo=' + embudo)).then(function (r) {
       if (clave !== marca + embudo) return;
       fichas = r;
       pintarEmbudo();
     });
+  }
+  // La IA lee los chats y mueve las oportunidades. Solo quien administra la enciende o la apaga.
+  function pintarIa(r) {
+    var b = $('o-ia');
+    b.setAttribute('aria-pressed', r.encendida);
+    b.textContent = 'IA ' + (r.encendida ? 'encendida' : 'apagada');
+    b.title = (r.encendida ? 'Mueve las oportunidades según la conversación. ' : 'No está moviendo nada. ') + 'Por leer: ' + r.pendientes + '. Leídas hoy: ' + r.hoy.chats + '.';
+    b.onclick = function () {
+      b.disabled = true;
+      pedir('POST', 'oportunidades', { encendida: !r.encendida }).then(function () { return pedir('GET', 'oportunidades'); }).then(pintarIa).catch(avisar).then(function () { b.disabled = false; });
+    };
   }
   function dato(a, b) { return b ? con(crear('p'), crear('span', '', a), crear('span', '', b)) : null; }
   function pintarEmbudo() {

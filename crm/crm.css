@@ -224,3 +224,6 @@ dialog .principal{margin-left:auto}
   .barra{grid-template-columns:110px 1fr 78px}
   .columna{flex-basis:82vw}
 }
+#o-ia{padding:.55rem .9rem;border-radius:999px;border:1px solid currentColor;background:transparent;color:inherit;font:inherit;font-weight:600;white-space:nowrap;cursor:pointer;opacity:.7}
+#o-ia[aria-pressed=true]{background:var(--noche);color:#fff;border-color:var(--noche);opacity:1}
+#o-ia[hidden]{display:none}

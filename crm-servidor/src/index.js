@@ -5,13 +5,13 @@ import { guardarMensaje, anotar, notasDe } from './datos.js';
 import { conArchivos, servir } from './archivos.js';
 import * as acceso from './acceso.js';
 import * as tarjetas from './tarjetas.js';
+import * as oportunidades from './oportunidades.js';
 import * as meta from './meta.js';
 import * as whatsapp from './whatsapp.js';
 import * as tiktok from './tiktok.js';
 
 const MARCAS = ['aura', 'italiana'];
-const ETAPAS = ['Lead entrante', 'Diagnóstico y calificación', 'Cotización entregada', 'Datos de envío y orden', 'Pendiente de pago',
-  'Pago reportado', 'Preparación y logística', 'Despachado', 'Posventa y recompra'];
+const { ETAPAS } = oportunidades;
 const ESTADOS = ['abierto', 'ganado', 'perdido', 'abandonado'];
 const ENVIAR = { instagram: meta.enviar, facebook: meta.enviar, whatsapp: whatsapp.enviar, tiktok: tiktok.enviar };
 
@@ -99,6 +99,7 @@ const RUTAS = {
 
   'GET conversaciones': async (env, u, p) => {
     const { f: filtros, v } = alcance(u);
+    if (p.get('movidas')) filtros.push("v.etapa<>'Lead entrante'");
     for (const [k, col] of [['marca', 'c.marca'], ['tipo', 'c.tipo'], ['canal', 'c.id'], ['etapa', 'v.etapa'], ['estado', 'v.estado'], ['asignado', 'v.asignado']])
       if (p.get(k)) { filtros.push(col + '=?'); v.push(p.get(k)); }
     if (p.get('etiqueta')) { filtros.push('EXISTS (SELECT 1 FROM json_each(v.etiquetas) WHERE value=?)'); v.push(p.get('etiqueta')); }
@@ -150,8 +151,8 @@ const RUTAS = {
     exigir(valor >= 0 && valor < 1e7, 400, 'Revisa el monto.');
     if (n.asignado && n.asignado !== c.asignado && c.tipo === 'whatsapp') exigir(c.atiende.split(',').includes(n.asignado), 400, 'Ese chat es de un WhatsApp que esa persona no atiende. Primero agrégala en «Quién atiende».');
     if (n.asignado && n.asignado !== c.asignado) exigir(await atiendeMarca(env, n.asignado, c.marca), 400, 'Esa persona no atiende esta marca.');
-    await env.DB.prepare('UPDATE conversaciones SET etapa=?, estado=?, asignado=?, nombre=?, telefono=?, correo=?, valor=?, cambio=? WHERE id=?')
-      .bind(n.etapa, n.estado, n.asignado, n.nombre, n.telefono, n.correo, valor, Date.now(), c.id).run();
+    await env.DB.prepare('UPDATE conversaciones SET etapa=?, estado=?, asignado=?, nombre=?, telefono=?, correo=?, valor=?, cambio=?, fijo=? WHERE id=?')
+      .bind(n.etapa, n.estado, n.asignado, n.nombre, n.telefono, n.correo, valor, Date.now(), n.etapa !== c.etapa ? Date.now() : c.fijo, c.id).run();
     const cambios = [n.etapa !== c.etapa && `Etapa: ${n.etapa}`, n.estado !== c.estado && `Estado: ${n.estado}`, n.asignado !== c.asignado && `Lo atiende: ${n.asignado || 'nadie'}`].filter(Boolean);
     if (cambios.length) await anotar(env, 'lead', c.id, u.nombre, cambios.join(' · '), 1);
     // Como en Next: al reportar el pago nace su cruce, y al preparar el pedido nace su logística.
@@ -286,6 +287,14 @@ const ADMIN = {
     return { cuenta: h.repaso || null, llegaron: h.llegaron || [], conectado: c.creado, avance: e.repaso || null, tandas: e.tandas || 0, perdidos: e.perdidos || [] };
   },
 
+  // La IA que mueve las oportunidades: cómo va, encenderla o apagarla, y probarla sin mover nada.
+  'GET oportunidades': async (env) => ({ encendida: await oportunidades.encendida(env), pendientes: await oportunidades.pendientes(env), hoy: await oportunidades.gastado(env) }),
+  'POST oportunidades': async (env, u, p, b) => {
+    if (b.probar) return oportunidades.ensayar(env, Number(b.probar), Math.min(20, Number(b.cuantos) || 10), oportunidades.MODELOS.includes(b.modelo) ? b.modelo : undefined);
+    await oportunidades.encender(env, b.encendida === true);
+    return { ok: true };
+  },
+
   'POST conectar-meta': (env, u, p, b) => {
     exigir(['facebook', 'instagram'].includes(b.red), 400, 'Elige Facebook o Instagram.');
     return meta.conectar(env, b.marca, String(b.token || '').trim(), b.pagina, b.red);
@@ -355,5 +364,5 @@ export default {
     return r;
   },
 
-  scheduled: (evento, env) => meta.revisar(env),
+  scheduled: (evento, env) => Promise.all([meta.revisar(env), oportunidades.mover(env).catch((e) => console.error('oportunidades', e.message))]),
 };
