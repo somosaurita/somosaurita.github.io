@@ -707,6 +707,8 @@
   $('f').addEventListener('submit', function (ev) {
     ev.preventDefault();
     var u = $('u').value.trim(), p = $('p').value, b = $('b');
+    // Su usuario es «mariaangela», pero el nombre también se escribe con una sola «a».
+    if (limpio(u) === 'mariangela') u = 'María Angela';
     b.disabled = true; b.textContent = 'Entrando…'; $('e').textContent = '';
     usuarios().then(function (mapa) {
       cerrar();
