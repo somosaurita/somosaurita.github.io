@@ -20,7 +20,7 @@ export async function guardarMensaje(env, canal, m) {
     const resumen = (m.texto || queEs(m.adjunto)).slice(0, 140);
     await env.DB.prepare(`UPDATE conversaciones SET
         ultimo_texto = CASE WHEN ?1 >= ultimo THEN ?2 ELSE ultimo_texto END, ultimo = MAX(ultimo, ?1),
-        sin_leer = CASE WHEN ?3 = 1 THEN sin_leer + 1 ELSE 0 END,
+        sin_leer = CASE WHEN ?3 = 1 THEN sin_leer + 1 ELSE 0 END, creado = CASE WHEN creado < 1100000000000 THEN ?1 ELSE creado END,
         respuesta = CASE WHEN ?3 = 0 AND respuesta = 0 AND espera > 0 THEN MAX(1, ?1 - espera) ELSE respuesta END,
         espera = CASE WHEN ?3 = 0 THEN 0 WHEN espera = 0 THEN ?1 ELSE espera END,
         nombre = CASE WHEN nombre = '' THEN ?4 ELSE nombre END, telefono = CASE WHEN telefono = '' THEN ?7 ELSE telefono END, cambio = ?5 WHERE id = ?6`)
@@ -56,7 +56,7 @@ export async function guardarHistoria(env, canal, lista) {
   for (const c of chats.values()) if (c.ultimo < ahora - 7 * 86400000) c.espera = c.sinLeer = 0;
   const a = await env.DB.prepare(`INSERT INTO conversaciones (canal_id, ext_id, nombre, telefono, asignado, etapa, creado, ultimo, ultimo_texto, espera, sin_leer, cambio)
       SELECT ?1, value->>'contacto', value->>'nombre', value->>'telefono', ?4, 'Lead entrante', value->>'creado', value->>'ultimo', value->>'texto', value->>'espera', value->>'sinLeer', ?3 FROM json_each(?2) WHERE true
-      ON CONFLICT (canal_id, ext_id) DO UPDATE SET creado = MIN(creado, excluded.creado), cambio = excluded.cambio,
+      ON CONFLICT (canal_id, ext_id) DO UPDATE SET creado = CASE WHEN creado < 1100000000000 THEN excluded.creado ELSE MIN(creado, excluded.creado) END, cambio = excluded.cambio,
         ultimo_texto = CASE WHEN excluded.ultimo > ultimo THEN excluded.ultimo_texto ELSE ultimo_texto END,
         espera = CASE WHEN excluded.ultimo > ultimo THEN excluded.espera ELSE espera END,
         sin_leer = CASE WHEN excluded.ultimo > ultimo THEN excluded.sin_leer ELSE sin_leer END, ultimo = MAX(ultimo, excluded.ultimo)`)

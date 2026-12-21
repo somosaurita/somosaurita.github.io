@@ -43,6 +43,7 @@
     });
   }
   function hora(n) {
+    if (n < 1100000000000) return ''; // con etiqueta, pero sin mensajes
     var d = new Date(n), hoy = new Date().toDateString() === d.toDateString();
     return d.toLocaleString('es-VE', hoy ? { hour: 'numeric', minute: '2-digit' } : { day: 'numeric', month: 'short' });
   }

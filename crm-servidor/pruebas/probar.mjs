@@ -218,6 +218,11 @@ try {
   ok((await con('En envío')) === '' && (await con('Nuevo cliente')) === '+584140000002:Nuevo cliente', 'quitar una etiqueta en el teléfono la quita del CRM');
   await marca({ '584140000009@s.whatsapp.net': ['En envío'] }, { '584140000009@s.whatsapp.net': 'Dora' });
   ok((await con('En envío')) === '+584140000009:En envío', 'un cliente con etiqueta entra aunque no tenga mensajes recientes');
+  const deV = async () => (await api(A, 'GET', 'conversaciones?canal=' + idViejos)).j, dora = (await deV()).at(-1);
+  ok(dora.nombre.startsWith('Dora') && dora.ultimo < 1100000000000 && dora.creado < 1100000000000, 'y va al final de la lista, sin contar como lead de hoy');
+  const td = JSON.stringify({ event: 'history', session: conViejos, payload: { mensajes: [{ id: 'dora1', contacto: '584140000009@s.whatsapp.net', entrante: 1, texto: 'Hola, soy Dora', adjunto: '', fecha: Date.now() - 1000 }] } });
+  await entra('whatsapp', td, { 'x-webhook-hmac': firmar(alta.hmac.key, td, 'sha512') });
+  ok((await deV())[0].ultimo_texto === 'Hola, soy Dora' && (await deV())[0].creado > 1100000000000, 'cuando llega su mensaje sube con su fecha');
   await api(A, 'POST', 'quitar-canal', { id: idViejos });
 
   // Un mensaje que WhatsApp no dejó abrir se ve como pendiente, y cuando llega se pone en su sitio.
