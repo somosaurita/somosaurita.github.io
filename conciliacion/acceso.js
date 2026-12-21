@@ -42,12 +42,13 @@ window.Conciliacion = (function () {
     localStorage.setItem(LLAVE, r.llave);
   }
 
-  // Aparato nuevo de Juan Pablo o Miller: lo abre un número que sale en la computadora, sin clave.
+  // Juan Pablo y Miller entran con la sesión que este aparato ya tiene abierta: ni clave ni códigos.
   function deCasa(u) { return /^(juanpablo|miller)$/.test(limpio(u)); }
-  async function conNumero(usuario, numero) {
-    localStorage.removeItem(LLAVE);
-    localStorage.setItem(LLAVE, (await pedir('numero', { usuario: usuario, numero: numero })).llave);
+  async function sola() {
+    var s = localStorage.getItem('aurita_crm_llave');
+    if (!s || !deCasa(localStorage.getItem('hub_usuario') || '')) throw new Error('');
+    localStorage.setItem(LLAVE, (await pedir('entrar', { crm: s })).llave);
   }
 
-  return { LLAVE: LLAVE, es: es, deCasa: deCasa, conNumero: conNumero, servidor: servidor, pedir: pedir, entrar: entrar, propia: propia, abierta: function () { return !!localStorage.getItem(LLAVE); } };
+  return { LLAVE: LLAVE, es: es, deCasa: deCasa, sola: sola, servidor: servidor, pedir: pedir, entrar: entrar, propia: propia, abierta: function () { return !!localStorage.getItem(LLAVE); } };
 })();

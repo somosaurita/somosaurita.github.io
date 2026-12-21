@@ -46,6 +46,7 @@ async function contar(env, usuario) {
 }
 
 export async function entrar(env, b) {
+  if (/^[0-9a-f]{64}$/.test(b.crm || '')) return conSesion(env, b.crm);
   const usuario = limpio(b.usuario);
   const p = await env.DB.prepare('SELECT usuario, via, clave FROM personas WHERE usuario=?').bind(usuario).first();
   exigir(p, 401, 'Usuario o clave incorrectos.');
@@ -56,29 +57,25 @@ export async function entrar(env, b) {
   return abrirSesion(env, usuario);
 }
 
-/** Número para abrir otro aparato de la misma persona, que ya está adentro en este. */
-async function numero(env, usuario) {
-  const n = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1e8).padStart(8, '0');
-  await env.DB.prepare('UPDATE personas SET numero=?, numero_vence=? WHERE usuario=?').bind(await huella(env.SECRETO, 'numero:' + usuario + ':' + n), Date.now() + 600000, usuario).run();
-  return n;
-}
+// Los aparatos donde Juan Pablo y Miller ya estaban adentro cuando esto se encendió. Se revisaron uno por uno.
+// Una sesión posterior no vale por sí sola: la llave de un panel es igual para todo el equipo.
+const REVISADOS = Date.parse('2026-12-21T17:00:00Z');
 
-export async function conNumero(env, b) {
-  const usuario = limpio(b.usuario);
-  exigir(await env.DB.prepare("SELECT 1 FROM personas WHERE usuario=? AND via='hub'").bind(usuario).first(), 401, 'Ese número no es correcto o ya venció.');
-  await contar(env, usuario);
-  const r = await env.DB.prepare('UPDATE personas SET numero=NULL, numero_vence=NULL WHERE usuario=? AND numero=? AND numero_vence>?')
-    .bind(usuario, await huella(env.SECRETO, 'numero:' + usuario + ':' + String(b.numero || '').replace(/\D/g, '')), Date.now()).run();
-  exigir(r.meta.changes, 401, 'Ese número no es correcto o ya venció. Saca otro en la computadora.');
+/** Aparato que ya tenía abierta la sesión de Juan Pablo o de Miller en Somos Aurita: entra sin pedir nada. */
+async function conSesion(env, crm) {
+  const o = { headers: { authorization: 'Bearer ' + crm } };
+  const r = await (env.CRM_URL ? fetch(env.CRM_URL + '/api/toca', o) : env.CRM.fetch('https://crm/api/toca', o)).catch(() => null);
+  const s = r?.ok ? await r.json() : {}, usuario = limpio(s.usuario);
+  exigir(s.desde < REVISADOS && await env.DB.prepare("SELECT 1 FROM personas WHERE usuario=? AND via='hub'").bind(usuario).first(), 401, 'Entra de nuevo.');
   return abrirSesion(env, usuario);
 }
 
-export async function invitar(env, usuario, quien) {
+export async function invitar(env, usuario) {
   const codigo = aleatoria();
   const r = await env.DB.prepare("UPDATE personas SET invitacion=?, invitacion_vence=? WHERE usuario=?")
     .bind(await sha256(codigo), Date.now() + 2 * DIA, usuario).run();
   exigir(r.meta.changes, 404, 'Esa persona no está en Conciliación.');
-  return { enlace: env.ORIGEN + '/conciliacion/#invitacion=' + codigo, numero: quien === usuario ? await numero(env, usuario) : undefined };
+  return { enlace: env.ORIGEN + '/conciliacion/#invitacion=' + codigo };
 }
 
 const invitado = async (env, codigo) => {

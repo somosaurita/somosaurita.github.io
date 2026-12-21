@@ -632,7 +632,7 @@
 
   function abrirCrm() { mostrarMarco('crm', 'CRM', 'crm/?v=' + Date.now()); }
 
-  // A Juan Pablo y a Miller el botón les sale siempre: si el aparato es nuevo, adentro se abre con un número. La entrada la cuida el servidor.
+  // A Juan Pablo y a Miller el botón les sale siempre. La entrada la cuida el servidor.
   function puedeConc() { return Conc.abierta() || Conc.deCasa(localStorage.getItem(YO) || ''); }
   function veConc() { return hayConc && puedeConc(); }
   function abrirConc() { mostrarMarco('conciliacion', 'Conciliación', 'conciliacion/?v=' + Date.now()); }

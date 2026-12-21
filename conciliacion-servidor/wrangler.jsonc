@@ -5,6 +5,8 @@
   "workers_dev": true,
   "observability": { "enabled": true },
   // Base propia, separada de la del CRM. El flujo de GitHub la crea la primera vez y pone aquí su número.
+  // Reconoce los aparatos donde Juan Pablo y Miller ya estaban adentro.
+  "services": [{ "binding": "CRM", "service": "aurita-crm" }],
   "d1_databases": [{ "binding": "DB", "database_name": "aurita-conciliacion", "database_id": "PENDIENTE", "migrations_dir": "migraciones" }],
   "vars": { "ORIGEN": "https://somosaurita.github.io", "LLAVES_URL": "https://somosaurita.github.io/llaves.json" }
 }

@@ -182,10 +182,10 @@ const RUTAS = {
     return { personas: personas.results, nube: nube.results[0]?.ultimo || null };
   },
   'GET comparar': (env) => comparar(env),
-  'POST invitar': (env, u, p, b) => { exigir(u.invita, 403, 'Solo Juan Pablo o Miller pueden invitar.'); return acceso.invitar(env, acceso.limpio(b.usuario), u.usuario); },
+  'POST invitar': (env, u, p, b) => { exigir(u.invita, 403, 'Solo Juan Pablo o Miller pueden invitar.'); return acceso.invitar(env, acceso.limpio(b.usuario)); },
 };
 
-const ABIERTAS = { 'POST entrar': acceso.entrar, 'POST numero': acceso.conNumero, 'POST invitacion': (env, b) => acceso.verInvitacion(env, b.codigo), 'POST aceptar': acceso.aceptar };
+const ABIERTAS = { 'POST entrar': acceso.entrar, 'POST invitacion': (env, b) => acceso.verInvitacion(env, b.codigo), 'POST aceptar': acceso.aceptar };
 
 async function atender(req, env) {
   const url = new URL(req.url), clave = req.method + ' ' + url.pathname.replace(/^\/api\//, '');

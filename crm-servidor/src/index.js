@@ -73,7 +73,7 @@ async function atiendeMarca(env, usuario, marca) {
 
 const RUTAS = {
   // La portada pregunta esto para mostrar o no el CRM.
-  'GET toca': async (env, u) => ({ toca: await tieneGestion(env, u) }),
+  'GET toca': async (env, u) => ({ toca: await tieneGestion(env, u), usuario: u.usuario, desde: u.desde }),
 
   'GET yo': async (env, u) => ({
     ...u,

@@ -117,7 +117,7 @@ function escribir(salida, aura, italiana, cerrados = {}) {
   poner('crm/index.html', crm.replace(/(src|href)="((?:crm|acceso)\.(?:js|css))"/g, '$1="$2?v=' + Date.now() + '"'));
   fs.cpSync(path.join(__dirname, 'conciliacion'), path.join(salida, 'conciliacion'), { recursive: true });
   const conc = fs.readFileSync(path.join(__dirname, 'conciliacion/index.html'), 'utf8');
-  poner('conciliacion/index.html', conc.replace(/(src|href)="((?:conciliacion|acceso|qr)\.(?:js|css))(?:\?v=\d+)?"/g, '$1="$2?v=' + Date.now() + '"'));
+  poner('conciliacion/index.html', conc.replace(/(src|href)="((?:conciliacion|acceso)\.(?:js|css))(?:\?v=\d+)?"/g, '$1="$2?v=' + Date.now() + '"'));
   fs.cpSync(path.join(__dirname, 'rutas'), path.join(salida, 'rutas'), { recursive: true });
   const rutas = fs.readFileSync(path.join(__dirname, 'rutas/index.html'), 'utf8');
   poner('rutas/index.html', rutas.replace(/(src|href)="((?:\.\.\/conciliacion\/)?(?:rutas|acceso|cruce)\.(?:js|css))(?:\?v=\d+)?"/g, '$1="$2?v=' + Date.now() + '"'));

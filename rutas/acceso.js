@@ -33,11 +33,12 @@ window.Rutas = (function () {
     }
     return guardar({ usuario: u, llaves: llaves });
   }
-  // Con Conciliación ya abierta en este dispositivo no hace falta escribir la clave otra vez.
+  // Juan Pablo entra con su Conciliación, y esa con la sesión que el aparato ya tiene: no se le pide nada.
   async function conConciliacion() {
     var c = localStorage.getItem(CONC);
-    if (!c) throw new Error('');
-    return guardar({ conciliacion: c });
+    try { if (c) return await guardar({ conciliacion: c }); } catch (e) { if (e.estado !== 401) throw e; }
+    await window.Conciliacion.sola();
+    return guardar({ conciliacion: localStorage.getItem(CONC) });
   }
 
   return { LLAVE: LLAVE, servidor: servidor, pedir: pedir, entrar: entrar, conConciliacion: conConciliacion, guardar: guardar,

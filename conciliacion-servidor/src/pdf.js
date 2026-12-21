@@ -26,7 +26,7 @@ function cajas(t, pagina) {
   })).filter((c) => c.texto.trim());
 }
 
-/** Devuelve { numero, fecha, caja, tercero, neto, observacion }, { anulado } si está anulado, o null si no se entiende. */
+/** Devuelve { numero, fecha, caja, tercero, neto, observacion }, { anulado } si está anulado, o { motivo } con lo que traía si no se entiende. */
 export async function documento(base64) {
   const c = (await paginas(base64)).flatMap(cajas), ETIQUETA = /^(Tercero Nit|Tercero|Fecha|Caja|Recaudador|Observaci.n|Impreso el):/;
   const junto = (etiqueta) => { const e = c.find((x) => x.texto.startsWith(etiqueta)); return e ? c.filter((x) => Math.abs(x.alto - e.alto) < 3 && !ETIQUETA.test(x.texto)) : []; };
@@ -35,9 +35,10 @@ export async function documento(base64) {
   const total = c.filter((x) => x.texto.trim() === 'TOTAL').map((t) => c.filter((x) => Math.abs(x.alto - t.alto) < 1 && /^-?[\d,]+(\.\d+)?$/.test(x.texto.trim()))).find((x) => x.length >= 2);
   // Un documento anulado sale en blanco: con las etiquetas, pero sin fecha, caja ni montos.
   if (c.some((x) => x.texto.startsWith('Fecha:')) && !f && !numero && !total && junto('Caja:').some((x) => x.texto.trim() === '-')) return { anulado: true };
-  if (!f || !numero || !caja || !total) return null;
+  const motivo = c.map((x) => x.texto.trim()).join(' | ').slice(0, 1500);
+  if (!f || !numero || !caja || !total) return { motivo };
   const [d, m, a] = f.texto.trim().split('/'), n = total.map((x) => Number(x.texto.replace(/,/g, '')));
-  if (!MESES[m]) return null;
+  if (!MESES[m]) return { motivo };
   return {
     numero: Number(numero.texto), fecha: `${a}-${String(MESES[m]).padStart(2, '0')}-${d.padStart(2, '0')}`,
     caja: caja.texto.replace(/^.{1,20}?\s+-\s+/, '').replace(/\s+/g, ' ').trim(),

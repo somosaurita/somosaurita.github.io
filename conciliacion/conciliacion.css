@@ -136,8 +136,3 @@ li{margin:4px 0}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .espera>:not(h1,#puerta-texto){display:none}
 
-#enlace img{display:block;width:min(240px,100%);margin:12px auto 0;border-radius:12px}
-#sin-clave ol{margin:0 0 16px;padding-left:20px;line-height:1.7}
-.numero{font-size:24px;letter-spacing:.12em;text-align:center;font-variant-numeric:tabular-nums}
-#enlace strong{display:block;margin:8px 0 14px;font-size:34px;letter-spacing:.08em;font-variant-numeric:tabular-nums}
-#sin-clave .numero{margin-bottom:14px}#sin-clave .plano{margin-top:10px}

@@ -15,12 +15,6 @@
   <form id="f-puerta" class="caja">
     <h1 id="puerta-titulo">Conciliación</h1>
     <p id="puerta-texto"></p>
-    <div id="sin-clave" hidden>
-      <ol><li>En la computadora abre Conciliación y toca <b>Ajustes</b>.</li><li>Toca <b>Abrir en mi celular</b>. Sale un número.</li><li>Escríbelo aquí:</li></ol>
-      <label for="numero">Número</label><input id="numero" class="numero" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="0000 0000">
-      <button class="principal">Abrir</button>
-      <button type="button" id="b-con-clave" class="plano">Prefiero usar mi clave</button>
-    </div>
     <div id="con-clave">
     <div id="puerta-usuario"><label for="usuario">Usuario</label><input id="usuario" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
     <label for="clave">Clave</label><input id="clave" type="password" autocomplete="current-password" required>
@@ -145,7 +139,6 @@
   <p id="e-ajustes" class="error" role="alert"></p>
 </dialog>
 
-<script src="qr.js"></script>
 <script src="acceso.js?v=2112"></script>
 <script src="conciliacion.js?v=2112"></script>
 </body>

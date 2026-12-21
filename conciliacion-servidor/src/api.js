@@ -26,7 +26,7 @@ async function pendientes(env, primera, avanzaron, cupo) {
     const [nuevos, repaso] = await env.DB.batch([
       env.DB.prepare(`SELECT tipo, ${NUMERO} numero FROM pos WHERE fecha>=? AND tipo IN (${Object.keys(TIPOS).map((t) => `'${t}'`)}) AND documento NOT IN (SELECT documento FROM api WHERE crudo IS NOT NULL OR visto>${Date.now() - HORA / 6}) GROUP BY documento ORDER BY fecha DESC, numero DESC LIMIT ?`).bind(DESDE, Math.min(cupo, 150)),
       // Lo reciente se vuelve a leer: a veces lo corrigen o lo anulan después.
-      env.DB.prepare('SELECT tipo, numero FROM api WHERE fecha>=? AND faltas<3 AND visto<? ORDER BY visto LIMIT 8').bind(dia(5), Date.now() - 2 * HORA),
+      env.DB.prepare('SELECT tipo, numero FROM api WHERE fecha>=? AND faltas<3 AND (visto<? OR (crudo IS NULL AND visto<?)) ORDER BY crudo IS NOT NULL, visto LIMIT 8').bind(dia(5), Date.now() - 2 * HORA, Date.now() - HORA / 6),
     ]);
     for (const x of [...nuevos.results, ...repaso.results]) lista.push([TIPOS[x.tipo], x.numero]);
   }
@@ -49,10 +49,10 @@ export async function leido(env, req, b, alCambiar) {
     if (!bien) console.warn('No se entendió ' + doc);
     avanzaron.add(tipo);
     // «conector» guarda lo que ya había en ese momento, para poder comparar.
-    pasos.push(env.DB.prepare(`INSERT INTO api (documento, tipo, numero, visto, fecha, crudo, conector) VALUES (?1,?2,?3,?4,COALESCE(?5, (SELECT MIN(fecha) FROM pos WHERE documento=?1), ?7),?6,
+    pasos.push(env.DB.prepare(`INSERT INTO api (documento, tipo, numero, visto, fecha, crudo, motivo, conector) VALUES (?1,?2,?3,?4,COALESCE(?5, (SELECT MIN(fecha) FROM pos WHERE documento=?1), ?7),?6,?8,
         (SELECT json_group_array(json_array(caja, nat, fecha, tercero, valor, asesor, detalle, factura, referencia, tasa, bolivares, comision, linea)) FROM pos WHERE documento=?1))
-      ON CONFLICT (documento) DO UPDATE SET visto=excluded.visto, faltas=0, fecha=COALESCE(?5, fecha), crudo=COALESCE(excluded.crudo, crudo)`)
-      .bind(doc, tipo, n, ahora, bien ? x.fecha || null : null, bien ? JSON.stringify(x) : null, dia(0)));
+      ON CONFLICT (documento) DO UPDATE SET visto=excluded.visto, faltas=0, fecha=COALESCE(?5, fecha), crudo=COALESCE(excluded.crudo, crudo), motivo=excluded.motivo`)
+      .bind(doc, tipo, n, ahora, bien ? x.fecha || null : null, bien ? JSON.stringify(x) : null, dia(0), bien ? null : x?.motivo || 'No se pudo abrir'));
   }
   pasos.push(env.DB.prepare("UPDATE ajustes SET valor=? WHERE clave='api_revisado'").bind(ahora));
   await env.DB.batch(pasos);
@@ -124,10 +124,10 @@ export const unir = (env, caja) => [
 
 /** Lo que dice la API contra lo que ya había, documento por documento. */
 export async function comparar(env) {
-  const [docs, cajas] = (await env.DB.batch([env.DB.prepare('SELECT documento, faltas, crudo, conector FROM api'), env.DB.prepare('SELECT id, nombre FROM cajas')])).map((x) => x.results);
-  const idCaja = new Map(cajas.map((c) => [nombre(c.nombre), c.id])), r = { leidos: docs.length, sin_entender: [], nuevos: 0, varias_lineas: 0, comparados: 0, iguales: 0, anulados: 0, sin_centavos: 0, centavos: 0, distintos: {} };
+  const [docs, cajas] = (await env.DB.batch([env.DB.prepare('SELECT documento, faltas, crudo, conector, motivo FROM api'), env.DB.prepare('SELECT id, nombre FROM cajas')])).map((x) => x.results);
+  const idCaja = new Map(cajas.map((c) => [nombre(c.nombre), c.id])), r = { leidos: docs.length, sin_entender: [], motivos: {}, nuevos: 0, varias_lineas: 0, comparados: 0, iguales: 0, anulados: 0, sin_centavos: 0, centavos: 0, distintos: {} };
   for (const d of docs) {
-    if (!d.crudo) { r.sin_entender.push(d.documento); continue; }
+    if (!d.crudo) { r.sin_entender.push(d.documento); r.motivos[d.documento] = d.motivo; continue; }
     const x = JSON.parse(d.crudo), c = JSON.parse(d.conector || '[]'), caja = idCaja.get(nombre(x.caja)), f = filaApi(d.documento, x, caja);
     if (x.anulado) r.anulados++;
     if (!c.length) { r.nuevos++; continue; }

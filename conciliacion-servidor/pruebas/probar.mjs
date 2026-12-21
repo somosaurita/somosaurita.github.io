@@ -63,7 +63,7 @@ const recibo = (n, fecha, tercero, caja, neto, ...o) => pdf(etiquetas + casilla(
 const blanco = pdf(etiquetas + casilla(58, 742.9, 11.7, ' - ')), BANCO = ['6727 - SURAMERICANA ', 'BANESCO 6727'], USDT = ['USDT  - CAJA USDT'];
 q = await documento(recibo(77, '09/Dec/2026', 'JOS\xc9 (DOS)', BANCO, '1,027', '9/12/2026 YP PAGO ', 'JOSE   IT7261      USD  1.027,00'));
 ok(q.numero === 77 && q.fecha === '2026-12-09' && q.tercero === 'JOSÉ (DOS)' && q.caja === 'SURAMERICANA BANESCO 6727' && q.neto === 1027 && q.observacion === '9/12/2026 YP PAGO JOSE   IT7261      USD  1.027,00', 'lee el documento aunque salga en dos hojas');
-ok((await documento(blanco)).anulado && await documento(pdf(casilla(1, 9, 9, 'otra cosa'))) === null, 'distingue un anulado de algo que no se entiende');
+ok((await documento(blanco)).anulado && (await documento(pdf(casilla(1, 9, 9, 'otra cosa')))).motivo === 'otra cosa', 'distingue un anulado de algo que no se entiende');
 
 /* ---------- servidor ---------- */
 const mapa = { aura: {}, italiana: {} }, llaves = {}, panel = randomBytes(32);
@@ -72,9 +72,11 @@ for (const [u, clave] of [['juanpablo', 'clave-jp'], ['misael', 'clave-mis']]) {
   mapa.italiana[createHash('sha256').update('italiana-equipo:' + u).digest('hex')] = [sal.toString('base64'), Buffer.concat([iv, c.update(panel), c.final(), c.getAuthTag()]).toString('base64'), u];
   llaves[u] = { italiana: k.toString('base64') };
 }
-const falso = createServer((q, r) => { r.writeHead(200, { 'access-control-allow-origin': '*' }); r.end(JSON.stringify(mapa)); }).listen(8796);
+const SESIONES = Object.fromEntries(['juanpablo de antes', 'miller de antes', 'misael de antes', 'kelwin de antes', 'juanpablo nueva'].map((x) => ['Bearer ' + createHash('sha256').update(x).digest('hex'), { usuario: x.split(' ')[0], desde: x.endsWith('nueva') ? Date.parse('2026-12-22') : Date.parse('2026-12-18') }]));
+const falso = createServer((q, r) => { if (q.url === '/api/toca') { const s = SESIONES[q.headers.authorization]; r.writeHead(s ? 200 : 401); return r.end(JSON.stringify(s || {})); }
+  r.writeHead(200, { 'access-control-allow-origin': '*' }); r.end(JSON.stringify(mapa)); }).listen(8796);
 rmSync(aqui + '.wrangler', { recursive: true, force: true });
-writeFileSync(aqui + '.dev.vars', `SECRETO=prueba\nORIGEN=${process.env.ORIGEN || 'http://localhost:8791'}\nLLAVES_URL=http://127.0.0.1:8796/llaves.json\n`);
+writeFileSync(aqui + '.dev.vars', `SECRETO=prueba\nORIGEN=${process.env.ORIGEN || 'http://localhost:8791'}\nLLAVES_URL=http://127.0.0.1:8796/llaves.json\nCRM_URL=http://127.0.0.1:8796\n`);
 execSync(`${W} d1 migrations apply aurita-conciliacion --local`, { cwd: aqui, stdio: 'ignore', env: { ...process.env, CI: '1' } });
 const srv = spawn(`${W} dev --port 8795 --ip 127.0.0.1`, { cwd: aqui, shell: true, stdio: 'ignore' });
 const fin = (c) => { falso.close(); if (process.platform === 'win32') { try { execSync(`taskkill /pid ${srv.pid} /t /f`, { stdio: 'ignore' }); } catch {} } else srv.kill(); rmSync(aqui + '.dev.vars', { force: true }); process.exit(c); };
@@ -108,16 +110,13 @@ try {
   ok((await api('aceptar', '', { codigo: 'null' })).e === 404 && (await api('aceptar', '', {})).e === 404, 'sin pase no se entra');
   ok((await api('entrar', '', { usuario: 'juanpablo', sesion: { aura: 'x' } })).e === 401, 'decir que eres Juan Pablo no basta');
 
-  const num = (await api('invitar', jp, { usuario: 'juanpablo' })).numero;
-  ok(/^\d{8}$/.test(num), 'Juan Pablo saca un número para su celular');
-  ok(!(await api('invitar', jp, { usuario: 'miller' })).numero, 'el número solo sale para uno mismo');
-  ok((await api('numero', '', { usuario: 'miller', numero: num })).e === 401, 'el número de Juan Pablo no abre a Miller');
-  ok((await api('numero', '', { usuario: 'kelwin', numero: num })).e === 401 && (await api('numero', '', { usuario: 'juanpablo' })).e === 401, 'sin número bueno no se entra');
-  const cel = await api('numero', '', { usuario: 'Juan Pablo', numero: num.slice(0, 4) + ' ' + num.slice(4) });
-  ok(cel.llave && (await api('datos?mes=2026-12', cel.llave)).yo.nombre === 'Juan Pablo', 'el número abre el celular sin clave');
-  ok((await api('numero', '', { usuario: 'juanpablo', numero: num })).e === 401, 'el número sirve una sola vez');
-  let tope; for (let i = 0; i < 9; i++) tope = (await api('numero', '', { usuario: 'miller', numero: '00000000' })).e;
-  ok(tope === 429, 'probar números a ciegas se bloquea');
+  const crm = (c) => api('entrar', '', { crm: createHash('sha256').update(c).digest('hex') });
+  const solo = await crm('juanpablo de antes');
+  ok(solo.llave && (await api('datos?mes=2026-12', solo.llave)).yo.nombre === 'Juan Pablo', 'el celular donde Juan Pablo ya estaba entra solo');
+  ok((await api('datos?mes=2026-12', (await crm('miller de antes')).llave)).yo?.nombre === 'Miller', 'el de Miller también');
+  ok((await crm('juanpablo nueva')).e === 401, 'una sesión hecha después no vale por sí sola');
+  ok((await crm('misael de antes')).e === 401 && (await crm('kelwin de antes')).e === 401 && (await crm('inventada')).e === 401, 'la sesión de otra persona no abre nada');
+  ok(!(await api('invitar', jp, { usuario: 'juanpablo' })).numero && (await api('numero', '', { usuario: 'juanpablo', numero: '1' })).e === 404, 'ya no hay números');
 
   for (const r of ['conector', 'desconectar', 'sincronizar']) ok((await api(r, jp, {})).e === 404, 'la extensión ya no tiene por dónde entrar: ' + r);
   const dia = (f) => `/Date(${Date.parse(f + 'T05:00Z')})/`;

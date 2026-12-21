@@ -35,7 +35,7 @@
   }
   function puerta(mensaje) {
     document.querySelectorAll('dialog[open]').forEach(function (d) { d.close(); });
-    $('app').hidden = true; $('puerta').hidden = false; $('sin-clave').hidden = true; $('con-clave').hidden = false; $('e-puerta').textContent = mensaje || '';
+    $('app').hidden = true; $('puerta').hidden = false; $('e-puerta').textContent = mensaje || '';
     if (invitacion) {
       $('puerta-usuario').hidden = true; $('usuario').required = false; $('puerta-otra').hidden = false;
       $('clave').autocomplete = 'new-password'; $('b-puerta').textContent = 'Crear mi clave';
@@ -53,20 +53,15 @@
     }
     var yo = localStorage.getItem('hub_usuario') || '';
     $('usuario').value = yo;
-    // Juan Pablo y Miller no escriben clave aquí: abren cada aparato nuevo con un número que sale en la computadora.
-    var deCasa = C.deCasa(yo);
-    $('sin-clave').hidden = !deCasa; $('con-clave').hidden = deCasa; $('usuario').required = $('clave').required = !deCasa;
-    $('puerta-texto').textContent = deCasa ? 'Este aparato todavía no está abierto. No necesitas clave:' : 'Escribe tu usuario y tu clave. Queda guardado en este dispositivo.';
-    (deCasa ? $('numero') : yo ? $('clave') : $('usuario')).focus();
+    $('puerta-texto').textContent = 'Escribe tu usuario y tu clave. Queda guardado en este dispositivo.';
+    (yo ? $('clave') : $('usuario')).focus();
   }
+  // Si el aparato ya tiene tu sesión de Somos Aurita, entra solo; si no, pide la clave.
+  function abrir() { return C.sola().then(empezar, function () { puerta(); }); }
   $('f-puerta').addEventListener('submit', async function (ev) {
     ev.preventDefault();
     var b = $('b-puerta'), clave = $('clave').value;
     $('e-puerta').textContent = '';
-    if (!$('sin-clave').hidden) {
-      try { await C.conNumero($('usuario').value, $('numero').value); $('numero').value = ''; empezar(); } catch (e) { $('e-puerta').textContent = e.message; }
-      return;
-    }
     if (invitacion && (clave.trim().length < 8 || clave !== $('clave2').value)) { $('e-puerta').textContent = clave.trim().length < 8 ? 'Usa 8 caracteres o más.' : 'Las dos claves no son iguales.'; return; }
     b.disabled = true;
     try {
@@ -94,7 +89,7 @@
       else { datos = r; preparar(); pintar(); }
     } catch (e) {
       if (mio !== turno) return;
-      if (e.estado === 401) { localStorage.removeItem(C.LLAVE); datos = null; return puerta(); }
+      if (e.estado === 401) { localStorage.removeItem(C.LLAVE); datos = null; return abrir(); }
       fallo = e.message;
     }
     estado();
@@ -245,7 +240,7 @@
       var b = $(form).querySelector('button.principal');
       $(error).textContent = ''; b.disabled = true;
       try { await hacer(); $(dlg).close(); await traer(true); } catch (e) {
-        if (e.estado === 401) { localStorage.removeItem(C.LLAVE); b.disabled = false; return puerta(); }
+        if (e.estado === 401) { localStorage.removeItem(C.LLAVE); b.disabled = false; return abrir(); }
         $(error).textContent = e.message;
       }
       b.disabled = false;
@@ -356,19 +351,13 @@
       $('personas').replaceChildren.apply($('personas'), a.personas.map(function (p) {
         var li = el('li', p.nombre);
         if (!datos.yo.invita) li.append(el('span', p.via === 'hub' ? 'Clave de Somos Aurita' : p.lista ? 'Clave propia' : 'Falta crear su clave', 'suave'));
-        else {
-          var b = el('button', p.nombre === yo ? 'Abrir en mi celular' : p.via === 'hub' ? 'Enlace para entrar' : p.lista ? 'Cambiar clave' : 'Invitar', 'plano');
+        else if (p.nombre !== yo) {
+          var b = el('button', p.via === 'hub' ? 'Enlace para entrar' : p.lista ? 'Cambiar clave' : 'Invitar', 'plano');
           b.onclick = async function () {
             b.disabled = true;
             try {
               var r = await C.pedir('invitar', { usuario: p.usuario });
               $('enlace').hidden = false;
-              if (p.nombre === yo) {
-                var img = new Image(); img.src = window.codigoQr(r.enlace); img.alt = 'Código para abrir Conciliación en tu celular';
-                $('enlace').replaceChildren(el('p', 'Escribe este número en tu celular, en Conciliación o en Rutas. Vence en 10 minutos y sirve una vez.'), el('strong', r.numero.replace(/(\d{4})/, '$1 ')), el('p', 'O apunta la cámara de tu celular a este código:'), img);
-                img.scrollIntoView({ block: 'nearest' });
-                b.disabled = false; return;
-              }
               $('enlace').textContent = 'Envíale este enlace solo a ' + p.nombre + '. Sirve una vez y vence en dos días: ' + r.enlace;
               if (navigator.clipboard) navigator.clipboard.writeText(r.enlace).then(function () { b.textContent = 'Enlace copiado'; }, function () {});
             } catch (e) { $('e-ajustes').textContent = e.message; }
@@ -381,7 +370,6 @@
     } catch (e) { $('e-ajustes').textContent = e.message; }
   }
   $('b-ajustes').addEventListener('click', ajustes);
-  $('b-con-clave').addEventListener('click', function () { $('sin-clave').hidden = true; $('con-clave').hidden = false; $('usuario').required = $('clave').required = true; $('clave').focus(); });
 
   /* ---------- arranque ---------- */
   document.querySelectorAll('.cerrar').forEach(function (b) { b.addEventListener('click', function () { b.closest('dialog').close(); }); });
@@ -393,5 +381,5 @@
   setInterval(function () { if (C.abierta() && !document.hidden && $('puerta').hidden) traer(); }, CADA);
   document.addEventListener('visibilitychange', function () { if (!document.hidden && C.abierta() && datos) traer(); });
   setInterval(function () { if (datos) estado(); }, 1000);
-  if (invitacion || !C.abierta()) puerta(); else empezar();
+  if (invitacion) puerta(); else if (C.abierta()) empezar(); else abrir();
 })();

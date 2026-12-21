@@ -69,7 +69,7 @@ export async function entrar(env, cuerpo, ua) {
 
 /** Persona dueña de la llave. Cada 10 minutos anota que sigue ahí y comprueba que no la sacaron de Somos Aurita. */
 export async function persona(env, hash) {
-  const u = await env.DB.prepare(`SELECT p.usuario, p.nombre, p.marcas, p.admin, s.visto, s.marcas AS abiertas FROM sesiones s JOIN personas p ON p.usuario=s.usuario
+  const u = await env.DB.prepare(`SELECT p.usuario, p.nombre, p.marcas, p.admin, s.visto, s.creado, s.marcas AS abiertas FROM sesiones s JOIN personas p ON p.usuario=s.usuario
     WHERE s.llave_hash=? AND s.activa=1 AND p.activo=1`).bind(hash).first();
   if (!u) return null;
   let marcas = u.marcas.split(',');
@@ -89,5 +89,5 @@ export async function persona(env, hash) {
     ]).catch((e) => console.error(e.message)); // sin cupo para escribir, la persona igual entra y lee
   }
   const abiertas = u.abiertas.split(',');
-  return { usuario: u.usuario, nombre: u.nombre, marcas: marcas.filter((m) => abiertas.includes(m)), admin: !!u.admin };
+  return { usuario: u.usuario, nombre: u.nombre, marcas: marcas.filter((m) => abiertas.includes(m)), admin: !!u.admin, desde: u.creado };
 }
