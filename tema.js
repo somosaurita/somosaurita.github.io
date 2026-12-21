@@ -524,7 +524,8 @@ window.Ceniza = (function () {
   };
   var ASESOR = { raul: 'Raúl Rojas', reyner: 'Reyner Matos', leonel: 'Leonel', luis: 'Luis Cisneros', lucia: 'Lucía Yépez', yerson: 'Yerson Pérez', gabriel: 'Gabriel Ramírez' };
   // El botón «Pasar a POS Gold» necesita una extensión que no funciona dentro de Somos Aurita.
-  var COTIZAR = '#cotizar #pgt{display:none!important}' +
+  var COTIZAR = '#cotizar :is(#pgt,#hqbar){display:none!important}' +
+    '#cotizar #hqel{background:' + TINTA + '!important;color:#fff!important}#cotizar #zwa:not(:disabled){background:' + DURAZNO + '!important;color:' + TINTA + '!important;box-shadow:none!important}' +
     '#cotizar .cz-marca{display:flex;align-items:center;gap:14px;margin:0 0 6px}#cotizar .cz-marca h2{margin:0!important}' +
     '.cz-logo{display:grid;place-items:center;flex:none;width:88px;height:64px;border-radius:16px;background:#0d1d35}.cz-logo img{display:block;width:auto;height:auto;max-width:68px;max-height:50px}';
   var HOJA = '#cotdoc{display:none}@media print{@page{size:letter;margin:14mm}html.cz-imprime,html.cz-imprime body{background:#fff!important;height:auto!important;overflow:visible!important;display:block!important}' +
@@ -566,6 +567,9 @@ window.Ceniza = (function () {
     tit.innerHTML = '<b>COTIZACIÓN</b><span>' + LOGO[marca].nombre + '</span>';
     var s = sello(document, marca);
     cab.replaceChildren(s, tit);
+    // «4.000» se lee como cuatro mil: solo lo que se vende por gramo lleva tercer decimal.
+    hoja.querySelectorAll('tbody td:nth-child(5)').forEach(function (c) { var n = parseFloat(c.textContent); if (n >= 0) c.textContent = '$' + (Math.abs(n * 100 - Math.round(n * 100)) < 0.001 ? n.toFixed(2) : n.toFixed(3)); });
+    hoja.querySelectorAll('div').forEach(function (x) { if (/^Nit:/.test(x.textContent) && !x.children.length) x.textContent = x.textContent.replace('Nit:', 'Cédula / RIF:'); });
     raiz.classList.add('cz-imprime');
     var titulo = d.title;
     function ya() { document.title = titulo; window.print(); document.title = antes; }
@@ -583,6 +587,7 @@ window.Ceniza = (function () {
     t.className = 'cz-marca';
     h.before(t);
     h.textContent = 'Cotización';
+    if (h.nextElementSibling) h.nextElementSibling.textContent = 'Arma la cotización con los precios de POS Gold, descárgala en PDF y envíasela al cliente por WhatsApp.';
     t.append(sello(d, marca), h);
     w.print = function () { imprimir(d, marca); };
     // La primera vez sale el nombre de quien entró, no el primero de la lista.
