@@ -8,6 +8,9 @@
   "limits": { "cpu_ms": 120000 },
   "durable_objects": { "bindings": [{ "name": "MARCA", "class_name": "Marca" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Marca"] }],
+  // Huellas de las llaves de mudanza (las llaves nacieron en Google y nunca salen de allá). Se quitan al terminar.
+  "keep_vars": true,
+  "vars": { "MUDANZA_AURA": "80f1c7784a56ed1da2fca98eb219cd6c9ce9cb31b36d31dcd0b67b186e1e9233", "MUDANZA_ITALIANA": "f05c0b3005253492f519448e2ae4be5f58d466dfa777f0868ddc079ede5213bb" },
   "services": [{ "binding": "CONC", "service": "aurita-conciliacion" }]
   // Secretos que pone Juan Pablo en Cloudflare: POSGOLD_USUARIO, POSGOLD_CLAVE (y, si usa los reels, IG_TOKEN_AURA e IG_TOKEN_ITALIANA).
 }

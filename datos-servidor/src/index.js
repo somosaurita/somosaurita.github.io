@@ -54,7 +54,7 @@ export class Marca extends DurableObject {
 
   /** Mudanza: solo quien tenga la llave de un uso que se creó dentro de Google. */
   async mudanza(b) {
-    const h = this.env.MUDANZA && Buffer.from(this.env.MUDANZA), y = Buffer.from(huella(b.llave));
+    const H = this.nombre === 'italiana' ? this.env.MUDANZA_ITALIANA : this.env.MUDANZA_AURA, h = H && Buffer.from(H), y = Buffer.from(huella(b.llave));
     if (!h || h.length !== y.length || !timingSafeEqual(h, y)) return { ok: false, error: 'Sin acceso' };
     if (b.op === 'traer') {
       const P = this.g.PropertiesService, d = b.sitio === 'user' ? P.getUserProperties() : P.getScriptProperties();
