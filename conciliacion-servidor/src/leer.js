@@ -21,7 +21,7 @@ function linea(p, caja, tipo) {
 }
 
 /** La API cambia cada tabulador por un espacio. Esto vuelve a poner cada dato en su columna. */
-export function columnas(texto, caja) {
+export function columnas(texto, caja, tipo = 'RC') {
   const t = String(texto || ''), f = /^(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}) ([\s\S]*)$/.exec(t);
   if (!f || t.includes('\t')) return t;
   const [, asesor, resto] = /^([A-Z0]{2,3}|) ([\s\S]*)$/.exec(f[2]) || ['', '', f[2]];
@@ -33,7 +33,9 @@ export function columnas(texto, caja) {
   if (!d) return t;
   // Antes del «$» hay un espacio que es del formato de moneda, no de una columna.
   const x = d[1].trim().split(' '), ultimo = x[x.length - 1], efectivo = COLUMNAS[caja] === DIVISA, saltos = d[2].length - 1;
-  const factura = /^(IT|EBC)\d/i.test(ultimo), suelta = x.length > 1 && !factura && !/^(IT|EBC)$/i.test(x[x.length - 2]) && /[a-z\d]|^-$/.test(ultimo);
+  const factura = /^(IT|EBC)\d/i.test(ultimo), previa = x[x.length - 2] || '';
+  // Una referencia suelta al final; no los números de una lista de facturas («IT 4501 - 5813»), ni una tasa.
+  const suelta = x.length > 1 && !factura && !/^(IT|EBC|Y|-)$|[-,]$/i.test(previa) && (/^RC/.test(tipo) ? /[a-z\d]|^-$/ : /^-$|^(?=.*[a-z\d])(?=.*[a-zA-Z])\w{5}$/).test(ultimo) && !/^\d{1,2}\.\d{3}$/.test(ultimo);
   let col = 2;
   if (efectivo && factura) { p.push(x.slice(0, -1).join(' '), ultimo); col = 3; }
   else if (suelta) { const de = x.slice(0, -1), fac = efectivo && /^(IT|EBC)\d/i.test(de[de.length - 1]) ? de.pop() : ''; p.push(de.join(' '), ...(efectivo ? [fac, ultimo] : [ultimo])); col = efectivo ? 4 : 3; }
@@ -58,7 +60,7 @@ export function observacion(texto, caja, tipo = '') {
   }
   if (!(r.tasa > 1) || !r.bolivares) r.tasa = null;
   r.factura = r.factura.replace(/^(IT|EBC)[\s:]*(?=\d)/i, (x, m) => m.toUpperCase() + ' ').slice(0, 120) || [...r.detalle.matchAll(/\b(IT|EBC)\s*-?\s*(\d[\d\s,/-]*)/gi)].map((m) => m[1].toUpperCase() + ' ' + m[2].trim().replace(/[\s,/-]+$/, '')).join(' · ').slice(0, 120);
-  r.detalle = r.detalle.slice(0, 200); r.referencia = r.referencia.slice(0, 60);
+  r.detalle = r.detalle.replace(/\s+-$/, '').slice(0, 200); r.referencia = r.referencia.slice(0, 60);
   if (r.referencia === '-') r.referencia = '';
   return r;
 }
@@ -75,11 +77,12 @@ export function fila(m, caja) {
 
 /** El documento de la API trae el monto sin centavos; los exactos están en la observación (casi siempre). */
 export function filaApi(documento, x, caja) {
-  const tipo = documento.split(' ')[0], neto = Math.abs(x.neto || 0), t = columnas(x.observacion, caja);
+  const tipo = documento.split(' ')[0], neto = Math.abs(x.neto || 0), t = columnas(x.observacion, caja, tipo);
   if (x.anulado) return { documento, tipo, anulado: true, valor: 0 };
   const o = observacion(t, caja, tipo);
-  const montos = [...String(x.observacion).matchAll(/(?:\$|USD)\s*(-?[\d.,]+)/gi)].map((m) => Math.abs(numero(m[1]) || 0));
-  if (o.tasa && o.bolivares) montos.push(o.bolivares / 100 / o.tasa);
-  const exacto = montos.find((n) => n && Math.abs(n - neto) <= 0.5001);
-  return { documento, tipo, nat: /^RC/.test(tipo) ? 'D' : 'C', fecha: x.fecha, tercero: x.tercero.slice(0, 160), valor: Math.sign(x.neto || 1) * centavos(exacto ?? neto), exacto: exacto != null, ...o };
+  const cerca = (n) => n && Math.abs(n - neto) <= 0.5001;
+  // Sin centavos escritos («$43») no se sabe si eran 43,00 o 43,20: se usa, pero no cuenta como exacto.
+  const exacto = [...String(x.observacion).matchAll(/(?:\$|USD)\s*(-?[\d.]+,\d\d)(?!\d)/gi)].map((m) => Math.abs(numero(m[1]))).find(cerca);
+  const calculado = o.tasa && o.bolivares ? [o.bolivares / 100 / o.tasa].find(cerca) : null;
+  return { documento, tipo, nat: /^RC/.test(tipo) ? 'D' : 'C', fecha: x.fecha, tercero: x.tercero.slice(0, 160), valor: Math.sign(x.neto || 1) * centavos(exacto ?? calculado ?? neto), exacto: exacto != null, ...o };
 }

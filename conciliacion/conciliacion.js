@@ -95,9 +95,11 @@
   function estado() {
     if (!datos) { $('estado').textContent = fallo; return; }
     var s = Math.max(0, Math.round((Date.now() + desfase - datos.revisado) / 1000));
-    $('estado').className = fallo || s > 120 ? 'tarde' : '';
+    // La lectura es cada 10 minutos; de noche, cada hora.
+    var hora = new Date(Date.now() + desfase - 4 * 3600000).getUTCHours(), tarde = s > (hora < 7 || hora >= 21 ? 7800 : 1800);
+    $('estado').className = fallo || tarde ? 'tarde' : '';
     $('estado').textContent = fallo || (!datos.revisado ? 'Falta conectar POS Gold en Ajustes'
-      : s < 60 ? 'POS Gold al día, hace ' + s + ' s' : 'POS Gold sin actualizar desde hace ' + (s < 3600 ? Math.round(s / 60) + ' min' : s < 172800 ? Math.round(s / 3600) + ' h' : Math.round(s / 86400) + ' días'));
+      : !tarde ? 'POS Gold al día, hace ' + (s < 60 ? s + ' s' : Math.round(s / 60) + ' min') : 'POS Gold sin actualizar desde hace ' + (s < 3600 ? Math.round(s / 60) + ' min' : s < 172800 ? Math.round(s / 3600) + ' h' : Math.round(s / 86400) + ' días'));
   }
 
   function preparar() {
@@ -135,11 +137,12 @@
     zona.textContent = '';
     if (banco) {
       zona.append(el('span', corto(banco.nombre)));
-      if (banco.saldo_bs == null) { var br = el('br'), p = el('button', 'Poner el saldo del banco', 'principal'); p.onclick = abrirSaldo; zona.append(br, p); }
-      else { var c = el('button', 'Corregir saldo'); c.onclick = abrirSaldo; zona.append(el('b', bs(banco.saldo_bs)), el('span', 'En POS Gold ' + usd(banco.saldo) + ' · '), c); }
+      if (banco.saldo_bs == null) { var br = el('br'), p = el('button', 'Poner el saldo del banco', 'principal'); p.onclick = function () { abrirSaldo(banco); }; zona.append(br, p); }
+      else { var c = el('button', 'Corregir saldo'); c.onclick = function () { abrirSaldo(banco); }; zona.append(el('b', bs(banco.saldo_bs)), el('span', 'En POS Gold ' + usd(banco.saldo) + ' · '), c); }
     }
     $('cajas').replaceChildren.apply($('cajas'), datos.cajas.filter(function (c) { return !c.bolivares && Math.abs(c.saldo) >= 100; }).map(function (c) {
-      var li = el('li', corto(c.nombre)); li.append(el('b', usd(c.saldo))); return li;
+      var li = el('li', corto(c.nombre)), b = el('button', usd(c.saldo)); b.type = 'button'; b.title = 'Corregir saldo';
+      b.onclick = function () { abrirSaldo(c); }; li.append(b); return li;
     }));
     var s = $('caja'), antes = s.value;
     s.replaceChildren.apply(s, [new Option('Todas las cajas', '')].concat(datos.cajas.map(function (c) { return new Option(corto(c.nombre), c.id); })));
@@ -191,7 +194,7 @@
     td('fecha', dia(f.fecha), 1).style.textAlign = 'left';
     var doc = td('doc'), b = el('button', f.documento); b.type = 'button'; doc.append(b); doc.dataset.f = dia(f.fecha) + ' · ' + donde(f);
     var m = td('mov', nombre(f)); m.append(el('small', [f.asesor, f.detalle].filter(Boolean).join(' · ')));
-    if (f.aqui) m.append(el('small', 'Falta en POS Gold', 'marca'));
+    if (f.aqui) m.append(el('small', f.tipo === 'TRC' ? 'Anotado aquí' : 'Falta en POS Gold', 'marca'));
     if (f.revisar) m.append(el('small', 'No cuadra: ' + bs(f.bolivares) + ' entre ' + n4.format(f.tasa) + ' da ' + usd(f.bolivares / f.tasa), 'marca'));
     if (f.nota) m.append(el('small', '“' + f.nota + '”'));
     td('fac', f.factura); td('ref', f.referencia); td('caja', donde(f));
@@ -289,10 +292,15 @@
   }, 'd-anotar');
 
   /* ---------- saldo ---------- */
-  function abrirSaldo() { $('f-saldo').reset(); $('e-saldo').textContent = ''; $('d-saldo').showModal(); }
+  var saldoDe = null;
+  function abrirSaldo(c) {
+    saldoDe = c; $('t-saldo').textContent = c.bolivares ? 'Saldo del banco' : 'Saldo de ' + corto(c.nombre); $('l-real').textContent = c.bolivares ? 'Bolívares' : 'Dólares';
+    $('n-saldo').textContent = 'Escribe ' + (c.bolivares ? 'lo que muestra el banco' : 'cuánto hay') + ' en este momento. Desde ahí, cada movimiento lo sube o lo baja.';
+    $('f-saldo').reset(); $('e-saldo').textContent = ''; $('d-saldo').showModal();
+  }
   enviar('f-saldo', 'e-saldo', function () {
-    if (!/\d/.test($('real').value)) throw new Error('Escribe el saldo del banco.');
-    return C.pedir('saldo', { caja: datos.cajas.filter(function (c) { return c.bolivares; })[0].id, real: leer($('real').value) });
+    if (!/\d/.test($('real').value)) throw new Error('Escribe el saldo.');
+    return C.pedir('saldo', { caja: saldoDe.id, real: leer($('real').value) });
   }, 'd-saldo');
 
   /* ---------- cuadre ---------- */
@@ -349,6 +357,8 @@
     try {
       var a = await C.pedir('ajustes');
       $('b-desconectar').hidden = !a.conectores.length;
+      var min = a.nube && Math.max(0, Math.round((Date.now() + desfase - a.nube) / 60000));
+      $('nube').textContent = a.nube ? 'POS Gold se lee solo desde la nube, sin computadores encendidos. Última lectura: ' + (min < 1 ? 'ahora mismo' : min < 120 ? 'hace ' + min + ' min' : 'hace ' + Math.round(min / 60) + ' h') + '.' : 'La lectura automática todavía no ha empezado.';
       $('personas').replaceChildren.apply($('personas'), a.personas.map(function (p) {
         var li = el('li', p.nombre);
         if (!datos.yo.invita) li.append(el('span', p.via === 'hub' ? 'Clave de Somos Aurita' : p.lista ? 'Clave propia' : 'Falta crear su clave', 'suave'));

@@ -108,8 +108,8 @@
 <dialog id="d-saldo" aria-labelledby="t-saldo">
   <form id="f-saldo" method="dialog">
     <div class="fila"><h2 id="t-saldo">Saldo del banco</h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
-    <p class="suave">Escribe lo que muestra el banco en este momento. Desde ahí, cada movimiento lo sube o lo baja.</p>
-    <label for="real">Bolívares</label><input id="real" inputmode="decimal" autocomplete="off" required>
+    <p class="suave" id="n-saldo"></p>
+    <label for="real" id="l-real">Bolívares</label><input id="real" inputmode="decimal" autocomplete="off" required>
     <p id="e-saldo" class="error" role="alert"></p>
     <div class="fila"><span></span><button class="principal">Guardar</button></div>
   </form>
@@ -129,6 +129,9 @@
 <dialog id="d-ajustes" aria-labelledby="t-ajustes">
   <div class="fila"><h2 id="t-ajustes">Ajustes</h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
   <h3>Conexión con POS Gold</h3>
+  <p id="nube"></p>
+  <p class="suave">Los traslados entre cajas no salen en esa lectura: anótalos con el botón Anotar.</p>
+  <details><summary>Extensión de Chrome (opcional)</summary>
   <p id="conexion"></p>
   <div id="instalar">
     <p class="suave">Se instala una vez, en el Chrome donde se usa POS Gold. Solo lee: no puede crear ni cambiar nada allá.</p>
@@ -141,6 +144,7 @@
   </div>
   <button id="b-conectar" class="principal" hidden>Conectar este navegador</button>
   <button id="b-desconectar" class="plano" hidden>Desconectar todos</button>
+  </details>
   <h3>Quiénes entran</h3>
   <ul id="personas"></ul>
   <p id="enlace" hidden></p>

@@ -24,9 +24,9 @@ async function pendientes(env, primera, avanzaron, cupo) {
   }
   if (primera) {
     const [nuevos, repaso] = await env.DB.batch([
-      env.DB.prepare(`SELECT tipo, ${NUMERO} numero FROM pos WHERE fecha>=? AND tipo IN (${Object.keys(TIPOS).map((t) => `'${t}'`)}) AND documento NOT IN (SELECT documento FROM api WHERE crudo IS NOT NULL OR visto>${Date.now() - 2 * HORA}) GROUP BY documento ORDER BY fecha DESC, numero DESC LIMIT ?`).bind(DESDE, Math.min(cupo, 150)),
+      env.DB.prepare(`SELECT tipo, ${NUMERO} numero FROM pos WHERE fecha>=? AND tipo IN (${Object.keys(TIPOS).map((t) => `'${t}'`)}) AND documento NOT IN (SELECT documento FROM api WHERE crudo IS NOT NULL OR visto>${Date.now() - HORA / 6}) GROUP BY documento ORDER BY fecha DESC, numero DESC LIMIT ?`).bind(DESDE, Math.min(cupo, 150)),
       // Lo reciente se vuelve a leer: a veces lo corrigen o lo anulan después.
-      env.DB.prepare('SELECT tipo, numero FROM api WHERE (fecha IS NULL OR fecha>=?) AND faltas<3 AND visto<? ORDER BY visto LIMIT 6').bind(dia(5), Date.now() - 2 * HORA),
+      env.DB.prepare('SELECT tipo, numero FROM api WHERE fecha>=? AND faltas<3 AND visto<? ORDER BY visto LIMIT 8').bind(dia(5), Date.now() - 2 * HORA),
     ]);
     for (const x of [...nuevos.results, ...repaso.results]) lista.push([TIPOS[x.tipo], x.numero]);
   }
@@ -45,18 +45,19 @@ export async function leido(env, req, b, alCambiar) {
     const doc = tipo + ' ' + n;
     if (d.no) { pasos.push(env.DB.prepare('UPDATE api SET faltas=faltas+1, visto=? WHERE documento=?').bind(ahora, doc)); continue; }
     if (typeof d.pdf !== 'string') continue;
-    const x = await documento(d.pdf).catch(() => null), bien = x && x.numero === n;
+    const x = await documento(d.pdf).catch(() => null), bien = x && (x.anulado || x.numero === n);
     if (!bien) console.warn('No se entendió ' + doc);
     avanzaron.add(tipo);
     // «conector» guarda lo que decía la extensión en ese momento, para poder comparar.
-    pasos.push(env.DB.prepare(`INSERT INTO api (documento, tipo, numero, visto, fecha, crudo, conector) VALUES (?1,?2,?3,?4,?5,?6,
+    pasos.push(env.DB.prepare(`INSERT INTO api (documento, tipo, numero, visto, fecha, crudo, conector) VALUES (?1,?2,?3,?4,COALESCE(?5, (SELECT MIN(fecha) FROM pos WHERE documento=?1), ?7),?6,
         (SELECT json_group_array(json_array(caja, nat, fecha, tercero, valor, asesor, detalle, factura, referencia, tasa, bolivares, comision, linea)) FROM pos WHERE documento=?1))
-      ON CONFLICT (documento) DO UPDATE SET visto=excluded.visto, faltas=0, fecha=COALESCE(excluded.fecha, fecha), crudo=COALESCE(excluded.crudo, crudo)`)
-      .bind(doc, tipo, n, ahora, bien ? x.fecha : null, bien ? JSON.stringify(x) : null));
+      ON CONFLICT (documento) DO UPDATE SET visto=excluded.visto, faltas=0, fecha=COALESCE(?5, fecha), crudo=COALESCE(excluded.crudo, crudo)`)
+      .bind(doc, tipo, n, ahora, bien ? x.fecha || null : null, bien ? JSON.stringify(x) : null, dia(0)));
   }
   pasos.push(env.DB.prepare("UPDATE ajustes SET valor=? WHERE clave='api_revisado'").bind(ahora));
   await env.DB.batch(pasos);
   await alCambiar(await aplicar(env));
+  await env.DB.prepare("UPDATE ajustes SET valor=MAX(valor, ?) WHERE clave='revisado' AND (SELECT valor FROM ajustes WHERE clave='api_activa')=1").bind(ahora).run();
   return { pedir: await pendientes(env, !docs.length, avanzaron, Math.floor(Number(b.cupo) || 0)) };
 }
 

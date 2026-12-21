@@ -6,7 +6,9 @@ import { createServer } from 'node:http';
 import { spawn, execSync } from 'node:child_process';
 import { writeFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { observacion, numero } from '../src/leer.js';
+import { deflateSync } from 'node:zlib';
+import { observacion, numero, filaApi } from '../src/leer.js';
+import { documento } from '../src/pdf.js';
 
 const aqui = fileURLToPath(new URL('..', import.meta.url)), dejar = process.argv.includes('--dejar');
 const S = 'http://127.0.0.1:8795', W = process.env.WRANGLER || 'npx --yes wrangler@4.176.0';
@@ -25,6 +27,27 @@ o = observacion('5/12/2026\tLY\tPAGO CLIENTE\tIT6911\t\t\t\t\tUSD  115,00', 44, 
 ok(o.linea === 'maracaibo' && o.factura === 'IT 6911' && o.referencia === '', 'en efectivo lee la factura y que es de Maracaibo');
 ok(observacion('5/12/2026\tGR\tPAGO CLIENTE IT 7242\t9911\t\t$391', 49, 'RC').linea === 'miller' && observacion(obs('YP', 'P', '1', '1.085', 'Bs10,00', '', '$1'), 51, 'RCBS').linea === 'italiana', 'sabe de quién es el ingreso por la columna');
 ok(numero('1.080') === 1080 && numero('1080.5') === 1080.5 && numero('Bs2.170.000,50') === 2170000.5 && numero('—') === null, 'lee números');
+
+/* ---------- documentos de la API ---------- */
+const api1 = (doc, caja, neto, o) => filaApi(doc, { neto, tercero: 'X', fecha: '2026-12-19', observacion: o }, caja);
+let q = api1('RCBS 1', 51, 92, '19/12/2026  PENDIENTE  2491 1.115 Bs102.580,00   Bs1.538,70   $92,45');
+ok(q.asesor === '' && q.detalle === 'PENDIENTE' && q.referencia === '2491' && q.tasa === 1115 && q.bolivares === 10258000 && q.comision === 153870 && q.linea === 'italiana' && q.valor === 9245 && q.exacto, 'la API sin tabuladores se lee igual, y con sus centavos');
+q = api1('RC 1', 55, 160, '19/12/2026 YP PAGO CLIENTE CINCO   IT7261      USD  160,00');
+ok(q.asesor === 'YP' && q.factura === 'IT 7261' && q.linea === 'maracaibo' && q.valor === 16000, 'lee el efectivo de Maracaibo');
+ok(api1('RC 1', 49, 43, '19/12/2026 GR  PAGO CLIENTE IT 7233    $43').linea === 'miller' && api1('RC 1', 49, 153, '9/12/2026 GR  PAGO CLIENTE IT 7149 13HLZ  $153').linea === 'italiana', 'sabe de quién es el USDT, con y sin referencia');
+q = api1('RC 1', 49, 90, '9/12/2026 GR  PAGO CLIENTE IT 4501 - 5813    $90');
+ok(q.factura === 'IT 4501 - 5813' && q.referencia === '' && q.linea === 'miller' && !q.exacto, 'una lista de facturas no es una referencia');
+ok(api1('GV 1', 44, -5, 'gasto').valor === -500 && api1('GV 1', 44, 22033, '').valor === 2203300, 'sin observación usa el monto del documento');
+const casilla = (x, alto, h, ...l) => `q ${x} ${(alto - h).toFixed(3)} 50.1 ${h.toFixed(3)} re W n\r\n` + l.map((t) => `BT /F3 8.9 Tf 0 0 0 rg 407.4 TL ${x} 1.0 Td (${t.replace(/[()\\]/g, '\\$&')}) Tj T* ET\r\n`).join('') + 'Q\r\n';
+const pdf = (...pags) => Buffer.concat([Buffer.from('%PDF-1.3\n'), ...pags.map((t) => { const z = deflateSync(Buffer.from(t, 'latin1')); return Buffer.concat([Buffer.from(`5 0 obj\n<< /Length ${z.length} /Filter /FlateDecode >>\nstream\r\n`), z, Buffer.from('\r\nendstream\r\nendobj\n')]); })]).toString('base64');
+const etiquetas = casilla(65, 743.9, 11.7, 'Tercero Nit:') + casilla(65, 719.8, 11.7, 'Tercero:') + casilla(65, 759.6, 11.7, 'Fecha:') + casilla(393, 742.9, 11.7, 'Caja:') + casilla(65, 703, 11.7, 'Observaci\xf3n:') + casilla(60, 628.6, 17, 'TOTAL');
+// Los recibos en divisas salen en dos hojas: la caja y el número caen en la segunda.
+const recibo = (n, fecha, tercero, caja, neto, ...o) => pdf(etiquetas + casilla(129, 743.9, 11.7, '123') + casilla(129, 719.8, 11.7, tercero) + casilla(129, 759.6, 11.7, fecha) + casilla(363, 628.6, 17, neto) + casilla(439, 628.6, 17, '0'),
+  casilla(58, 628.6, 17, neto) + casilla(58, 742.9, 20, ...caja) + casilla(58, 759.6, 11.7, String(n)) + casilla(58, 703, 11.7, ...o));
+const blanco = pdf(etiquetas + casilla(58, 742.9, 11.7, ' - ')), BANCO = ['6727 - SURAMERICANA ', 'BANESCO 6727'], USDT = ['USDT  - CAJA USDT'];
+q = await documento(recibo(77, '09/Dec/2026', 'JOS\xc9 (DOS)', BANCO, '1,027', '9/12/2026 YP PAGO ', 'JOSE   IT7261      USD  1.027,00'));
+ok(q.numero === 77 && q.fecha === '2026-12-09' && q.tercero === 'JOSÉ (DOS)' && q.caja === 'SURAMERICANA BANESCO 6727' && q.neto === 1027 && q.observacion === '9/12/2026 YP PAGO JOSE   IT7261      USD  1.027,00', 'lee el documento aunque salga en dos hojas');
+ok((await documento(blanco)).anulado && await documento(pdf(casilla(1, 9, 9, 'otra cosa'))) === null, 'distingue un anulado de algo que no se entiende');
 
 /* ---------- servidor ---------- */
 const mapa = { aura: {}, italiana: {} }, llaves = {}, panel = randomBytes(32);
@@ -97,7 +120,7 @@ try {
   const bs = async () => (await api('datos?mes=2026-12', jp)).cajas.find((x) => x.id === 51).saldo_bs;
   await api('saldo', ke, { caja: 51, real: 1000000 });
   ok(await bs() === 100000000, 'el saldo del banco queda como se escribió');
-  ok((await api('saldo', ke, { caja: 49, real: 5 })).e === 404, 'una caja en dólares no lleva saldo en bolívares');
+  ok((await api('saldo', ke, { caja: 999, real: 5 })).e === 404, 'no hay saldo de una caja que no existe');
 
   filas.push(mov('RCBS', 4130, 'D', 60, 'CLIENTE CUATRO', obs('YP', 'PAGO CLIENTE CUATRO IT 7300', '5555', '1.100', 'Bs110.000,00', 'Bs1.650,00', '$100,00')));
   await enviar(filas);
@@ -150,6 +173,48 @@ try {
   ok(d.pos.find((x) => x.documento === 'RCBS 4127').nota_por === 'Kelwin', 'la nota queda con su autor');
   for (let i = 0; i < 9; i++) await api('entrar', '', { usuario: 'gabriela', clave: 'x' });
   ok((await api('entrar', '', { usuario: 'gabriela', clave: 'x' })).e === 429, 'muchos intentos se frenan');
+
+  /* ---------- lectura por la API ---------- */
+  const sql = (x) => execSync(`${W} d1 execute aurita-conciliacion --local --json --command "${x}"`, { cwd: aqui, encoding: 'utf8', env: { ...process.env, CI: '1' } });
+  sql(`INSERT INTO conectores (llave, por, creado, via) VALUES ('${createHash('sha256').update('lector').digest('hex')}', 'x', 1, 'nube')`);
+  const lee = (docs, llave = 'lector') => api('leido', llave, { cupo: 60, docs }), hoja = (t, n, ...x) => ({ t, n, pdf: recibo(n, ...x) });
+  const ver = async () => { const r = await api('datos?mes=2026-12', jp); return { doc: (x) => r.pos.find((y) => y.documento === x), saldo: (c) => r.cajas.find((y) => y.id === c)?.saldo, r }; };
+  ok((await lee([], con)).e === 401 && (await api('datos?mes=2026-12', 'lector')).e === 401 && (await api('sincronizar', 'lector', { cajas })).e === 401, 'la llave del lector solo sirve para leer');
+  let pide = (await lee([])).pedir;
+  ok(pide.some((x) => x + '' === '138,4130') && pide.some((x) => x + '' === '156,1282') && pide.some((x) => x + '' === '138,4127') && !pide.some((x) => x[1] === 236), 'pide el número siguiente y lo que falta comparar, sin traslados');
+  let y0 = await ver();
+  await lee([hoja(138, 4130, '20/Dec/2026', 'NUEVO', BANCO, '100', '20/12/2026 YP PAGO NUEVO IT 7400 7777 1.100 Bs110.000,00   Bs1.650,00   $100,00')]);
+  ok(!(await ver()).doc('RCBS 4130'), 'mientras solo compara, no cambia los movimientos');
+  const cmp = await api('comparar', jp);
+  ok(cmp.leidos === 1 && cmp.nuevos === 1, 'la comparación lo cuenta como nuevo');
+  sql("UPDATE ajustes SET valor=1 WHERE clave='api_activa'");
+  const antesBs = await bs();
+  pide = (await lee([hoja(156, 1282, '20/Dec/2026', 'CINCO', ['USDT  - CAJA USDT'], '43', '20/12/2026 GR  PAGO CINCO EBC 1700    $43')])).pedir;
+  let y1 = await ver();
+  ok(y1.doc('RCBS 4130').valor === 10000 && y1.saldo(51) === y0.saldo(51) + 10000 && await bs() === antesBs + 11000000 - 165000 && y1.doc('RCBS 4130').linea === 'italiana', 'un recibo nuevo entra y sube los saldos');
+  ok(y1.saldo(49) === y0.saldo(49) + 4300 && pide.length === 4 && pide[0][1] === 1283, 'al encontrar uno sigue con los siguientes');
+  await lee([hoja(156, 1282, '20/Dec/2026', 'CINCO', ['USDT  - CAJA USDT'], '43', '20/12/2026 GR  PAGO CINCO EBC 1700    $43')]);
+  ok((await ver()).saldo(49) === y1.saldo(49), 'leer lo mismo otra vez no suma dos veces');
+  await lee([hoja(156, 1282, '20/Dec/2026', 'CINCO', BANCO, '50', '20/12/2026 GR  PAGO CINCO EBC 1700 1 1.000  Bs50.000,00   $50,00')]);
+  ok((await ver()).saldo(49) === y0.saldo(49) && (await ver()).saldo(51) === y1.saldo(51) + 5000, 'si lo pasan a otra caja, se mueve de una a la otra');
+  await lee([hoja(138, 4129, '18/Dec/2026', 'YA IDENTIFICADO', BANCO, '41', '18/12/2026 YP PAGO IDENTIFICADO IT 7500 4363 1.080 Bs44.604,00   Bs669,06   $41,30'), hoja(138, 4127, '19/Dec/2026', 'CLIENTE UNO', BANCO, '48', '19/12/2026 GR PAGO CLIENTE UNO IT 7263 8330 1.100 Bs52.800,00   Bs792,00   $48,00')]);
+  let y2 = await ver();
+  ok(!y2.doc('RCBS 4129').pendiente && y2.doc('RCBS 4129').factura === 'IT 7500' && y2.doc('RCBS 4129').valor === 4130 && y2.saldo(51) === y1.saldo(51) + 5000 && y2.doc('RCBS 4127').nota === 'revisado', 'un pago sin identificar se completa solo, sin tocar lo demás');
+  await lee([{ t: 138, n: 4130, pdf: blanco }]);
+  ok(!(await ver()).doc('RCBS 4130') && (await ver()).saldo(51) === y2.saldo(51) - 10000, 'un documento anulado deja de contar');
+  for (let i = 0; i < 3; i++) await lee([{ t: 156, n: 1282, no: 1 }]);
+  ok(!(await ver()).doc('RCEBC 1282') && (await ver()).saldo(51) === y0.saldo(51), 'uno borrado en POS Gold también, a la tercera vez');
+  const y3 = await ver();
+  await lee([{ t: 119, n: 88, pdf: 'basura' }, { t: 999, n: 1, pdf: blanco }]);
+  ok(JSON.stringify((await ver()).r.pos) === JSON.stringify(y3.r.pos) && (await api('comparar', jp)).sin_entender + '' === 'GF 88', 'algo que no se entiende no cambia nada y queda apuntado');
+  await api('anotar', ke, { pedido: 'pedido-de-prueba-4', tipo: 'TRC', fecha: '2026-12-19', caja: 49, destino: 44, moneda: 'USD', monto: 100 });
+  let y4 = await ver();
+  ok(y4.saldo(49) === y3.saldo(49) - 10000 && y4.saldo(44) === y3.saldo(44) + 10000, 'un traslado anotado aquí mueve las dos cajas en dólares');
+  ok((await api('saldo', ke, { caja: 49, real: 5000 })).ok && (await ver()).saldo(49) === 500000, 'se puede corregir el saldo de una caja en dólares');
+  await lee([hoja(117, 5806, '20/Dec/2026', 'SEIS', USDT, '43', '20/12/2026 GR  PAGO SEIS IT 7233    $43')]);
+  await enviar([mov('RC', 5806, 'D', 43.2, 'SEIS', obs('GR', 'PAGO SEIS IT 7233', '', '', '', '', '$43,20'), '2026-12-20')], 49);
+  y4 = await ver();
+  ok(y4.r.pos.filter((x) => x.documento === 'RC 5806').length === 1 && y4.doc('RC 5806').valor === 4320, 'si la extensión también lo trae, queda uno solo, con sus centavos');
   if (!dejar) {
     await api('desconectar', jp, {});
     ok((await enviar(filas)).e === 401, 'un conector retirado ya no envía');
