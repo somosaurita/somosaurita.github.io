@@ -516,6 +516,84 @@ window.Ceniza = (function () {
     });
   }
 
+  // ---------- cotización ----------
+  // Los paneles traen la sección apagada. Aquí se enciende, con el logo de cada marca en la pantalla y en el PDF.
+  var LOGO = {
+    aura: { src: 'img/logo-aura.png', nombre: 'AURA MARKET', w: 560, h: 324 },
+    italiana: { src: 'img/logo-italiana.webp', nombre: 'Italiana de Fragancias', w: 230, h: 360 }
+  };
+  var ASESOR = { raul: 'Raúl Rojas', reyner: 'Reyner Matos', leonel: 'Leonel', luis: 'Luis Cisneros', lucia: 'Lucía Yépez', yerson: 'Yerson Pérez', gabriel: 'Gabriel Ramírez' };
+  // El botón «Pasar a POS Gold» necesita una extensión que no funciona dentro de Somos Aurita.
+  var COTIZAR = '#cotizar #pgt{display:none!important}' +
+    '#cotizar .cz-marca{display:flex;align-items:center;gap:14px;margin:0 0 6px}#cotizar .cz-marca h2{margin:0!important}' +
+    '.cz-logo{display:grid;place-items:center;flex:none;width:88px;height:64px;border-radius:16px;background:#0d1d35}.cz-logo img{display:block;width:auto;height:auto;max-width:68px;max-height:50px}';
+  var HOJA = '#cotdoc{display:none}@media print{@page{size:letter;margin:14mm}html.cz-imprime,html.cz-imprime body{background:#fff!important;height:auto!important;overflow:visible!important;display:block!important}' +
+    'html.cz-imprime body>*:not(#cotdoc){display:none!important}html.cz-imprime #cotdoc{display:block!important}}' +
+    '#cotdoc{font:12px Arial,Helvetica,sans-serif;color:#000;max-width:760px;margin:0 auto;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+    '#cotdoc .cab{display:flex;align-items:center;gap:18px;padding-bottom:14px;margin-bottom:16px;border-bottom:2px solid #0d1d35}' +
+    '#cotdoc .cz-logo{display:grid;place-items:center;flex:none;width:132px;height:92px;border-radius:14px;background:#0d1d35}#cotdoc .cz-logo img{display:block;width:auto;height:auto;max-width:108px;max-height:74px}' +
+    '#cotdoc .cz-tit b{display:block;font-size:22px;letter-spacing:.5px}#cotdoc .cz-tit span{font-size:14px;color:#333}' +
+    '#cotdoc .fila{display:flex;justify-content:space-between;gap:16px;margin:6px 0}' +
+    '#cotdoc table{width:100%;border-collapse:collapse;margin-top:14px;font-size:11.5px}#cotdoc thead{display:table-header-group}#cotdoc tr{break-inside:avoid}' +
+    '#cotdoc th{background:#0d1d35;color:#fff;padding:7px 6px;text-align:center;font-size:11px}#cotdoc td{padding:6px;border-bottom:1px solid #ddd;text-align:center}#cotdoc td.d{text-align:left}' +
+    '#cotdoc .tt{display:flex;justify-content:flex-end;gap:40px;margin-top:18px;font-weight:700;font-size:15px}#cotdoc .nota{margin-top:22px;font-size:11px;color:#333;break-inside:avoid}';
+
+  function sello(d, marca) {
+    var s = d.createElement('span'), i = d.createElement('img'), l = LOGO[marca];
+    s.className = 'cz-logo';
+    i.src = new URL(l.src, document.baseURI).href; i.alt = l.nombre; i.width = l.w; i.height = l.h;
+    s.appendChild(i);
+    return s;
+  }
+
+  // Se imprime desde la página de afuera: en el teléfono un marco interno no siempre imprime.
+  function imprimir(d, marca) {
+    var de = d.getElementById('cotdoc'), raiz = document.documentElement, hoja = document.getElementById('cotdoc'), antes = document.title;
+    if (!de) return;
+    if (!hoja) {
+      var e = document.createElement('style');
+      e.textContent = HOJA;
+      document.head.appendChild(e);
+      hoja = document.createElement('div');
+      hoja.id = 'cotdoc';
+      document.body.appendChild(hoja);
+      // El teléfono arma el PDF después de avisar que terminó: la hoja se quita con el siguiente toque.
+      document.addEventListener('pointerdown', function () { raiz.classList.remove('cz-imprime'); }, true);
+    }
+    hoja.innerHTML = de.innerHTML;
+    var cab = hoja.querySelector('.cab'), tit = document.createElement('div');
+    tit.className = 'cz-tit';
+    tit.innerHTML = '<b>COTIZACIÓN</b><span>' + LOGO[marca].nombre + '</span>';
+    var s = sello(document, marca);
+    cab.replaceChildren(s, tit);
+    raiz.classList.add('cz-imprime');
+    var titulo = d.title;
+    function ya() { document.title = titulo; window.print(); document.title = antes; }
+    s.firstChild.decode().then(ya, ya);
+  }
+
+  function cotizacion(w, marca) {
+    var d = w.document, c = d.getElementById('cotizar'), quien = d.documentElement.dataset.persona, ase = d.getElementById('zase');
+    if (!c || !LOGO[marca]) return;
+    w.OCULTAR_COT = false;
+    d.documentElement.classList.remove('sin-cot');
+    var e = d.createElement('style'), h = c.querySelector('h2'), t = d.createElement('div');
+    e.__ceniza = true; e.textContent = COTIZAR;
+    d.head.appendChild(e);
+    t.className = 'cz-marca';
+    h.before(t);
+    h.textContent = 'Cotización';
+    t.append(sello(d, marca), h);
+    w.print = function () { imprimir(d, marca); };
+    // La primera vez sale el nombre de quien entró, no el primero de la lista.
+    var guardada = null;
+    try { guardada = JSON.parse(w.localStorage.getItem(marca === 'aura' ? 'aura_cot' : 'ita_cot')); } catch (x) { /* sin cotización guardada */ }
+    if (ase && !(guardada && guardada.ase)) {
+      var suyo = ASESOR[quien] || (marca === 'aura' ? 'AURA MARKET' : 'Italiana');
+      if (Array.prototype.some.call(ase.options, function (o) { return o.value === suyo; })) { ase.value = suyo; ase.dispatchEvent(new w.Event('input', { bubbles: true })); ase.dispatchEvent(new w.Event('change', { bubbles: true })); }
+    }
+  }
+
   // ---------- entrada ----------
   function listo(w) {
     var d = w.document;
@@ -534,6 +612,7 @@ window.Ceniza = (function () {
     e.__ceniza = true;
     e.textContent = BASE;
     d.head.appendChild(e);
+    try { cotizacion(w, marca); } catch (x) { if (w.console) w.console.error('Cotización', x); }
 
     // El inicio se vuelve a pintar solo: el botón se repone cada vez que falta.
     var mas = d.createElement('button');

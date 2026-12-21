@@ -301,6 +301,7 @@
     Ventas: 'M6 3h9l4 4v14H6zM9 12h7M9 16h7',
     Productos: 'm12 3 8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9',
     Equipo: 'M5.500 8a3.500 3.500 0 1 0 7 0 3.500 3.500 0 1 0-7 0M3 20c0-3.500 2.500-6 6-6s6 2.500 6 6M16 5a3.500 3.500 0 0 1 0 6.500M18 14.500c2 .8 3 2.800 3 5.500',
+    cotizar: 'M5 3h14v18H5zM8 7h8v3H8zM8 14h2M14 14h2M8 17h2M14 17h2',
     tienda: 'M4 10v10h16V10M3 10l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0M10 20v-5h4v5',
     frasco: 'M10 3h4v4h-4zM8 10a3 3 0 0 1 3-3h2a3 3 0 0 1 3 3l1 1v8a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-8zM7 14h10',
     chat: 'M4 5h16v11H10l-5 4v-4H4zM8 9h8M8 12h5',
@@ -313,7 +314,7 @@
     ['Productos', ['inventario', 'catalogo']],
     ['Equipo', ['tareas', 'coach', 'gangabeast', 'biblio', 'capacitacion']]
   ];
-  var SUELTAS = { '': 'resumen', logistica: 'camion', despachos: 'camion', general: 'resumen', aura: 'tienda', italiana: 'frasco', crm: 'chat', conciliacion: 'recibo', rutas: 'ruta' };
+  var SUELTAS = { '': 'resumen', cotizar: 'cotizar', logistica: 'camion', despachos: 'camion', general: 'resumen', aura: 'tienda', italiana: 'frasco', crm: 'chat', conciliacion: 'recibo', rutas: 'ruta' };
   var ANGOSTO = 'hub_menu_angosto', actual = '', grupoAbierto = null, firmaLado = '';
   var telefono = window.matchMedia('(max-width:760px)');
 
@@ -328,7 +329,7 @@
     var w = panel(actual);
     if (!w || !w.document.body) return [];
     var ruta = (w.location.hash.match(/^#\/([a-z]*)/) || [])[1] || '';
-    return Array.prototype.filter.call(w.document.querySelectorAll('#sxnav a[href^="#/"]'), function (a) {
+    var ss = Array.prototype.filter.call(w.document.querySelectorAll('#sxnav a[href^="#/"]'), function (a) {
       return !a.classList.contains('sx-logo') && !a.hidden && a.style.display !== 'none' && !a.classList.contains('oculto');
     }).map(function (a) {
       var k = a.getAttribute('href').slice(2), n = a.querySelector('small'), g = a.querySelector('.lgb,.hx-nb');
@@ -336,7 +337,10 @@
         clave: k, nombre: k ? (n || a).textContent.trim() : 'Resumen', aqui: k === ruta,
         cuenta: g && g.style.display !== 'none' && !g.hidden ? g.textContent.trim() : '', ir: function () { a.click(); }
       };
-    });
+    }).filter(function (x) { return x.clave !== 'cotizar'; });
+    // El menú del panel no la trae porque allá sigue apagada.
+    if (ss.length && w.OCULTAR_COT === false && w.document.getElementById('cotizar')) ss.splice(1, 0, { clave: 'cotizar', nombre: 'Cotización', aqui: ruta === 'cotizar', cuenta: '', ir: function () { w.location.hash = '#/cotizar'; } });
+    return ss;
   }
 
   function fila(texto, alTocar, o) {
