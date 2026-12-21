@@ -124,10 +124,10 @@ export const unir = (env, caja) => [
 
 /** Lo que dice la API contra lo que ya había, documento por documento. */
 export async function comparar(env) {
-  const [docs, cajas] = (await env.DB.batch([env.DB.prepare('SELECT documento, faltas, crudo, conector, motivo FROM api'), env.DB.prepare('SELECT id, nombre FROM cajas')])).map((x) => x.results);
+  const [docs, cajas] = (await env.DB.batch([env.DB.prepare('SELECT documento, faltas, visto, crudo, conector, motivo FROM api'), env.DB.prepare('SELECT id, nombre FROM cajas')])).map((x) => x.results);
   const idCaja = new Map(cajas.map((c) => [nombre(c.nombre), c.id])), r = { leidos: docs.length, sin_entender: [], motivos: {}, nuevos: 0, varias_lineas: 0, comparados: 0, iguales: 0, anulados: 0, sin_centavos: 0, centavos: 0, distintos: {} };
   for (const d of docs) {
-    if (!d.crudo) { r.sin_entender.push(d.documento); r.motivos[d.documento] = d.motivo; continue; }
+    if (!d.crudo) { r.sin_entender.push(d.documento); r.motivos[d.documento] = { trae: d.motivo, no_existe: d.faltas, visto: d.visto }; continue; }
     const x = JSON.parse(d.crudo), c = JSON.parse(d.conector || '[]'), caja = idCaja.get(nombre(x.caja)), f = filaApi(d.documento, x, caja);
     if (x.anulado) r.anulados++;
     if (!c.length) { r.nuevos++; continue; }
