@@ -37,7 +37,10 @@ button:disabled{opacity:.55;cursor:default}
 #mes{width:auto}
 
 #saldos{display:flex;flex-wrap:wrap;align-items:flex-end;gap:18px 48px;margin:30px 0}
-#banco b{display:block;font-size:clamp(32px,4.6vw,54px);font-weight:800;letter-spacing:-.04em;line-height:1.05;font-variant-numeric:tabular-nums}
+#banco{padding:18px 22px;border-radius:20px;background:var(--papel);max-width:100%}
+#banco h2{font-size:14px;font-weight:700;letter-spacing:0}
+#banco p{max-width:340px;font-size:13px;color:var(--suave)}
+#banco b{display:block;margin:4px 0;font-size:clamp(32px,4.6vw,54px);font-weight:800;letter-spacing:-.04em;line-height:1.05;font-variant-numeric:tabular-nums}
 #banco button{min-height:0;padding:0;font-size:13px;text-decoration:underline;text-underline-offset:3px}
 #banco .principal{min-height:42px;margin-top:8px;padding:0 16px;font-size:14px;text-decoration:none}
 #cajas{display:flex;flex-wrap:wrap;gap:8px 28px;padding-bottom:5px}
@@ -108,6 +111,7 @@ li{margin:4px 0}
   #mes{flex:1 1 100%;min-width:0}
   #app>header button{flex:1}
   #saldos{margin:22px 0}
+  #banco{width:100%}
   #lista{overflow:visible}
   #filtros{grid-template-columns:1fr 1fr}
   #tipos{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:-14px}

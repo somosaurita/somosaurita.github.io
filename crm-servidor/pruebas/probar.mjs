@@ -64,7 +64,7 @@ const falso = createServer((q, r) => {
       return di({ response: /enredo/.test(t) ? 'no sé' : `{"etapa":${e},"seguro":${/quizás/.test(t) ? 40 : 95},"motivo":"prueba 04141234567"}`, usage: { prompt_tokens: 1000, completion_tokens: 40 } });
     }
     if (p === '/datos/aura') return di({ productos: [['SPLASH MANGO 250ML', 'DEAR BODY', 300, []], ['CREMA COCO 200ML', 'DEAR BODY', 0, []]], tienda: [['Splash Mango 250 ml', 4.5, true], ['Crema de coco 200 ml', 2.5, true]] });
-    if (p === '/datos/italiana') return di({ productos: [['INVICTUS', 'Fragancias', 5000, [0.046, 0.042, 0.039]], ['ENVASE CUBO 30ML', 'Envases', 10, [0.45, 0.4, 0]]], tienda: [] });
+    if (p === '/datos/italiana') return di({ productos: [['INVICTUS', 'Fragancias', 5000, [0.046, 0.042, 0.039]], ['ENVASE CUBO 30ML', 'Envases', 10, [0.45, 0.4, 0]], ['COMBO INICIACION', 'Combos', 0, [110, 0, 0]]], tienda: [] });
     if (p === '/waha/api/repasar') return di({ ok: true });
     if (p === '/meta/vNada') return di({ is_unsupported: true });
     if (p.startsWith('/waha/api/archivo/')) {

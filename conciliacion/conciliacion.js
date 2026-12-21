@@ -138,9 +138,10 @@
     var banco = datos.cajas.filter(function (c) { return c.bolivares; })[0], zona = $('banco');
     zona.textContent = '';
     if (banco) {
-      zona.append(el('span', corto(banco.nombre)));
-      if (banco.saldo_bs == null) { var br = el('br'), p = el('button', 'Poner el saldo del banco', 'principal'); p.onclick = function () { abrirSaldo(banco); }; zona.append(br, p); }
-      else { var c = el('button', 'Corregir saldo'); c.onclick = function () { abrirSaldo(banco); }; zona.append(el('b', bs(banco.saldo_bs)), el('span', 'En POS Gold ' + usd(banco.saldo) + ' · '), c); }
+      zona.append(el('h2', 'Disponible en bolívares'));
+      // Sin el saldo de partida la caja se ve igual y dice qué falta; nunca se inventa una cifra.
+      if (banco.saldo_bs == null) { var p = el('button', 'Escribir cuánto hay', 'principal'); p.onclick = function () { abrirSaldo(banco); }; zona.append(el('b', 'Bs —'), el('p', 'Falta escribir una vez lo que hay hoy en ' + corto(banco.nombre) + '. Desde ahí se actualiza solo.'), p); }
+      else { var c = el('button', 'Corregir saldo'); c.onclick = function () { abrirSaldo(banco); }; zona.append(el('b', bs(banco.saldo_bs)), el('span', corto(banco.nombre) + ' · En POS Gold ' + usd(banco.saldo) + ' · '), c); }
     }
     $('cajas').replaceChildren.apply($('cajas'), datos.cajas.filter(function (c) { return !c.bolivares && Math.abs(c.saldo) >= 100; }).map(function (c) {
       var li = el('li', corto(c.nombre)), b = el('button', usd(c.saldo)); b.type = 'button'; b.title = 'Corregir saldo';
@@ -296,7 +297,7 @@
   /* ---------- saldo ---------- */
   var saldoDe = null;
   function abrirSaldo(c) {
-    saldoDe = c; $('t-saldo').textContent = c.bolivares ? 'Saldo del banco' : 'Saldo de ' + corto(c.nombre); $('l-real').textContent = c.bolivares ? 'Bolívares' : 'Dólares';
+    saldoDe = c; $('t-saldo').textContent = c.bolivares ? 'Disponible en bolívares' : 'Saldo de ' + corto(c.nombre); $('l-real').textContent = c.bolivares ? 'Bolívares' : 'Dólares';
     $('n-saldo').textContent = 'Escribe ' + (c.bolivares ? 'lo que muestra el banco' : 'cuánto hay') + ' en este momento. Desde ahí, cada movimiento lo sube o lo baja.';
     $('f-saldo').reset(); $('e-saldo').textContent = ''; $('d-saldo').showModal();
   }
