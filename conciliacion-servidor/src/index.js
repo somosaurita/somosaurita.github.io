@@ -175,7 +175,7 @@ const RUTAS = {
     ]);
     return { personas: personas.results, conectores: conectores.results };
   },
-  'GET comparar': (env, u, p) => comparar(env, p),
+  'GET comparar': (env) => comparar(env),
   'POST invitar': (env, u, p, b) => { exigir(u.invita, 403, 'Solo Juan Pablo o Miller pueden invitar.'); return acceso.invitar(env, acceso.limpio(b.usuario)); },
   'POST conector': async (env, u) => {
     const llave = aleatoria();
@@ -208,12 +208,7 @@ async function sincronizar(env, req, b) {
       env.DB.prepare(`DELETE FROM pos WHERE caja=?1 AND fecha BETWEEN ?2 AND ?3 AND id NOT IN (SELECT value->>'$.id' FROM json_each(?4))`).bind(caja, desde, hasta, j),
       env.DB.prepare(`INSERT INTO pos (caja, ${campos}) SELECT ?1, ${campos.map((k) => `value->>'$.${k}'`)} FROM json_each(?2) WHERE true
         ON CONFLICT (id) DO UPDATE SET ${campos.slice(1).map((k) => `${k}=excluded.${k}`)} WHERE huella<>excluded.huella`).bind(caja, j),
-      // Lo anotado aquí que ya apareció en POS Gold deja de estar pendiente; si allá lo quitaron, vuelve a estarlo.
-      env.DB.prepare('UPDATE anotados SET documento=NULL WHERE caja=? AND documento IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pos WHERE pos.documento=anotados.documento)').bind(caja),
-      env.DB.prepare(`UPDATE anotados SET documento=(SELECT p.documento FROM pos p WHERE p.caja=anotados.caja AND p.referencia=anotados.referencia AND p.nat=(CASE anotados.sentido WHEN 'entra' THEN 'D' ELSE 'C' END)
-          AND (CASE anotados.moneda WHEN 'VES' THEN p.bolivares=anotados.monto ELSE ABS(p.valor-anotados.dolares)<=5 END)
-          AND p.fecha BETWEEN date(anotados.fecha,'-5 day') AND date(anotados.fecha,'+30 day') ORDER BY p.id LIMIT 1)
-        WHERE caja=? AND documento IS NULL AND anulado IS NULL AND referencia<>''`).bind(caja),
+      ...unir(env, caja),
     ]);
     cambios += r[0].meta.changes + r[1].meta.changes;
   }
@@ -221,8 +216,14 @@ async function sincronizar(env, req, b) {
   return { ok: true, cambios };
 }
 
-/** Pasa a los movimientos lo que se leyó por la API. Mientras api_activa sea 0, solo se compara. */
-async function aplicar() {}
+/** Lo anotado aquí que ya apareció en POS Gold deja de estar pendiente; si allá lo quitaron, vuelve a estarlo. */
+const unir = (env, caja) => [
+  env.DB.prepare('UPDATE anotados SET documento=NULL WHERE caja=? AND documento IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pos WHERE pos.documento=anotados.documento)').bind(caja),
+  env.DB.prepare(`UPDATE anotados SET documento=(SELECT p.documento FROM pos p WHERE p.caja=anotados.caja AND p.referencia=anotados.referencia AND p.nat=(CASE anotados.sentido WHEN 'entra' THEN 'D' ELSE 'C' END)
+      AND (CASE anotados.moneda WHEN 'VES' THEN p.bolivares=anotados.monto ELSE ABS(p.valor-anotados.dolares)<=5 END)
+      AND p.fecha BETWEEN date(anotados.fecha,'-5 day') AND date(anotados.fecha,'+30 day') ORDER BY p.id LIMIT 1)
+    WHERE caja=? AND documento IS NULL AND anulado IS NULL AND referencia<>''`).bind(caja),
+];
 
 const ABIERTAS = { 'POST entrar': acceso.entrar, 'POST invitacion': (env, b) => acceso.verInvitacion(env, b.codigo), 'POST aceptar': acceso.aceptar };
 
@@ -231,7 +232,7 @@ async function atender(req, env) {
   const cuerpo = req.method === 'POST' ? await req.json().catch(() => null) || {} : {};
   if (Object.hasOwn(ABIERTAS, clave)) return ABIERTAS[clave](env, cuerpo);
   if (clave === 'POST sincronizar') return sincronizar(env, req, cuerpo);
-  if (clave === 'POST leido') return leido(env, req, cuerpo, aplicar);
+  if (clave === 'POST leido') return leido(env, req, cuerpo, (cajas) => cajas.length && env.DB.batch([...cajas.flatMap((c) => unir(env, c)), subir(env)]));
   if (clave === 'POST salir') { await acceso.salir(env, req); return { ok: true }; }
   exigir(Object.hasOwn(RUTAS, clave), 404, 'No existe.');
   return RUTAS[clave](env, await acceso.quien(env, req), url.searchParams, cuerpo);

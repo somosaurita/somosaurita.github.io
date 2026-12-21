@@ -20,6 +20,27 @@ function linea(p, caja, tipo) {
   return (COLUMNAS[caja] || {})[p.findIndex((x, i) => i > 3 && /^(Bs|\$|USD)\s*-?[\d.]/i.test(x))] || '';
 }
 
+/** La API cambia cada tabulador por un espacio. Esto vuelve a poner cada dato en su columna. */
+export function columnas(texto, caja) {
+  const t = String(texto || ''), f = /^(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}) ([\s\S]*)$/.exec(t);
+  if (!f || t.includes('\t')) return t;
+  const [, asesor, resto] = /^([A-Z0]{2,3}|) ([\s\S]*)$/.exec(f[2]) || ['', '', f[2]];
+  let p = [f[1], asesor];
+  const poner = (col, x) => { while (p.length < col) p.push(''); p.push(x); return p.join('\t'); };
+  const b = /^([\s\S]*) (\S*) (\d[\d.,]*)( +)(Bs\.?\s*-?[\d.,]+)([\s\S]*)$/.exec(' ' + resto);
+  if (b) { p.push(b[1].trim(), b[2], b[3]); return poner(4 + b[4].length, b[5]) + '\t' + b[6].trim(); }
+  const d = /^([\s\S]*?)( +)((?:\$|USD)\s*-?[\d.,]+[\s\S]*)$/.exec(resto);
+  if (!d) return t;
+  // Antes del «$» hay un espacio que es del formato de moneda, no de una columna.
+  const x = d[1].trim().split(' '), ultimo = x[x.length - 1], efectivo = COLUMNAS[caja] === DIVISA, saltos = d[2].length - 1;
+  const factura = /^(IT|EBC)\d/i.test(ultimo), suelta = x.length > 1 && !factura && !/^(IT|EBC)$/i.test(x[x.length - 2]) && /[a-z\d]|^-$/.test(ultimo);
+  let col = 2;
+  if (efectivo && factura) { p.push(x.slice(0, -1).join(' '), ultimo); col = 3; }
+  else if (suelta) { const de = x.slice(0, -1), fac = efectivo && /^(IT|EBC)\d/i.test(de[de.length - 1]) ? de.pop() : ''; p.push(de.join(' '), ...(efectivo ? [fac, ultimo] : [ultimo])); col = efectivo ? 4 : 3; }
+  else p.push(d[1].trim());
+  return poner(Math.min(12, Math.max(col + saltos, col + 1)), d[3]) + '\t';
+}
+
 export function observacion(texto, caja, tipo = '') {
   const t = String(texto || ''), p = t.split('\t').map((x) => x.trim());
   const bs = [...t.matchAll(/Bs\.?\s*(-?[\d.,]+)/gi)].map((m) => Math.abs(numero(m[1]) || 0)).filter(Boolean);
@@ -50,4 +71,15 @@ export function fila(m, caja) {
     fecha: new Date(ms - 5 * 3600000).toISOString().slice(0, 10), tercero: String(m.tercero || '').trim().slice(0, 160), valor: centavos(m.nat === 'C' ? Math.abs(valor) : valor),
     ...observacion(m.observacion_general, caja, String(m.prefijo)) };
   return { ...f, huella: JSON.stringify(Object.values(f)) };
+}
+
+/** El documento de la API trae el monto sin centavos; los exactos están en la observación (casi siempre). */
+export function filaApi(documento, x, caja) {
+  const tipo = documento.split(' ')[0], neto = Math.abs(x.neto || 0), t = columnas(x.observacion, caja);
+  if (x.anulado) return { documento, tipo, anulado: true, valor: 0 };
+  const o = observacion(t, caja, tipo);
+  const montos = [...String(x.observacion).matchAll(/(?:\$|USD)\s*(-?[\d.,]+)/gi)].map((m) => Math.abs(numero(m[1]) || 0));
+  if (o.tasa && o.bolivares) montos.push(o.bolivares / 100 / o.tasa);
+  const exacto = montos.find((n) => n && Math.abs(n - neto) <= 0.5001);
+  return { documento, tipo, nat: /^RC/.test(tipo) ? 'D' : 'C', fecha: x.fecha, tercero: x.tercero.slice(0, 160), valor: Math.sign(x.neto || 1) * centavos(exacto ?? neto), exacto: exacto != null, ...o };
 }

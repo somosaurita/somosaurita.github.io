@@ -3,6 +3,7 @@
 import { documento } from './pdf.js';
 import { sha256 } from './cripto.js';
 import { exigir } from './falla.js';
+import { filaApi } from './leer.js';
 
 // El número de cada tipo de documento es el de POS Gold.
 export const TIPOS = { RC: 117, RCBS: 138, RCEBC: 156, GV: 118, GF: 119, GP: 120, PP: 121 };
@@ -23,7 +24,7 @@ async function pendientes(env, primera, avanzaron, cupo) {
   }
   if (primera) {
     const [nuevos, repaso] = await env.DB.batch([
-      env.DB.prepare(`SELECT tipo, ${NUMERO} numero FROM pos WHERE fecha>=? AND tipo IN (${Object.keys(TIPOS).map((t) => `'${t}'`)}) AND documento NOT IN (SELECT documento FROM api) GROUP BY documento ORDER BY fecha DESC, numero DESC LIMIT ?`).bind(DESDE, Math.min(cupo, 150)),
+      env.DB.prepare(`SELECT tipo, ${NUMERO} numero FROM pos WHERE fecha>=? AND tipo IN (${Object.keys(TIPOS).map((t) => `'${t}'`)}) AND documento NOT IN (SELECT documento FROM api WHERE crudo IS NOT NULL OR visto>${Date.now() - 2 * HORA}) GROUP BY documento ORDER BY fecha DESC, numero DESC LIMIT ?`).bind(DESDE, Math.min(cupo, 150)),
       // Lo reciente se vuelve a leer: a veces lo corrigen o lo anulan después.
       env.DB.prepare('SELECT tipo, numero FROM api WHERE (fecha IS NULL OR fecha>=?) AND faltas<3 AND visto<? ORDER BY visto LIMIT 6').bind(dia(5), Date.now() - 2 * HORA),
     ]);
@@ -33,7 +34,7 @@ async function pendientes(env, primera, avanzaron, cupo) {
 }
 
 /** Google envía lo que consultó y recibe lo siguiente que debe consultar. */
-export async function leido(env, req, b, aplicar) {
+export async function leido(env, req, b, alCambiar) {
   const llave = await sha256((req.headers.get('authorization') || '').replace(/^Bearer /, ''));
   const c = await env.DB.prepare("UPDATE conectores SET ultimo=? WHERE llave=? AND via='nube'").bind(Date.now(), llave).run();
   exigir(c.meta.changes, 401, 'Este lector no está autorizado.');
@@ -55,11 +56,81 @@ export async function leido(env, req, b, aplicar) {
   }
   pasos.push(env.DB.prepare("UPDATE ajustes SET valor=? WHERE clave='api_revisado'").bind(ahora));
   await env.DB.batch(pasos);
-  await aplicar(env);
+  await alCambiar(await aplicar(env));
   return { pedir: await pendientes(env, !docs.length, avanzaron, Math.floor(Number(b.cupo) || 0)) };
 }
 
-export async function comparar(env, p) {
-  const r = await env.DB.prepare('SELECT documento, faltas, crudo, conector FROM api ORDER BY documento LIMIT 400 OFFSET ?').bind(Number(p.get('desde')) || 0).all();
-  return { filas: r.results };
+const nombre = (s) => String(s).normalize('NFD').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+const signo = (nat) => (nat === 'D' ? 1 : -1);
+const mismoMonto = (valor, neto) => Math.abs(Math.abs(valor) / 100 - Math.abs(neto)) <= 0.5001;
+const CAMPOS = ['caja', 'documento', 'tipo', 'nat', 'fecha', 'tercero', 'valor', 'asesor', 'detalle', 'factura', 'referencia', 'tasa', 'bolivares', 'comision', 'linea'];
+
+/** Pasa a los movimientos lo que se leyó. Devuelve las cajas que cambiaron. Mientras api_activa sea 0, solo se compara. */
+export async function aplicar(env) {
+  const [activa, leidos, cajas] = (await env.DB.batch([
+    env.DB.prepare("SELECT valor FROM ajustes WHERE clave='api_activa'"),
+    // Si POS Gold dice tres veces seguidas que un documento ya no existe, cuenta como anulado.
+    env.DB.prepare(`SELECT documento, numero, CASE WHEN faltas>=3 THEN '{"anulado":true}' ELSE crudo END crudo FROM api WHERE (crudo IS NOT NULL OR faltas>=3) AND aplicado IS NOT CASE WHEN faltas>=3 THEN '{"anulado":true}' ELSE crudo END LIMIT 200`),
+    env.DB.prepare('SELECT id, nombre FROM cajas'),
+  ])).map((x) => x.results);
+  if (!activa[0]?.valor || !leidos.length) return [];
+  const idCaja = new Map(cajas.map((c) => [nombre(c.nombre), c.id])), pasos = [], tocadas = new Set(), saldo = new Map();
+  const mover = (caja, n) => { tocadas.add(caja); if (n) saldo.set(caja, (saldo.get(caja) || 0) + n); };
+  const deAntes = Map.groupBy((await env.DB.prepare('SELECT * FROM pos WHERE documento IN (SELECT value FROM json_each(?))').bind(JSON.stringify(leidos.map((l) => l.documento))).all()).results, (x) => x.documento);
+  for (const l of leidos) {
+    const x = JSON.parse(l.crudo), antes = deAntes.get(l.documento) || [];
+    pasos.push(env.DB.prepare('UPDATE api SET aplicado=? WHERE documento=?').bind(l.crudo, l.documento));
+    if (x.anulado) {
+      for (const p of antes) if (p.valor) { mover(p.caja, -signo(p.nat) * p.valor); pasos.push(env.DB.prepare("UPDATE pos SET valor=0, huella='api' WHERE id=?").bind(p.id)); }
+      continue;
+    }
+    if (!idCaja.has(nombre(x.caja))) {
+      const id = Math.max(1000, ...idCaja.values()) + 1;
+      idCaja.set(nombre(x.caja), id);
+      pasos.push(env.DB.prepare('INSERT INTO cajas (id, nombre, orden) VALUES (?,?,99)').bind(id, x.caja.slice(0, 80)));
+    }
+    const caja = idCaja.get(nombre(x.caja)), f = { ...filaApi(l.documento, x, caja), caja };
+    if (antes.length > 1) continue; // Un documento con varias líneas de caja no cabe en el PDF: vale lo que dijo la extensión.
+    const p = antes[0];
+    if (p) {
+      const propio = p.huella === 'api';
+      if (mismoMonto(p.valor, x.neto) && !(propio && f.exacto)) f.valor = p.valor;
+      // La extensión lee cada dato en su columna: su fila solo se cambia si en POS Gold cambiaron algo.
+      if (!propio && ['caja', 'nat', 'fecha', 'tercero', 'valor', 'referencia', 'bolivares', 'tasa', 'comision'].every((k) => p[k] === f[k])) continue;
+      f.linea ||= p.linea;
+      mover(p.caja, -signo(p.nat) * p.valor);
+      pasos.push(env.DB.prepare(`UPDATE pos SET ${CAMPOS.map((k) => k + '=?')}, huella='api' WHERE id=?`).bind(...CAMPOS.map((k) => f[k]), p.id));
+    } else {
+      // Va después de todo lo que trajo la extensión.
+      const id = caja + ':' + (9e11 + Object.keys(TIPOS).indexOf(f.tipo) * 1e7 + l.numero);
+      pasos.push(env.DB.prepare(`INSERT INTO pos (id, ${CAMPOS}, huella) VALUES (?, ${CAMPOS.map(() => '?')}, 'api')`).bind(id, ...CAMPOS.map((k) => f[k])));
+    }
+    mover(caja, signo(f.nat) * f.valor);
+  }
+  for (const [caja, n] of saldo) if (n) pasos.push(env.DB.prepare('UPDATE cajas SET saldo=saldo+? WHERE id=?').bind(n, caja));
+  await env.DB.batch(pasos);
+  return [...tocadas];
+}
+
+/** Lo que dice la API contra lo que decía la extensión, documento por documento. */
+export async function comparar(env) {
+  const [docs, cajas] = (await env.DB.batch([env.DB.prepare('SELECT documento, faltas, crudo, conector FROM api'), env.DB.prepare('SELECT id, nombre FROM cajas')])).map((x) => x.results);
+  const idCaja = new Map(cajas.map((c) => [nombre(c.nombre), c.id])), r = { leidos: docs.length, sin_entender: [], nuevos: 0, varias_lineas: 0, comparados: 0, iguales: 0, anulados: 0, sin_centavos: 0, centavos: 0, distintos: {} };
+  for (const d of docs) {
+    if (!d.crudo) { r.sin_entender.push(d.documento); continue; }
+    const x = JSON.parse(d.crudo), c = JSON.parse(d.conector || '[]'), caja = idCaja.get(nombre(x.caja)), f = filaApi(d.documento, x, caja);
+    if (x.anulado) r.anulados++;
+    if (!c.length) { r.nuevos++; continue; }
+    if (c.length > 1) { r.varias_lineas++; continue; }
+    r.comparados++;
+    const [ca, nat, fecha, tercero, valor, asesor, detalle, factura, referencia, tasa, bolivares, comision, linea] = c[0], de = { caja: ca, nat, fecha, tercero, valor, asesor, detalle, factura, referencia, tasa, bolivares, comision, linea };
+    let igual = true;
+    if (x.anulado) { if (valor) { igual = false; (r.distintos.anulado ||= []).push([d.documento, valor]); } } else {
+      if (!f.exacto && mismoMonto(valor, x.neto)) { r.sin_centavos++; r.centavos += Math.abs(valor - f.valor); }
+      f.caja = caja;
+      for (const k of Object.keys(de)) if (k === 'valor' ? !mismoMonto(valor, x.neto) || (f.exacto && Math.abs(valor - f.valor) > 1) : de[k] !== f[k]) { igual = false; (r.distintos[k] ||= []).push([d.documento, de[k], f[k]]); }
+    }
+    if (igual) r.iguales++;
+  }
+  return r;
 }
