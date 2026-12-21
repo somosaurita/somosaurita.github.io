@@ -30,11 +30,11 @@ async function quien(env, req) {
 // Un WhatsApp es de quien lo atiende: nadie más del equipo lo ve, aunque todavía no tenga a nadie asignado.
 const suyo = (u) => (u.solo ? "instr(','||c.atiende||',', ','||?||',')>0" : "(c.tipo<>'whatsapp' OR instr(','||c.atiende||',', ','||?||',')>0)");
 
-/** Orden de Juan Pablo (21-dic-2026): quien entra a las dos marcas y no administra ve solo las cuentas que atiende, y las marcas de esas cuentas. */
+/** Orden de Juan Pablo (21-dic-2026): quien entra a las dos marcas y no administra ve solo las cuentas que atiende, y las marcas de esas cuentas. Sin cuenta propia todavía, sigue como los demás. */
 async function acotar(env, u) {
   if (u.admin || u.marcas.length < 2) return u;
   const mias = (await env.DB.prepare("SELECT DISTINCT marca FROM canales WHERE activo=1 AND instr(','||atiende||',', ','||?||',')>0").bind(u.usuario).all()).results.map((x) => x.marca);
-  return { ...u, solo: true, marcas: mias.length ? u.marcas.filter((m) => mias.includes(m)) : u.marcas };
+  return mias.length ? { ...u, solo: true, marcas: u.marcas.filter((m) => mias.includes(m)) } : u;
 }
 
 /** Lo que cada quien puede ver: su marca y, si no administra, sus leads y los que nadie atiende todavía. */

@@ -14,7 +14,7 @@ const V = {
   CRM_SECRETO: 'prueba-secreto', CRM_ADMIN: 'prueba-admin-0123456789-0123456789-abc', META_APP: '1', META_SECRETO: 'prueba-meta', META_VERIFICACION: 'prueba-ver',
   META_API: FALSO + '/meta', WAHA_URL: FALSO + '/waha', WAHA_CLAVE: 'prueba-waha', TIKTOK_APP: 'app', TIKTOK_SECRETO: 'prueba-tiktok', TIKTOK_API: FALSO + '/tiktok',
   LLAVES_URL: FALSO + '/llaves.json', CANDADOS_URL: FALSO + '/candados/', ORIGEN: process.env.ORIGEN || 'http://localhost:8788',
-  ADMINS: 'x,' + createHash('sha256').update('aura-equipo:jefe').digest('hex'), REVISAR_MS: '1500',
+  ADMINS: 'x,' + createHash('sha256').update('aura-equipo:jefe').digest('hex'), AMBAS: createHash('sha256').update('aura-equipo:doble').digest('hex'), REVISAR_MS: '1500',
 };
 let fallas = 0, hechas = 0;
 const ok = (c, t) => { hechas++; if (!c) fallas++; console.log((c ? 'bien  ' : 'FALLA ') + t); };
@@ -26,7 +26,7 @@ const PRE = { aura: 'aura-equipo:', italiana: 'italiana-equipo:' }, mapa = { aur
 const PANEL = { aura: randomBytes(32), italiana: randomBytes(32) }, candado = {};
 for (const m in PANEL) { const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', PANEL[m], iv); candado[m] = Buffer.concat([iv, c.update('panel ' + m), c.final(), c.getAuthTag()]); }
 const sesionDe = (...ms) => Object.fromEntries(ms.map((m) => [m, PANEL[m].toString('base64')]));
-for (const [u, clave, marcas] of [['vendeaura', 'clave-aura', ['aura']], ['vendeita', 'clave-ita', ['italiana']], ['jefe', 'clave-jefe', ['aura', 'italiana']], ['vende2', 'clave-dos', ['aura']], ['sale', 'clave-sale', ['aura']], ['nuevo', 'clave-nuevo', ['aura']], ['chofer', 'clave-chofer', ['aura', 'italiana']]])
+for (const [u, clave, marcas] of [['vendeaura', 'clave-aura', ['aura']], ['vendeita', 'clave-ita', ['italiana']], ['jefe', 'clave-jefe', ['aura', 'italiana']], ['vende2', 'clave-dos', ['aura']], ['sale', 'clave-sale', ['aura']], ['nuevo', 'clave-nuevo', ['aura']], ['chofer', 'clave-chofer', ['aura', 'italiana']], ['doble', 'clave-doble', ['aura', 'italiana']]])
   for (const m of marcas) {
     const sal = randomBytes(16), iv = randomBytes(12), k = pbkdf2Sync(clave, sal, 310000, 32, 'sha256'), c = createCipheriv('aes-256-gcm', k, iv);
     const w = Buffer.concat([iv, c.update(PANEL[m]), c.final(), c.getAuthTag()]);
@@ -375,6 +375,18 @@ try {
   const turnos = (await api(delJefe, 'GET', 'conversaciones?buscar=lead%20')).j.sort((a, b) => a.ultimo_texto.localeCompare(b.ultimo_texto));
   ok(turnos.map((c) => c.asignado).join() === 'vendeaura,vende2,vendeaura,vende2', 'los leads de una cuenta se reparten por turnos');
   ok(turnos[3].anuncio === 'Promo splash' && !turnos[0].anuncio, 'distingue los leads que llegan de un anuncio');
+  /* asesor de las dos marcas */
+  const delDoble = (await entrar('doble', llaves.doble)).j.llave, cuentas = async (q = '') => (await api(q ? delJefe : delDoble, 'GET', 'yo' + q)).j;
+  ok((await api(delDoble, 'GET', 'yo')).e === 403, 'el asesor de las dos marcas sin número ni chats todavía no entra');
+  await api(delJefe, 'POST', 'ficha', { id: turnos[0].id, asignado: 'doble' });
+  const antesD = await cuentas();
+  ok(antesD.marcas.join() === 'aura,italiana' && antesD.canales.some((c) => c.tipo !== 'whatsapp'), 'el asesor de las dos marcas sin número propio ve el chat de redes que le asignan');
+  await api(delJefe, 'POST', 'conectar-whatsapp', { marca: 'italiana', nombre: 'Doble' });
+  const numD = (await cuentas('')).canales.length, idD = (await api(delJefe, 'GET', 'yo')).j.canales.find((c) => c.nombre === 'Doble').id;
+  await api(delJefe, 'POST', 'canal', { id: idD, atiende: ['doble'] });
+  for (const d of [await cuentas(), await cuentas('?como=doble')]) ok(numD > 0 && d.marcas.join() === 'italiana' && d.canales.map((c) => c.nombre).join() === 'Doble', 'con número propio ve solo ese y su marca, también en «Ver como»');
+  const chatsD = (await api(delDoble, 'GET', 'conversaciones?muchas=1')).j;
+  ok(Array.isArray(chatsD) && chatsD.every((c) => c.canal === 'Doble'), 'y no le salen chats de otras cuentas');
   const total = (await api(delJefe, 'GET', 'tablero?dias=30')).j, suyos = (await api(de2, 'GET', 'tablero?dias=30')).j, suma = (l) => l.reduce((a, x) => a + x.n, 0);
   ok(suma(total) === 13 && suma(suyos) < 13 && total.some((x) => x.etapa === 'Cotización entregada' && x.valor === 45.5), 'el tablero suma por origen y etapa, y cada quien ve lo suyo (' + suma(total) + ')');
 
