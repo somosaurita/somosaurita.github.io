@@ -37,6 +37,9 @@ ok(q.asesor === 'YP' && q.factura === 'IT 7261' && q.linea === 'maracaibo' && q.
 ok(api1('RC 1', 49, 43, '19/12/2026 GR  PAGO CLIENTE IT 7233    $43').linea === 'miller' && api1('RC 1', 49, 153, '9/12/2026 GR  PAGO CLIENTE IT 7149 13HLZ  $153').linea === 'italiana', 'sabe de quién es el USDT, con y sin referencia');
 q = api1('RC 1', 49, 90, '9/12/2026 GR  PAGO CLIENTE IT 4501 - 5813    $90');
 ok(q.factura === 'IT 4501 - 5813' && q.referencia === '' && q.linea === 'miller' && !q.exacto, 'una lista de facturas no es una referencia');
+const de = (caja, o) => api1('RC 1', caja, 1, o).linea;
+ok(de(49, '7/12/2026 IT CARTERA RECEIVE     $1') === 'miller' && de(49, '10/12/2026 IT REINTEGRO GV1498    $6') === 'miller' && de(49, '9/12/2026 LC PAGO X IT  5991    $600') === 'miller' && de(44, '12/12/2026 LC PAGO X  IT 4501 - 5813    USD  340,00') === 'miller'
+  && de(55, '7/12/2026 LY   PAGO X   IT 7012      USD  185,00') === 'maracaibo' && de(44, '5/12/2026 GR  PAGO X IT   USD  164') === 'italiana' && de(44, '9/12/2026 GR  PAGO X  IT6912   USD  242') === 'italiana', 'de quién es el ingreso, en los casos raros');
 ok(api1('GV 1', 44, -5, 'gasto').valor === -500 && api1('GV 1', 44, 22033, '').valor === 2203300, 'sin observación usa el monto del documento');
 const casilla = (x, alto, h, ...l) => `q ${x} ${(alto - h).toFixed(3)} 50.1 ${h.toFixed(3)} re W n\r\n` + l.map((t) => `BT /F3 8.9 Tf 0 0 0 rg 407.4 TL ${x} 1.0 Td (${t.replace(/[()\\]/g, '\\$&')}) Tj T* ET\r\n`).join('') + 'Q\r\n';
 const pdf = (...pags) => Buffer.concat([Buffer.from('%PDF-1.3\n'), ...pags.map((t) => { const z = deflateSync(Buffer.from(t, 'latin1')); return Buffer.concat([Buffer.from(`5 0 obj\n<< /Length ${z.length} /Filter /FlateDecode >>\nstream\r\n`), z, Buffer.from('\r\nendstream\r\nendobj\n')]); })]).toString('base64');
@@ -182,6 +185,7 @@ try {
   ok((await lee([], con)).e === 401 && (await api('datos?mes=2026-12', 'lector')).e === 401 && (await api('sincronizar', 'lector', { cajas })).e === 401, 'la llave del lector solo sirve para leer');
   let pide = (await lee([])).pedir;
   ok(pide.some((x) => x + '' === '138,4130') && pide.some((x) => x + '' === '156,1282') && pide.some((x) => x + '' === '138,4127') && !pide.some((x) => x[1] === 236), 'pide el número siguiente y lo que falta comparar, sin traslados');
+  sql("UPDATE ajustes SET valor=0 WHERE clave='api_activa'");
   let y0 = await ver();
   await lee([hoja(138, 4130, '20/Dec/2026', 'NUEVO', BANCO, '100', '20/12/2026 YP PAGO NUEVO IT 7400 7777 1.100 Bs110.000,00   Bs1.650,00   $100,00')]);
   ok(!(await ver()).doc('RCBS 4130'), 'mientras solo compara, no cambia los movimientos');

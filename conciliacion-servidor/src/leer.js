@@ -33,14 +33,15 @@ export function columnas(texto, caja, tipo = 'RC') {
   if (!d) return t;
   // Antes del «$» hay un espacio que es del formato de moneda, no de una columna.
   const x = d[1].trim().split(' '), ultimo = x[x.length - 1], efectivo = COLUMNAS[caja] === DIVISA, saltos = d[2].length - 1;
-  const factura = /^(IT|EBC)\d/i.test(ultimo), previa = x[x.length - 2] || '';
+  const factura = /^(IT|EBC)\d/i.test(ultimo), previa = x.slice(0, -1).filter(Boolean).pop() || '';
   // Una referencia suelta al final; no los números de una lista de facturas («IT 4501 - 5813»), ni una tasa.
-  const suelta = x.length > 1 && !factura && !/^(IT|EBC|Y|-)$|[-,]$/i.test(previa) && (/^RC/.test(tipo) ? /[a-z\d]|^-$/ : /^-$|^(?=.*[a-z\d])(?=.*[a-zA-Z])\w{5}$/).test(ultimo) && !/^\d{1,2}\.\d{3}$/.test(ultimo);
-  let col = 2;
-  if (efectivo && factura) { p.push(x.slice(0, -1).join(' '), ultimo); col = 3; }
+  const suelta = x.length > 1 && !factura && !/^(IT|EBC|Y|-)$|[-,]$/i.test(previa) && (/^RC/.test(tipo) ? /[a-z\d]|^-$/ : /^-$|^(?=.*[a-z\d])(?=.*[a-zA-Z])\w{5}$/).test(ultimo) && !/^\d{1,2}\.\d{3}$|^GV\d/.test(ultimo);
+  let col = efectivo ? 3 : 2;
+  if (efectivo && factura) { p.push(x.slice(0, -1).join(' '), ultimo); }
   else if (suelta) { const de = x.slice(0, -1), fac = efectivo && /^(IT|EBC)\d/i.test(de[de.length - 1]) ? de.pop() : ''; p.push(de.join(' '), ...(efectivo ? [fac, ultimo] : [ultimo])); col = efectivo ? 4 : 3; }
   else p.push(d[1].trim());
-  return poner(Math.min(12, Math.max(col + saltos, col + 1)), d[3]) + '\t';
+  // En USDT lo de EBC lleva su propio recibo: la última columna es la de Miller.
+  return poner(Math.min(efectivo ? 12 : 5, Math.max(col + saltos, col + 1, 4)), d[3]) + '\t';
 }
 
 export function observacion(texto, caja, tipo = '') {
