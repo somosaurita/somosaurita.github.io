@@ -14,7 +14,7 @@ const V = {
   CRM_SECRETO: 'prueba-secreto', CRM_ADMIN: 'prueba-admin-0123456789-0123456789-abc', META_APP: '1', META_SECRETO: 'prueba-meta', META_VERIFICACION: 'prueba-ver',
   META_API: FALSO + '/meta', WAHA_URL: FALSO + '/waha', WAHA_CLAVE: 'prueba-waha', TIKTOK_APP: 'app', TIKTOK_SECRETO: 'prueba-tiktok', TIKTOK_API: FALSO + '/tiktok',
   LLAVES_URL: FALSO + '/llaves.json', CANDADOS_URL: FALSO + '/candados/', ORIGEN: process.env.ORIGEN || 'http://localhost:8788',
-  ADMINS: 'x,' + createHash('sha256').update('aura-equipo:jefe').digest('hex'), AMBAS: createHash('sha256').update('aura-equipo:doble').digest('hex'), IA_URL: FALSO + '/ia', REVISAR_MS: '1500',
+  ADMINS: 'x,' + createHash('sha256').update('aura-equipo:jefe').digest('hex'), AMBAS: createHash('sha256').update('aura-equipo:doble').digest('hex'), IA_URL: FALSO + '/ia', ESPERA_MS: '-1000', REVISAR_MS: '1500',
 };
 let fallas = 0, hechas = 0;
 const ok = (c, t) => { hechas++; if (!c) fallas++; console.log((c ? 'bien  ' : 'FALLA ') + t); };

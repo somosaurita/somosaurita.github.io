@@ -68,15 +68,17 @@ export const encendida = async (env) => (await env.DB.prepare("SELECT valor FROM
 export const encender = (env, si) => env.DB.prepare("INSERT INTO ajustes (clave, valor) VALUES ('oportunidades',?) ON CONFLICT (clave) DO UPDATE SET valor=excluded.valor").bind(si ? 'si' : 'no').run();
 
 const PENDIENTES = `FROM conversaciones v JOIN canales c ON c.id=v.canal_id
-  WHERE v.ultimo>?1 AND v.ultimo<?2 AND v.ultimo>v.leyo AND v.ultimo>v.fijo AND v.estado='abierto' AND c.activo=1`;
-export const pendientes = async (env) => (await env.DB.prepare('SELECT COUNT(*) AS n ' + PENDIENTES).bind(Date.now() - DIAS * DIA, Date.now() - QUIETO).first()).n;
+  WHERE v.ultimo>?1 AND v.ultimo<?2 AND v.ultimo>v.leyo AND v.ultimo>v.fijo AND v.estado='abierto' AND c.activo=1 AND (c.tipo<>'whatsapp' OR c.creado<?3)`;
+// Un número recién conectado todavía está copiando sus chats: se espera para no leerlos a medias.
+const rango = (env) => [Date.now() - DIAS * DIA, Date.now() - QUIETO, Date.now() - Number(env.ESPERA_MS ?? 7200000)];
+export const pendientes = async (env) => (await env.DB.prepare('SELECT COUNT(*) AS n ' + PENDIENTES).bind(...rango(env)).first()).n;
 
 /** Cada minuto: los chats con mensajes nuevos que llevan un rato quietos, primero los más recientes. */
 export async function mover(env) {
   if (!(env.AI || env.IA_URL) || !(await encendida(env))) return;
   let queda = CUPO - (await gastado(env)).neuronas;
   if (queda <= 0) return;
-  const l = (await env.DB.prepare('SELECT v.*, c.marca, c.tipo ' + PENDIENTES + ' ORDER BY v.ultimo DESC LIMIT ?3').bind(Date.now() - DIAS * DIA, Date.now() - QUIETO, POR_VUELTA).all()).results;
+  const l = (await env.DB.prepare('SELECT v.*, c.marca, c.tipo ' + PENDIENTES + ' ORDER BY v.ultimo DESC LIMIT ?4').bind(...rango(env), POR_VUELTA).all()).results;
   await Promise.all(l.map((c) => moverUno(env, c).catch((e) => console.error('oportunidades', e.message))));
 }
 
