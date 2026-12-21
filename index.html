@@ -560,11 +560,13 @@
   // Cada panel se abre por detrás y de ahí salen sus cifras: son las mismas que se ven al entrar.
   function leer(id) {
     var w = panel(id), d = w && w.document, c = d ? d.querySelectorAll('#sxvivo .sx-vk') : [];
-    if (c.length < 4 || !/\d/.test(c[3].querySelector('b').textContent)) return null;
     function t(el) { return el ? el.textContent.trim() : ''; }
+    // Los asesores no reciben lo vendido por el equipo: ven sus pedidos de hoy y cómo va la meta.
+    var jefe = como ? JEFES.indexOf(como.u) >= 0 : manda(), pct = d ? t(d.getElementById('hpct')) : '';
+    if (jefe ? c.length < 4 || !/\d/.test(c[3].querySelector('b').textContent) : c.length < 2 || !/\d/.test(pct)) return null;
     var lista = d.querySelector('#sxmini h4');
     return {
-      cifras: Array.prototype.slice.call(c, 0, 4).filter(function (x, i) { return i !== 2; }).map(function (x) { return ['small', 'b', 'em'].map(function (s) { return t(x.querySelector(s)); }); }),
+      cifras: Array.prototype.slice.call(c, 0, 4).filter(function (x, i) { return c.length < 4 ? i < 2 : i !== 2; }).map(function (x) { return ['small', 'b', 'em'].map(function (s) { return t(x.querySelector(s)); }); }).concat(c.length < 4 ? [['Meta del mes', pct, 'de todo el equipo']] : []),
       meta: parseFloat(t(d.getElementById('hpct'))) || 0,
       titulo: t(lista),
       pendientes: Array.prototype.map.call(d.querySelectorAll('#sxmini a'), function (a) {
@@ -597,7 +599,7 @@
     n.appendChild(f);
     if (!abre) return n;
     n.setAttribute('aria-busy', !datos);
-    var c = datos ? datos.cifras : [['Vendido hoy'], ['Pedidos de hoy'], ['Este mes']], mes = cifra(c[2], 'mes');
+    var c = datos ? datos.cifras : [['Hoy'], ['Pedidos de hoy'], ['Este mes']], mes = cifra(c[2], 'mes');
     if (datos) {
       var linea = nodo('div', 'linea'), riel = nodo('div', 'riel'), i = nodo('i');
       linea.append(mes.children[1], mes.children[2]);
