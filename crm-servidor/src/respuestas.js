@@ -62,7 +62,7 @@ export function buscar(filas, mensajes, cuantos = CUANTOS) {
   const mejor = Math.max(...puntos.map((x, i) => x * letra[i]));
   // Si pide varias cosas a la vez, de cada una entran sus mejores antes de completar con el resto.
   const elegidos = new Set();
-  for (const toca of porPalabra) toca.sort((a, b) => b[1] - a[1] || puntos[b[0]] - puntos[a[0]]).slice(0, 3).forEach(([i]) => { if (puntos[i] >= mejor * 0.12) elegidos.add(i); });
+  for (const toca of porPalabra) toca.sort((a, b) => b[1] - a[1] || puntos[b[0]] - puntos[a[0]]).slice(0, 3).forEach(([i]) => { if (puntos[i] >= mejor * 0.04) elegidos.add(i); });
   filas.map((f, i) => i).filter((i) => letra[i] && puntos[i] >= mejor * 0.35).sort((a, b) => puntos[b] - puntos[a]).forEach((i) => { if (elegidos.size < cuantos) elegidos.add(i); });
   return [...elegidos].sort((a, b) => puntos[b] - puntos[a]).slice(0, cuantos + 6).map((i) => filas[i]);
 }
