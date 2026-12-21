@@ -1,11 +1,9 @@
 // Conciliación: el dinero que entra y sale por cada caja, en bolívares y en dólares.
-// La fuente es POS Gold (solo lectura, llega por el conector). Aquí se añade lo que allá no cabe:
+// La fuente es POS Gold (solo lectura, llega por su API). Aquí se añade lo que allá no cabe:
 // el saldo en bolívares, si la tasa es negociada o personal, notas, y lo que aún no se ha reportado.
 import * as acceso from './acceso.js';
-import { sha256, aleatoria } from './cripto.js';
-import { fila } from './leer.js';
 import { Falla, exigir } from './falla.js';
-import { leido, comparar } from './api.js';
+import { leido, comparar, unir } from './api.js';
 
 const SENTIDO = { RC: 'entra', RCBS: 'entra', RCEBC: 'entra', GV: 'sale', GF: 'sale', GP: 'sale', PP: 'sale', TRC: 'traslado' };
 const TASAS = ['negociada', 'personal'], LINEAS = ['', 'italiana', 'miller', 'ebc', 'maracaibo'];
@@ -144,7 +142,7 @@ const RUTAS = {
     return { ok: true };
   },
 
-  // El conector une solo lo que tiene referencia; lo demás se une aquí con el número de POS Gold.
+  // Se une solo lo que tiene referencia; lo demás se une aquí con el número de POS Gold.
   'POST reportado': async (env, u, p, b) => {
     const doc = texto(b.documento, 40).toUpperCase().replace(/^([A-Z]+)[\s-]*(\d+)$/, (x, t, n) => (Object.hasOwn(ALIAS, t) ? ALIAS[t] : t) + ' ' + n);
     const a = await env.DB.prepare('SELECT caja FROM anotados WHERE id=? AND documento IS NULL AND anulado IS NULL').bind(Number(b.id)).first();
@@ -177,62 +175,15 @@ const RUTAS = {
   },
 
   'GET ajustes': async (env) => {
-    const [personas, conectores, nube] = await env.DB.batch([
+    const [personas, nube] = await env.DB.batch([
       env.DB.prepare('SELECT usuario, nombre, via, clave IS NOT NULL lista FROM personas'),
-      env.DB.prepare('SELECT por, creado, ultimo FROM conectores WHERE via=\'navegador\' ORDER BY creado DESC'),
       env.DB.prepare("SELECT ultimo FROM conectores WHERE via='nube'"),
     ]);
-    return { personas: personas.results, conectores: conectores.results, nube: nube.results[0]?.ultimo || null };
+    return { personas: personas.results, nube: nube.results[0]?.ultimo || null };
   },
   'GET comparar': (env) => comparar(env),
   'POST invitar': (env, u, p, b) => { exigir(u.invita, 403, 'Solo Juan Pablo o Miller pueden invitar.'); return acceso.invitar(env, acceso.limpio(b.usuario), u.usuario); },
-  'POST conector': async (env, u) => {
-    const llave = aleatoria();
-    await env.DB.prepare('INSERT INTO conectores (llave, por, creado) VALUES (?,?,?)').bind(await sha256(llave), u.nombre, Date.now()).run();
-    return { llave };
-  },
-  'POST desconectar': async (env) => { await env.DB.prepare("DELETE FROM conectores WHERE via='navegador'").run(); return { ok: true }; },
 };
-
-/** Lo que envía el conector: los saldos, y de cada caja que cambió, todos sus movimientos entre dos fechas. */
-async function sincronizar(env, req, b) {
-  const llave = await sha256((req.headers.get('authorization') || '').replace(/^Bearer /, ''));
-  const c = await env.DB.prepare('UPDATE conectores SET ultimo=? WHERE llave=? AND via=\'navegador\'').bind(Date.now(), llave).run();
-  exigir(c.meta.changes, 401, 'Este conector ya no está autorizado.');
-  let cambios = 0;
-  if (Array.isArray(b.cajas) && b.cajas.length) {
-    const cajas = b.cajas.slice(0, 60).map((x) => ({ id: Number(x.id), nombre: texto(x.nombre, 80), saldo: centavos(x.saldo), orden: Number(x.orden) || 99 })).filter((x) => Number.isInteger(x.id) && x.nombre && entero(x.saldo));
-    const r = await env.DB.prepare(`INSERT INTO cajas (id, nombre, saldo, orden) SELECT value->>'$.id', value->>'$.nombre', value->>'$.saldo', value->>'$.orden' FROM json_each(?) WHERE true
-      ON CONFLICT (id) DO UPDATE SET nombre=excluded.nombre, saldo=excluded.saldo WHERE nombre<>excluded.nombre OR saldo<>excluded.saldo`).bind(JSON.stringify(cajas)).run();
-    cambios += r.meta.changes;
-  }
-  if (b.movimientos) {
-    const { caja, desde, hasta, filas } = b.movimientos;
-    exigir(Number.isInteger(caja) && fechaReal(desde) && fechaReal(hasta) && Array.isArray(filas) && filas.length <= 5000, 400, 'Datos incompletos.');
-    const listas = filas.map((m) => fila(m, caja));
-    // Si una fila no se entiende no se borra nada: mejor un dato viejo que uno perdido.
-    exigir(listas.every(Boolean), 400, 'POS Gold cambió el formato de los movimientos.');
-    const j = JSON.stringify(listas), campos = ['id', 'documento', 'tipo', 'nat', 'fecha', 'tercero', 'valor', 'asesor', 'detalle', 'factura', 'referencia', 'tasa', 'bolivares', 'comision', 'linea', 'huella'];
-    const r = await env.DB.batch([
-      env.DB.prepare(`DELETE FROM pos WHERE caja=?1 AND fecha BETWEEN ?2 AND ?3 AND id NOT IN (SELECT value->>'$.id' FROM json_each(?4))`).bind(caja, desde, hasta, j),
-      env.DB.prepare(`INSERT INTO pos (caja, ${campos}) SELECT ?1, ${campos.map((k) => `value->>'$.${k}'`)} FROM json_each(?2) WHERE true
-        ON CONFLICT (id) DO UPDATE SET ${campos.slice(1).map((k) => `${k}=excluded.${k}`)} WHERE huella<>excluded.huella`).bind(caja, j),
-      ...unir(env, caja),
-    ]);
-    cambios += r[0].meta.changes + r[1].meta.changes;
-  }
-  await env.DB.batch([env.DB.prepare("UPDATE ajustes SET valor=? WHERE clave='revisado'").bind(Date.now()), ...(cambios ? [subir(env)] : [])]);
-  return { ok: true, cambios };
-}
-
-/** Lo anotado aquí que ya apareció en POS Gold deja de estar pendiente; si allá lo quitaron, vuelve a estarlo. */
-const unir = (env, caja) => [
-  env.DB.prepare('UPDATE anotados SET documento=NULL WHERE caja=? AND documento IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pos WHERE pos.documento=anotados.documento)').bind(caja),
-  env.DB.prepare(`UPDATE anotados SET documento=(SELECT p.documento FROM pos p WHERE p.caja=anotados.caja AND p.referencia=anotados.referencia AND p.nat=(CASE anotados.sentido WHEN 'entra' THEN 'D' ELSE 'C' END)
-      AND (CASE anotados.moneda WHEN 'VES' THEN p.bolivares=anotados.monto ELSE ABS(p.valor-anotados.dolares)<=5 END)
-      AND p.fecha BETWEEN date(anotados.fecha,'-5 day') AND date(anotados.fecha,'+30 day') ORDER BY p.id LIMIT 1)
-    WHERE caja=? AND documento IS NULL AND anulado IS NULL AND referencia<>''`).bind(caja),
-];
 
 const ABIERTAS = { 'POST entrar': acceso.entrar, 'POST numero': acceso.conNumero, 'POST invitacion': (env, b) => acceso.verInvitacion(env, b.codigo), 'POST aceptar': acceso.aceptar };
 
@@ -240,7 +191,6 @@ async function atender(req, env) {
   const url = new URL(req.url), clave = req.method + ' ' + url.pathname.replace(/^\/api\//, '');
   const cuerpo = req.method === 'POST' ? await req.json().catch(() => null) || {} : {};
   if (Object.hasOwn(ABIERTAS, clave)) return ABIERTAS[clave](env, cuerpo);
-  if (clave === 'POST sincronizar') return sincronizar(env, req, cuerpo);
   if (clave === 'POST leido') return leido(env, req, cuerpo, (cajas) => cajas.length && env.DB.batch([...cajas.flatMap((c) => unir(env, c)), subir(env)]));
   if (clave === 'POST salir') { await acceso.salir(env, req); return { ok: true }; }
   exigir(Object.hasOwn(RUTAS, clave), 404, 'No existe.');

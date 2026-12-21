@@ -13,7 +13,6 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
 
 const AURA = 'https://www.auramarketve.com/?equipo';
 const ITALIANA = 'https://www.italianadefragancia.com';
@@ -103,20 +102,13 @@ async function candados(aura, italiana) {
   return c;
 }
 
-/** El conector se descarga comprimido. Sin «zip» (en Windows) se publica lo demás. */
-function empacar(carpeta, destino) {
-  fs.rmSync(destino, { force: true });
-  try { execFileSync('zip', ['-q', '-r', destino, '.'], { cwd: carpeta }); }
-  catch (e) { exigir(!process.env.CI, 'No pude comprimir el conector: ' + e.message); console.warn('Sin «zip»: falta conector.zip'); }
-}
-
 function escribir(salida, aura, italiana, cerrados = {}) {
   const poner = (nombre, texto) => {
     const destino = path.join(salida, nombre);
     fs.mkdirSync(path.dirname(destino), { recursive: true });
     fs.writeFileSync(destino, texto);
   };
-  poner('index.html', fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8'));
+  poner('index.html', fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8').replace(/src="((?:conciliacion|rutas|crm)\/acceso\.js)(?:\?v=\d+)?"/g, 'src="$1?v=' + Date.now() + '"'));
   poner('tema.js', fs.readFileSync(path.join(__dirname, 'tema.js'), 'utf8'));
   fs.cpSync(path.join(__dirname, 'img'), path.join(salida, 'img'), { recursive: true });
   fs.cpSync(path.join(__dirname, 'crm'), path.join(salida, 'crm'), { recursive: true });
@@ -124,13 +116,11 @@ function escribir(salida, aura, italiana, cerrados = {}) {
   const crm = fs.readFileSync(path.join(__dirname, 'crm/index.html'), 'utf8');
   poner('crm/index.html', crm.replace(/(src|href)="((?:crm|acceso)\.(?:js|css))"/g, '$1="$2?v=' + Date.now() + '"'));
   fs.cpSync(path.join(__dirname, 'conciliacion'), path.join(salida, 'conciliacion'), { recursive: true });
-  fs.rmSync(path.join(salida, 'conciliacion/conector'), { recursive: true, force: true });
   const conc = fs.readFileSync(path.join(__dirname, 'conciliacion/index.html'), 'utf8');
-  poner('conciliacion/index.html', conc.replace(/(src|href)="((?:conciliacion|acceso|qr)\.(?:js|css))"/g, '$1="$2?v=' + Date.now() + '"'));
-  empacar(path.join(__dirname, 'conciliacion/conector'), path.resolve(salida, 'conciliacion/conector.zip'));
+  poner('conciliacion/index.html', conc.replace(/(src|href)="((?:conciliacion|acceso|qr)\.(?:js|css))(?:\?v=\d+)?"/g, '$1="$2?v=' + Date.now() + '"'));
   fs.cpSync(path.join(__dirname, 'rutas'), path.join(salida, 'rutas'), { recursive: true });
   const rutas = fs.readFileSync(path.join(__dirname, 'rutas/index.html'), 'utf8');
-  poner('rutas/index.html', rutas.replace(/(src|href)="((?:rutas|acceso|cruce)\.(?:js|css))"/g, '$1="$2?v=' + Date.now() + '"'));
+  poner('rutas/index.html', rutas.replace(/(src|href)="((?:\.\.\/conciliacion\/)?(?:rutas|acceso|cruce)\.(?:js|css))(?:\?v=\d+)?"/g, '$1="$2?v=' + Date.now() + '"'));
   poner('aura/index.html', aura.pagina);
   poner('italiana/index.html', italiana.pagina);
   for (const m in cerrados) if (cerrados[m]) poner('candados/' + m + '.bin', Buffer.from(cerrados[m].trim(), 'base64'));

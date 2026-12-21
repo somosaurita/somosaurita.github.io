@@ -1,4 +1,4 @@
-// Lectura de POS Gold por su API, sin navegador. Google guarda la clave de POS Gold y hace las consultas;
+// Lectura de POS Gold por su API, sin navegador. El servidor de datos (aurita-datos) guarda la clave de POS Gold y hace las consultas;
 // aquí se decide qué pedir, se entiende cada documento y se guarda.
 import { documento } from './pdf.js';
 import { sha256 } from './cripto.js';
@@ -33,7 +33,7 @@ async function pendientes(env, primera, avanzaron, cupo) {
   return lista.slice(0, Math.max(0, cupo));
 }
 
-/** Google envía lo que consultó y recibe lo siguiente que debe consultar. */
+/** El lector envía lo que consultó y recibe lo siguiente que debe consultar. */
 export async function leido(env, req, b, alCambiar) {
   const llave = await sha256((req.headers.get('authorization') || '').replace(/^Bearer /, ''));
   const c = await env.DB.prepare("UPDATE conectores SET ultimo=? WHERE llave=? AND via='nube'").bind(Date.now(), llave).run();
@@ -48,7 +48,7 @@ export async function leido(env, req, b, alCambiar) {
     const x = await documento(d.pdf).catch(() => null), bien = x && (x.anulado || x.numero === n);
     if (!bien) console.warn('No se entendió ' + doc);
     avanzaron.add(tipo);
-    // «conector» guarda lo que decía la extensión en ese momento, para poder comparar.
+    // «conector» guarda lo que ya había en ese momento, para poder comparar.
     pasos.push(env.DB.prepare(`INSERT INTO api (documento, tipo, numero, visto, fecha, crudo, conector) VALUES (?1,?2,?3,?4,COALESCE(?5, (SELECT MIN(fecha) FROM pos WHERE documento=?1), ?7),?6,
         (SELECT json_group_array(json_array(caja, nat, fecha, tercero, valor, asesor, detalle, factura, referencia, tasa, bolivares, comision, linea)) FROM pos WHERE documento=?1))
       ON CONFLICT (documento) DO UPDATE SET visto=excluded.visto, faltas=0, fecha=COALESCE(?5, fecha), crudo=COALESCE(excluded.crudo, crudo)`)
@@ -91,18 +91,18 @@ export async function aplicar(env) {
       pasos.push(env.DB.prepare('INSERT INTO cajas (id, nombre, orden) VALUES (?,?,99)').bind(id, x.caja.slice(0, 80)));
     }
     const caja = idCaja.get(nombre(x.caja)), f = { ...filaApi(l.documento, x, caja), caja };
-    if (antes.length > 1) continue; // Un documento con varias líneas de caja no cabe en el PDF: vale lo que dijo la extensión.
+    if (antes.length > 1) continue; // Un documento con varias líneas de caja no cabe en el PDF: vale lo que ya había.
     const p = antes[0];
     if (p) {
       const propio = p.huella === 'api';
       if (mismoMonto(p.valor, x.neto) && !(propio && f.exacto)) f.valor = p.valor;
-      // La extensión lee cada dato en su columna: su fila solo se cambia si en POS Gold cambiaron algo.
+      // Lo que trajo la antigua extensión tenía cada dato en su columna: esa fila solo se cambia si en POS Gold cambiaron algo.
       if (!propio && ['caja', 'nat', 'fecha', 'tercero', 'valor', 'referencia', 'bolivares', 'tasa', 'comision'].every((k) => p[k] === f[k])) continue;
       f.linea ||= p.linea;
       mover(p.caja, -signo(p.nat) * p.valor);
       pasos.push(env.DB.prepare(`UPDATE pos SET ${CAMPOS.map((k) => k + '=?')}, huella='api' WHERE id=?`).bind(...CAMPOS.map((k) => f[k]), p.id));
     } else {
-      // Va después de todo lo que trajo la extensión.
+      // Va después de todo lo que trajo la antigua extensión.
       const id = caja + ':' + (9e11 + Object.keys(TIPOS).indexOf(f.tipo) * 1e7 + l.numero);
       pasos.push(env.DB.prepare(`INSERT INTO pos (id, ${CAMPOS}, huella) VALUES (?, ${CAMPOS.map(() => '?')}, 'api')`).bind(id, ...CAMPOS.map((k) => f[k])));
     }
@@ -113,7 +113,16 @@ export async function aplicar(env) {
   return [...tocadas];
 }
 
-/** Lo que dice la API contra lo que decía la extensión, documento por documento. */
+/** Lo anotado aquí que ya apareció en POS Gold deja de estar pendiente; si allá lo quitaron, vuelve a estarlo. */
+export const unir = (env, caja) => [
+  env.DB.prepare('UPDATE anotados SET documento=NULL WHERE caja=? AND documento IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pos WHERE pos.documento=anotados.documento)').bind(caja),
+  env.DB.prepare(`UPDATE anotados SET documento=(SELECT p.documento FROM pos p WHERE p.caja=anotados.caja AND p.referencia=anotados.referencia AND p.nat=(CASE anotados.sentido WHEN 'entra' THEN 'D' ELSE 'C' END)
+      AND (CASE anotados.moneda WHEN 'VES' THEN p.bolivares=anotados.monto ELSE ABS(p.valor-anotados.dolares)<=5 END)
+      AND p.fecha BETWEEN date(anotados.fecha,'-5 day') AND date(anotados.fecha,'+30 day') ORDER BY p.id LIMIT 1)
+    WHERE caja=? AND documento IS NULL AND anulado IS NULL AND referencia<>''`).bind(caja),
+];
+
+/** Lo que dice la API contra lo que ya había, documento por documento. */
 export async function comparar(env) {
   const [docs, cajas] = (await env.DB.batch([env.DB.prepare('SELECT documento, faltas, crudo, conector FROM api'), env.DB.prepare('SELECT id, nombre FROM cajas')])).map((x) => x.results);
   const idCaja = new Map(cajas.map((c) => [nombre(c.nombre), c.id])), r = { leidos: docs.length, sin_entender: [], nuevos: 0, varias_lineas: 0, comparados: 0, iguales: 0, anulados: 0, sin_centavos: 0, centavos: 0, distintos: {} };

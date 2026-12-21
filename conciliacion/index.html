@@ -136,23 +136,9 @@
 
 <dialog id="d-ajustes" aria-labelledby="t-ajustes">
   <div class="fila"><h2 id="t-ajustes">Ajustes</h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
-  <h3>Conexión con POS Gold</h3>
+  <h3>Lectura de POS Gold</h3>
   <p id="nube"></p>
   <p class="suave">Los traslados entre cajas no salen en esa lectura: anótalos con el botón Anotar.</p>
-  <details><summary>Extensión de Chrome (opcional)</summary>
-  <p id="conexion"></p>
-  <div id="instalar">
-    <p class="suave">Se instala una vez, en el Chrome donde se usa POS Gold. Solo lee: no puede crear ni cambiar nada allá.</p>
-    <ol>
-      <li><a href="conector.zip" download>Descarga el conector</a> y descomprímelo en una carpeta que no vayas a borrar.</li>
-      <li>En Chrome abre <b>chrome://extensions</b> y activa «Modo de desarrollador».</li>
-      <li>Toca «Cargar descomprimida» y elige esa carpeta.</li>
-      <li>Recarga esta página y vuelve a Ajustes.</li>
-    </ol>
-  </div>
-  <button id="b-conectar" class="principal" hidden>Conectar este navegador</button>
-  <button id="b-desconectar" class="plano" hidden>Desconectar todos</button>
-  </details>
   <h3>Quiénes entran</h3>
   <ul id="personas"></ul>
   <p id="enlace" hidden></p>

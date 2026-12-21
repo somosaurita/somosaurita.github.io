@@ -66,16 +66,6 @@ export function observacion(texto, caja, tipo = '') {
   return r;
 }
 
-/** Una fila de «movimientos de caja» de POS Gold, lista para guardar. POS Gold da la fecha a medianoche de Colombia. */
-export function fila(m, caja) {
-  const ms = Number(/\d{10,}/.exec(m.fecha)?.[0]), valor = Number(m.valor);
-  if (!ms || !Number.isFinite(valor) || !m.prefijo || !/^[DC]$/.test(m.nat)) return null;
-  const f = { id: caja + ':' + m.contabdetid, documento: m.prefijo + ' ' + m.numero, tipo: String(m.prefijo), nat: m.nat,
-    fecha: new Date(ms - 5 * 3600000).toISOString().slice(0, 10), tercero: String(m.tercero || '').trim().slice(0, 160), valor: centavos(m.nat === 'C' ? Math.abs(valor) : valor),
-    ...observacion(m.observacion_general, caja, String(m.prefijo)) };
-  return { ...f, huella: JSON.stringify(Object.values(f)) };
-}
-
 /** El documento de la API trae el monto sin centavos; los exactos están en la observación (casi siempre). */
 export function filaApi(documento, x, caja) {
   const tipo = documento.split(' ')[0], neto = Math.abs(x.neto || 0), t = columnas(x.observacion, caja, tipo);

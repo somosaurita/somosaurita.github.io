@@ -105,7 +105,7 @@
     // La lectura es cada 10 minutos; de noche, cada hora.
     var hora = new Date(Date.now() + desfase - 4 * 3600000).getUTCHours(), tarde = s > (hora < 7 || hora >= 21 ? 7800 : 1800);
     $('estado').className = fallo || tarde ? 'tarde' : '';
-    $('estado').textContent = fallo || (!datos.revisado ? 'Falta conectar POS Gold en Ajustes'
+    $('estado').textContent = fallo || (!datos.revisado ? 'POS Gold todavía no se ha leído'
       : !tarde ? 'POS Gold al día, hace ' + (s < 60 ? s + ' s' : Math.round(s / 60) + ' min') : 'POS Gold sin actualizar desde hace ' + (s < 3600 ? Math.round(s / 60) + ' min' : s < 172800 ? Math.round(s / 3600) + ' h' : Math.round(s / 86400) + ' días'));
   }
 
@@ -345,25 +345,11 @@
   }, 'd-cuadre');
 
   /* ---------- ajustes ---------- */
-  var conector = null; // lo que responde la extensión instalada en este navegador
-  window.addEventListener('message', function (ev) {
-    if (ev.source !== window || !ev.data || ev.data.tipo !== 'conector-estado') return;
-    conector = ev.data;
-    if ($('d-ajustes').open) conexion();
-  });
-  function saludar() { window.postMessage({ tipo: 'conector-hola' }, location.origin); }
-  function conexion() {
-    var c = conector;
-    $('instalar').hidden = !!c; $('b-conectar').hidden = !c || c.conectado;
-    $('conexion').textContent = !c ? 'Este navegador no tiene el conector.' : !c.conectado ? 'El conector está instalado. Falta conectarlo.' : c.error || 'Este navegador envía los movimientos de POS Gold cada 15 segundos, con Chrome abierto y la sesión de POS Gold iniciada.';
-  }
   async function ajustes() {
     $('e-ajustes').textContent = '';
-    conexion(); saludar();
     if (!$('d-ajustes').open) { $('enlace').hidden = true; $('d-ajustes').showModal(); }
     try {
       var a = await C.pedir('ajustes');
-      $('b-desconectar').hidden = !a.conectores.length;
       var min = a.nube && Math.max(0, Math.round((Date.now() + desfase - a.nube) / 60000));
       $('nube').textContent = a.nube ? 'POS Gold se lee solo desde la nube, sin computadores encendidos. Última lectura: ' + (min < 1 ? 'ahora mismo' : min < 120 ? 'hace ' + min + ' min' : 'hace ' + Math.round(min / 60) + ' h') + '.' : 'La lectura automática todavía no ha empezado.';
       var yo = datos.yo.nombre;
@@ -396,15 +382,6 @@
   }
   $('b-ajustes').addEventListener('click', ajustes);
   $('b-con-clave').addEventListener('click', function () { $('sin-clave').hidden = true; $('con-clave').hidden = false; $('usuario').required = $('clave').required = true; $('clave').focus(); });
-  $('b-conectar').addEventListener('click', async function () {
-    this.disabled = true;
-    try { var r = await C.pedir('conector', {}); window.postMessage({ tipo: 'conector-conectar', llave: r.llave }, location.origin); setTimeout(ajustes, 1500); } catch (e) { $('e-ajustes').textContent = e.message; }
-    this.disabled = false;
-  });
-  $('b-desconectar').addEventListener('click', async function () {
-    if (!confirm('¿Dejar de recibir datos de POS Gold en todos los computadores?')) return;
-    try { await C.pedir('desconectar', {}); window.postMessage({ tipo: 'conector-conectar', llave: '' }, location.origin); setTimeout(ajustes, 800); } catch (e) { $('e-ajustes').textContent = e.message; }
-  });
 
   /* ---------- arranque ---------- */
   document.querySelectorAll('.cerrar').forEach(function (b) { b.addEventListener('click', function () { b.closest('dialog').close(); }); });
@@ -412,7 +389,7 @@
   $('mes').addEventListener('change', function () { cuantas = PAGINA; traer(true); });
   $('caja').addEventListener('change', function () { cuantas = PAGINA; listar(); });
   $('buscar').addEventListener('input', function () { cuantas = PAGINA; listar(); });
-  function empezar() { saludar(); traer(true); }
+  function empezar() { traer(true); }
   setInterval(function () { if (C.abierta() && !document.hidden && $('puerta').hidden) traer(); }, CADA);
   document.addEventListener('visibilitychange', function () { if (!document.hidden && C.abierta() && datos) traer(); });
   setInterval(function () { if (datos) estado(); }, 1000);

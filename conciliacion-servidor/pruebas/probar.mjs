@@ -4,16 +4,29 @@
 import { createHash, createCipheriv, pbkdf2Sync, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { spawn, execSync } from 'node:child_process';
-import { writeFileSync, rmSync } from 'node:fs';
+import { writeFileSync, rmSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
+import { DatabaseSync } from 'node:sqlite';
 import { observacion, numero, filaApi } from '../src/leer.js';
+import { unir } from '../src/api.js';
 import { documento } from '../src/pdf.js';
 
 const aqui = fileURLToPath(new URL('..', import.meta.url)), dejar = process.argv.includes('--dejar');
 const S = 'http://127.0.0.1:8795', W = process.env.WRANGLER || 'npx --yes wrangler@4.176.0';
 let fallas = 0, hechas = 0;
 const ok = (c, t) => { hechas++; if (!c) fallas++; console.log((c ? 'bien  ' : 'FALLA ') + t); };
+
+/** Una fila de «movimientos de caja» de POS Gold, lista para guardar: así quedaron los movimientos de antes. POS Gold da la fecha a medianoche de Colombia. */
+function fila(m, caja) {
+  const ms = Number(/\d{10,}/.exec(m.fecha)?.[0]), valor = Number(m.valor);
+  if (!ms || !Number.isFinite(valor) || !m.prefijo || !/^[DC]$/.test(m.nat)) return null;
+  const f = { id: caja + ':' + m.contabdetid, documento: m.prefijo + ' ' + m.numero, tipo: String(m.prefijo), nat: m.nat,
+    fecha: new Date(ms - 5 * 3600000).toISOString().slice(0, 10), tercero: String(m.tercero || '').trim().slice(0, 160), valor: centavos(m.nat === 'C' ? Math.abs(valor) : valor),
+    ...observacion(m.observacion_general, caja, String(m.prefijo)) };
+  return { ...f, huella: JSON.stringify(Object.values(f)) };
+}
+const centavos = (x) => Math.round(Number(x) * 100);
 
 /* ---------- lectura de la observación ---------- */
 const obs = (asesor, detalle, ref, tasa, bs, com, usd) => ['19/12/2026', asesor, detalle, ref, tasa, bs, '', '', com, '', '', usd].join('\t');
@@ -106,9 +119,7 @@ try {
   let tope; for (let i = 0; i < 9; i++) tope = (await api('numero', '', { usuario: 'miller', numero: '00000000' })).e;
   ok(tope === 429, 'probar números a ciegas se bloquea');
 
-  const con = (await api('conector', ke, {})).llave;
-  ok((await api('datos?mes=2026-12', con)).e === 401, 'la llave del conector no deja ver nada');
-  ok((await api('sincronizar', ke, { cajas: [] })).e === 401, 'solo un conector puede enviar datos');
+  for (const r of ['conector', 'desconectar', 'sincronizar']) ok((await api(r, jp, {})).e === 404, 'la extensión ya no tiene por dónde entrar: ' + r);
   const dia = (f) => `/Date(${Date.parse(f + 'T05:00Z')})/`;
   let id = -900;
   const mov = (prefijo, numero, nat, valor, tercero, observacion_general, f = '2026-12-19') => ({ contabdetid: id++, fecha: dia(f), prefijo, numero, nat, valor, tercero, observacion_general });
@@ -122,13 +133,24 @@ try {
     mov('TRC', 236, 'C', 570, 'TRASLADO', obs('IT', 'TRASLADO DE BOLIVARES A USDT', '1647', '1.114', 'Bs634.980,00', '', '$570,00')),
   ];
   const cajas = [{ id: 51, nombre: 'SURAMERICANA BANESCO 6727', saldo: 1694.71, orden: 20 }, { id: 49, nombre: 'CAJA USDT', saldo: 8094.04, orden: 3 }, { id: 44, nombre: 'CAJA USD', saldo: 599, orden: 1 }, { id: 50, nombre: 'CAJA ZELLE', saldo: 0, orden: 4 }];
-  const enviar = (f, caja = 51) => api('sincronizar', con, { cajas, movimientos: { caja, desde: '2026-12-01', hasta: '2026-12-31', filas: f } });
-  ok((await enviar(filas)).cambios > 0, 'el conector envía');
+  // Deja en la base de prueba los movimientos de una caja, como si ya se hubieran leído.
+  const carpeta = aqui + '.wrangler/state/v3/d1/miniflare-D1DatabaseObject/';
+  const bd = new DatabaseSync(carpeta + readdirSync(carpeta).find((x) => /^[0-9a-f]{64}\.sqlite$/.test(x)), { timeout: 5000 });
+  const falsa = { DB: { prepare: (q) => ({ bind: (...x) => bd.prepare(q).run(...x) }) } };
+  const enviar = async (f, caja = 51) => {
+    bd.exec('BEGIN IMMEDIATE');
+    for (const c of cajas) bd.prepare('INSERT INTO cajas (id, nombre, saldo, orden) VALUES (?,?,?,?) ON CONFLICT (id) DO UPDATE SET nombre=excluded.nombre, saldo=excluded.saldo').run(c.id, c.nombre, Math.round(c.saldo * 100), c.orden);
+    bd.prepare('DELETE FROM pos WHERE caja=?').run(caja);
+    for (const m of f) { const x = { ...fila(m, caja), caja }, k = Object.keys(x); bd.prepare(`INSERT INTO pos (${k}) VALUES (${k.map(() => '?')})`).run(...k.map((y) => x[y] ?? null)); }
+    unir(falsa, caja);
+    bd.exec("UPDATE ajustes SET valor=valor+1 WHERE clave='version'; COMMIT");
+  };
+  await enviar(filas);
   await enviar([mov('TRC', 236, 'D', 570, 'TRASLADO', obs('IT', 'TRASLADO DE BOLIVARES A USDT', '1647', '1.114', 'Bs634.980,00', '', '$570,00')),
     mov('RC', 5805, 'D', 543, 'CLIENTE TRES', obs('GR', 'PAGO CLIENTE TRES IT 7075-6780', '', '', '', '', '$543,00')), mov('PP', 310, 'C', 900, 'PROVEEDOR', obs('', 'PAGO PROVEEDOR', '', '', '', '', '$900,00'), '2026-12-17')], 49);
   let d = await api('datos?mes=2026-12', jp);
   ok(d.pos.length === 9 && d.cajas.length === 4 && d.cajas[0].id === 51, 'se ven los movimientos y las cajas, con Suramericana primero, sin los anulados');
-  ok((await enviar(filas)).cambios === 0 && (await api('datos?mes=2026-12&v=' + d.v, jp)).igual, 'enviar lo mismo no cambia nada');
+  ok((await api('datos?mes=2026-12&v=' + d.v, jp)).igual, 'sin cambios no se vuelve a enviar todo');
   ok(d.cajas[0].saldo_bs === null, 'sin saldo inicial no se inventa un saldo en bolívares');
   ok(d.pos.find((x) => x.documento === 'RCBS 4129').pendiente === 1 && d.pos.filter((x) => x.pendiente).length === 1, 'distingue el dinero sin identificar');
   const bs = async () => (await api('datos?mes=2026-12', jp)).cajas.find((x) => x.id === 51).saldo_bs;
@@ -162,7 +184,6 @@ try {
   filas.splice(-2);
   await enviar(filas);
   ok(await bs() === 100000000, 'si en POS Gold lo quitan, el saldo vuelve');
-  ok((await enviar([...filas, { ...filas[0], fecha: 'rara' }])).e === 400 && (await api('datos?mes=2026-12', jp)).pos.length === 9, 'si POS Gold cambia el formato no se borra nada');
 
   const a = { pedido: 'pedido-de-prueba-1', tipo: 'GF', fecha: '2026-12-19', caja: 51, moneda: 'VES', monto: 55000, tasa: 1100, tasa_tipo: 'negociada', quien: 'ARRIENDO', referencia: '9999', nota: 'diciembre' };
   ok((await api('anotar', ke, { ...a, tasa_tipo: '' })).e === 400, 'hay que decir si la tasa es negociada o personal');
@@ -193,7 +214,7 @@ try {
   sql(`INSERT INTO conectores (llave, por, creado, via) VALUES ('${createHash('sha256').update('lector').digest('hex')}', 'x', 1, 'nube')`);
   const lee = (docs, llave = 'lector') => api('leido', llave, { cupo: 60, docs }), hoja = (t, n, ...x) => ({ t, n, pdf: recibo(n, ...x) });
   const ver = async () => { const r = await api('datos?mes=2026-12', jp); return { doc: (x) => r.pos.find((y) => y.documento === x), saldo: (c) => r.cajas.find((y) => y.id === c)?.saldo, r }; };
-  ok((await lee([], con)).e === 401 && (await api('datos?mes=2026-12', 'lector')).e === 401 && (await api('sincronizar', 'lector', { cajas })).e === 401, 'la llave del lector solo sirve para leer');
+  ok((await lee([], jp)).e === 401 && (await api('datos?mes=2026-12', 'lector')).e === 401, 'la llave del lector solo sirve para leer');
   let pide = (await lee([])).pedir;
   ok(pide.some((x) => x + '' === '138,4130') && pide.some((x) => x + '' === '156,1282') && pide.some((x) => x + '' === '138,4127') && !pide.some((x) => x[1] === 236), 'pide el número siguiente y lo que falta comparar, sin traslados');
   sql("UPDATE ajustes SET valor=0 WHERE clave='api_activa'");
@@ -227,13 +248,8 @@ try {
   ok(y4.saldo(49) === y3.saldo(49) - 10000 && y4.saldo(44) === y3.saldo(44) + 10000, 'un traslado anotado aquí mueve las dos cajas en dólares');
   ok((await api('saldo', ke, { caja: 49, real: 5000 })).ok && (await ver()).saldo(49) === 500000, 'se puede corregir el saldo de una caja en dólares');
   await lee([hoja(117, 5806, '20/Dec/2026', 'SEIS', USDT, '43', '20/12/2026 GR  PAGO SEIS IT 7233    $43')]);
-  await enviar([mov('RC', 5806, 'D', 43.2, 'SEIS', obs('GR', 'PAGO SEIS IT 7233', '', '', '', '', '$43,20'), '2026-12-20')], 49);
   y4 = await ver();
-  ok(y4.r.pos.filter((x) => x.documento === 'RC 5806').length === 1 && y4.doc('RC 5806').valor === 4320, 'si la extensión también lo trae, queda uno solo, con sus centavos');
-  if (!dejar) {
-    await api('desconectar', jp, {});
-    ok((await enviar(filas)).e === 401, 'un conector retirado ya no envía');
-  }
+  ok(y4.r.pos.filter((x) => x.documento === 'RC 5806').length === 1 && y4.doc('RC 5806').valor === 4300, 'un recibo leído queda una sola vez');
   await api('salir', ke, {});
   ok((await api('datos?mes=2026-12', ke)).e === 401, 'salir cierra la sesión');
   if (dejar) writeFileSync(aqui + 'pruebas/llave.txt', jp);
