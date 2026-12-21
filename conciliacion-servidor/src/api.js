@@ -26,7 +26,7 @@ async function pendientes(env, primera, avanzaron, cupo) {
     const [nuevos, repaso] = await env.DB.batch([
       env.DB.prepare(`SELECT tipo, ${NUMERO} numero FROM pos WHERE fecha>=? AND tipo IN (${Object.keys(TIPOS).map((t) => `'${t}'`)}) AND documento NOT IN (SELECT documento FROM api WHERE crudo IS NOT NULL OR visto>${Date.now() - HORA / 6}) GROUP BY documento ORDER BY fecha DESC, numero DESC LIMIT ?`).bind(DESDE, Math.min(cupo, 150)),
       // Lo reciente se vuelve a leer: a veces lo corrigen o lo anulan después.
-      env.DB.prepare('SELECT tipo, numero FROM api WHERE fecha>=? AND faltas<3 AND (visto<? OR (crudo IS NULL AND visto<?)) ORDER BY crudo IS NOT NULL, visto LIMIT 8').bind(dia(5), Date.now() - 2 * HORA, Date.now() - HORA / 6),
+      env.DB.prepare('SELECT tipo, numero FROM api WHERE (fecha>=? OR crudo IS NULL) AND faltas<3 AND (visto<? OR (crudo IS NULL AND visto<?)) ORDER BY crudo IS NOT NULL, visto LIMIT 8').bind(dia(5), Date.now() - 2 * HORA, Date.now() - HORA / 6),
     ]);
     for (const x of [...nuevos.results, ...repaso.results]) lista.push([TIPOS[x.tipo], x.numero]);
   }

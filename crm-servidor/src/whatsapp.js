@@ -107,7 +107,9 @@ async function recibirTanda(env, sesion, { mensajes = [], nombres = {}, portada,
       UPDATE conversaciones SET nombre=n.n, cambio=?3 FROM n WHERE conversaciones.id=n.id`).bind(canal.id, JSON.stringify(lista), Date.now()).run());
   }
   const h = JSON.parse(canal.historia || '{}');
-  await env.DB.prepare('UPDATE canales SET historia=? WHERE id=?').bind(JSON.stringify({ dia: hoy(), filas: (h.dia === hoy() ? h.filas || 0 : 0) + filas, repaso: cuenta ? sumar(h.repaso, cuenta) : h.repaso }), canal.id).run();
+  await env.DB.prepare('UPDATE canales SET historia=? WHERE id=?').bind(JSON.stringify({ dia: hoy(), filas: (h.dia === hoy() ? h.filas || 0 : 0) + filas, repaso: cuenta ? sumar(h.repaso, cuenta) : h.repaso,
+    // Hasta qué fecha llegó cada chat que mandó el teléfono, para saber si la comparación cubre lo reciente.
+    ...(repaso && { llegaron: [...(h.repaso ? h.llegaron || [] : []), ...[...new Set(mensajes.map((m) => m.contacto))].map((c) => { const l = mensajes.filter((m) => m.contacto === c); return { chat: c.slice(-19, -15), n: l.length, desde: Math.min(...l.map((m) => m.fecha)), hasta: Math.max(...l.map((m) => m.fecha)) }; })].slice(-80) }) }), canal.id).run();
   return new Response('ok');
 }
 

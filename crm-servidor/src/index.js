@@ -275,7 +275,8 @@ const ADMIN = {
   },
   'GET repaso': async (env, u, p) => {
     const c = await buscarCanal(env, u, 'id', Number(p.get('id'))), e = c.tipo === 'whatsapp' ? await whatsapp.estado(env, c.ext_id) : {};
-    return { cuenta: JSON.parse(c.historia || '{}').repaso || null, avance: e.repaso || null, tandas: e.tandas || 0, perdidos: e.perdidos || [] };
+    const h = JSON.parse(c.historia || '{}');
+    return { cuenta: h.repaso || null, llegaron: h.llegaron || [], conectado: c.creado, avance: e.repaso || null, tandas: e.tandas || 0, perdidos: e.perdidos || [] };
   },
 
   'POST conectar-meta': (env, u, p, b) => {
