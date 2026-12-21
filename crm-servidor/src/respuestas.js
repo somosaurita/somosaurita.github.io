@@ -102,7 +102,7 @@ LO QUE SABES DE ${NOMBRE[c.marca]}:
 ${dice || 'Nada todavía: confirma todo con el asesor.'}
 
 ${lista.length ? `PRODUCTOS QUE COINCIDEN CON LO QUE SE HABLA (de ${total}; nombre | línea | precio | existencia):\n${lista.map((x) => x.texto).join('\n')}` : 'No se reconoció ningún producto en la conversación. No nombres productos ni precios concretos.'}
-Si el cliente pide algo que no está en esa lista, no digas que no existe: di que lo confirmas.
+El precio de cada producto es el de esta lista, aunque arriba diga otro. Nombra solo lo que pidió el cliente. Si el cliente pide algo que no está en esa lista, no digas que no existe: di que lo confirmas.
 
 Devuelve solo el texto del mensaje.`;
 
