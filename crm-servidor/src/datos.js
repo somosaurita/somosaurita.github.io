@@ -25,7 +25,12 @@ export async function guardarMensaje(env, canal, m) {
         espera = CASE WHEN ?3 = 0 THEN 0 WHEN espera = 0 THEN ?1 ELSE espera END,
         nombre = CASE WHEN nombre = '' THEN ?4 ELSE nombre END, telefono = CASE WHEN telefono = '' THEN ?7 ELSE telefono END, cambio = ?5 WHERE id = ?6`)
       .bind(fecha, resumen, m.entrante ? 1 : 0, m.nombre || '', ahora, conv.id, m.telefono || '').run();
-  } else if (String(m.adjunto).startsWith('wa:')) await completarArchivos(env, conv.id, { [m.id]: m.adjunto });
+  } else if (canal.tipo === 'whatsapp' && (m.texto || (m.adjunto && !m.adjunto.startsWith('nota:')))) {
+    // Era un mensaje que no se podía abrir y el teléfono por fin lo entregó.
+    const x = await env.DB.prepare("UPDATE mensajes SET texto=?, adjunto=? WHERE conv_id=? AND ext_id=? AND adjunto LIKE 'nota:%'").bind(m.texto || '', m.adjunto || '', conv.id, m.id).run();
+    if (x.meta.changes) await env.DB.prepare('UPDATE conversaciones SET cambio=?1, ultimo_texto=CASE WHEN ultimo=?2 THEN ?3 ELSE ultimo_texto END WHERE id=?4').bind(ahora, fecha, (m.texto || queEs(m.adjunto)).slice(0, 140), conv.id).run();
+    else if (String(m.adjunto).startsWith('wa:')) await completarArchivos(env, conv.id, { [m.id]: m.adjunto });
+  }
   return { conv: conv.id, sinNombre: !conv.nombre && !m.nombre };
 }
 
@@ -59,10 +64,20 @@ export async function guardarHistoria(env, canal, lista) {
   const b = await env.DB.prepare(`INSERT INTO mensajes (conv_id, ext_id, entrante, texto, adjunto, fecha)
       SELECT v.id, j.value->>'id', j.value->>'entrante', IFNULL(j.value->>'texto',''), j.value->>'adjunto', j.value->>'fecha'
       FROM json_each(?2) j CROSS JOIN conversaciones v ON v.canal_id=?1 AND v.ext_id=j.value->>'contacto' WHERE true
-      ON CONFLICT (conv_id, ext_id) DO UPDATE SET adjunto=excluded.adjunto WHERE adjunto='telefono' AND excluded.adjunto<>'telefono'`)
-    .bind(canal.id, JSON.stringify(lista)).run();
+      ON CONFLICT (conv_id, ext_id) DO UPDATE SET adjunto=excluded.adjunto, texto=CASE WHEN texto='' THEN excluded.texto ELSE texto END
+        WHERE (adjunto='telefono' AND excluded.adjunto<>'telefono') OR (?3 AND adjunto LIKE 'nota:%' AND excluded.adjunto NOT LIKE 'nota:%')`)
+    .bind(canal.id, JSON.stringify(lista), canal.tipo === 'whatsapp' ? 1 : 0).run();
   return gasto(a) + gasto(b);
 }
+
+/** Cuántos de estos mensajes no estaban en el CRM, y cuántos de ellos llegaron con la cuenta ya conectada. */
+export async function contarFaltan(env, canal, lista) {
+  const l = (await env.DB.prepare(`SELECT j.value->>'fecha' AS f, j.value->>'entrante' AS e FROM json_each(?2) j
+      LEFT JOIN conversaciones v ON v.canal_id=?1 AND v.ext_id=j.value->>'contacto' LEFT JOIN mensajes m ON m.conv_id=v.id AND m.ext_id=j.value->>'id' WHERE m.id IS NULL`)
+    .bind(canal.id, JSON.stringify(lista)).all()).results, d = l.filter((x) => x.f > canal.creado);
+  return { vistos: lista.length, despues: lista.filter((x) => x.fecha > canal.creado).length, faltaban: d.length, delCliente: d.filter((x) => Number(x.e)).length, viejos: l.length - d.length };
+}
+export const sumar = (a = {}, b) => Object.fromEntries(Object.keys(b).map((k) => [k, (a[k] || 0) + b[k]]));
 
 // Plan de pago desde el 19-dic-2026: 50 millones de filas escritas y 25 mil millones leídas AL MES; lo demás se cobra aparte.
 // Este tope diario es un freno para la copia de chats viejos, por si un error la dispara: no es el límite del plan.

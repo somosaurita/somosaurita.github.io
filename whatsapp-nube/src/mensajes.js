@@ -2,6 +2,30 @@
 import { normalizeMessageContent, jidNormalizedUser } from '@whiskeysockets/baileys';
 import { ARCHIVOS, fichaDe } from './archivos.js';
 
+// Avisos entre aparatos, reacciones y votos: no son mensajes que alguien tenga que leer.
+const INTERNOS = /^(protocol|senderKeyDistribution|fastRatchetKeySenderKeyDistribution|reaction|encReaction|pollUpdate|keepInChat|pinInChat|album|secretEncrypted|encEventResponse|stickerSyncRmr|messageHistoryNotice|messageHistoryBundle|bcall|chat|call|placeholder)(Message)?$|^messageContextInfo$/;
+const encuesta = (m) => { const k = Object.keys(m).find((x) => /^pollCreationMessage/.test(x) && m[x]?.name); return k ? 'Encuesta: ' + m[k].name + (m[k].options?.length ? ' (' + m[k].options.map((o) => o.optionName).join(', ') + ')' : '') : ''; };
+const linea = (...l) => l.filter(Boolean).join(' · ');
+
+/** Lo que se puede contar en palabras de los tipos menos comunes. */
+function especial(m) {
+  const p = m.productMessage?.product, o = m.orderMessage, i = m.interactiveMessage, t = m.templateMessage?.hydratedTemplate || m.templateMessage?.hydratedFourRowTemplate;
+  return encuesta(m)
+    || (p ? 'Producto: ' + linea(p.title, p.description, m.productMessage.body) : '')
+    || (o ? 'Pedido del catálogo: ' + linea(o.itemCount && o.itemCount + ' productos', o.orderTitle, o.message) : '')
+    || (m.contactsArrayMessage ? 'Contactos: ' + (m.contactsArrayMessage.contacts || []).map((c) => c.displayName).join(', ') : '')
+    || (m.liveLocationMessage ? 'Ubicación en vivo: ' + m.liveLocationMessage.degreesLatitude + ', ' + m.liveLocationMessage.degreesLongitude : '')
+    || (i ? linea(i.header?.title, i.body?.text, i.footer?.text) : '') || m.interactiveResponseMessage?.body?.text || t?.hydratedContentText
+    || m.buttonsMessage?.contentText || (m.listMessage ? linea(m.listMessage.title, m.listMessage.description) : '')
+    || (m.eventMessage ? 'Evento: ' + m.eventMessage.name : '') || (m.groupInviteMessage ? 'Invitación al grupo ' + m.groupInviteMessage.groupName : '') || '';
+}
+
+/** El nombre técnico de un mensaje de verdad que no se sabe leer; nada si es un aviso interno. */
+export function desconocido(mensaje) {
+  const m = normalizeMessageContent(mensaje);
+  return (m && Object.keys(m).find((k) => m[k] != null && !INTERNOS.test(k))) || '';
+}
+
 export const persona = (j) => /@(s\.whatsapp\.net|lid)$/.test(j || '');
 
 /** Texto y archivo de un mensaje; nada si es un aviso interno de WhatsApp. */
@@ -12,7 +36,7 @@ export function contenido(mensaje, key) {
   const texto = m.conversation || m.extendedTextMessage?.text || (tipo && m[tipo].caption) || m.buttonsResponseMessage?.selectedDisplayText
     || m.listResponseMessage?.title || m.templateButtonReplyMessage?.selectedDisplayText
     || (m.locationMessage ? 'Ubicación: ' + m.locationMessage.degreesLatitude + ', ' + m.locationMessage.degreesLongitude : '')
-    || (m.contactMessage ? 'Contacto: ' + m.contactMessage.displayName : '');
+    || (m.contactMessage ? 'Contacto: ' + m.contactMessage.displayName : '') || especial(m);
   return texto || tipo ? { texto: texto || '', archivo: !!tipo, ...(tipo && key && fichaDe(tipo, m[tipo], key)) } : null;
 }
 

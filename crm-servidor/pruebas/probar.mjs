@@ -36,6 +36,7 @@ for (const [u, clave, marcas] of [['vendeaura', 'clave-aura', ['aura']], ['vende
 
 /* ---------- redes de mentira ---------- */
 const pedidos = [], chats = {};
+let largo = [];
 // Un audio de verdad (un segundo de tono) y una foto de verdad, para poder verlos en la pantalla.
 const tono = Buffer.alloc(44 + 8000); tono.write('RIFF'); tono.writeUInt32LE(8036, 4); tono.write('WAVEfmt ', 8); tono.writeUInt32LE(16, 16); tono.writeUInt16LE(1, 20); tono.writeUInt16LE(1, 22); tono.writeUInt32LE(8000, 24); tono.writeUInt32LE(8000, 28); tono.writeUInt16LE(1, 32); tono.writeUInt16LE(8, 34); tono.write('data', 36); tono.writeUInt32LE(8000, 40);
 for (let i = 0; i < 8000; i++) tono[44 + i] = 128 + 60 * Math.sin(i / 3);
@@ -55,6 +56,8 @@ const falso = createServer((q, r) => {
     if (p === '/meta/mArch') return di({ attachments: { data: [{ image_data: { url: FALSO + '/meta/cdn/nueva.jpg' } }, { video_data: { url: FALSO + '/meta/cdn/nota.mp4' } }] } });
     if (p === '/meta/vHist') return di({ story: { mention: { link: '', id: '1' } }, is_unsupported: false });
     if (p === '/meta/vComp') return di({ shares: { data: [{ link: 'https://www.facebook.com/x' }] } });
+    if (p === '/meta/chat-largo') return di({ messages: { data: largo } });
+    if (p === '/waha/api/repasar') return di({ ok: true });
     if (p === '/meta/vNada') return di({ is_unsupported: true });
     if (p.startsWith('/waha/api/archivo/')) {
       const [cuerpo, tipo] = ARCHIVOS[decodeURIComponent(p.split('/')[5])] || [];
@@ -216,6 +219,27 @@ try {
   await marca({ '584140000009@s.whatsapp.net': ['En envío'] }, { '584140000009@s.whatsapp.net': 'Dora' });
   ok((await con('En envío')) === '+584140000009:En envío', 'un cliente con etiqueta entra aunque no tenga mensajes recientes');
   await api(A, 'POST', 'quitar-canal', { id: idViejos });
+
+  // Un mensaje que WhatsApp no dejó abrir se ve como pendiente, y cuando llega se pone en su sitio.
+  const conNuevos = (await api(A, 'POST', 'conectar-whatsapp', { marca: 'aura', nombre: 'Repaso' })).j.sesion;
+  const tandaN = (payload) => { const t = JSON.stringify({ event: 'history', session: conNuevos, payload }); return entra('whatsapp', t, { 'x-webhook-hmac': firmar(alta.hmac.key, t, 'sha512') }); };
+  const avisa = (id, body, archivo) => { const t = JSON.stringify({ event: 'message.any', session: conNuevos, payload: { id, from: '584141111111@s.whatsapp.net', to: '', fromMe: false, timestamp: Math.floor(Date.now() / 1000) - 5, body, archivo } }); return entra('whatsapp', t, { 'x-webhook-hmac': firmar(alta.hmac.key, t, 'sha512') }); };
+  const delPerdido = async () => { const c = (await api(A, 'GET', 'conversaciones?tipo=whatsapp&buscar=4141111111')).j[0]; return [c, (await api(A, 'GET', 'conversacion?id=' + c.id)).j.mensajes]; };
+  await avisa('P1', '', 'nota:WhatsApp todavía no dejó abrir este mensaje');
+  const [cp1, mp1] = await delPerdido();
+  await avisa('P1', 'Hola, vengo del anuncio');
+  await avisa('P1', '', 'nota:WhatsApp todavía no dejó abrir este mensaje');
+  const [cp2, mp2] = await delPerdido();
+  ok(cp1.sin_leer === 1 && mp1[0].archivos[0].tipo === 'nota' && mp2.length === 1 && mp2[0].texto === 'Hola, vengo del anuncio' && !mp2[0].adjunto && cp2.sin_leer === 1, 'un mensaje sin abrir se muestra y luego se completa solo');
+  const canalV = (await api(A, 'GET', 'yo')).j.canales.find((c) => c.nombre === 'Repaso').id;
+  await api(A, 'POST', 'repasar', { id: canalV });
+  const chatsPedidos = pedidos.filter((x) => x.p === '/waha/api/repasar').at(-1)?.c.chats || [];
+  const delTel = { mensajes: [{ id: 'P1', contacto: '584141111111@s.whatsapp.net', entrante: 1, fecha: Date.now() - 5000, texto: 'Hola, vengo del anuncio', adjunto: '' }, { id: 'P0', contacto: '584141111111@s.whatsapp.net', entrante: 1, fecha: Date.now() + 1000, texto: 'Se había perdido', adjunto: '' }], repaso: 1 };
+  await tandaN(delTel); await tandaN(delTel);
+  const cuentaR = (await api(A, 'GET', 'repaso?id=' + canalV)).j.cuenta;
+  ok(chatsPedidos.some((x) => x.id === 'P1' && x.mio === false) && cuentaR.vistos === 4 && cuentaR.faltaban + cuentaR.viejos === 1 && (await delPerdido())[1].length === 2, 'compara con el teléfono y trae solo lo que faltaba');
+
+  await api(A, 'POST', 'quitar-canal', { id: canalV });
 
   const avisaWa = (status) => { const t = JSON.stringify({ event: 'session.status', session: numeros[1], payload: { status } }); return entra('whatsapp', t, { 'x-webhook-hmac': firmar(alta.hmac.key, t, 'sha512') }); };
   const fallaWa = async () => (await api(A, 'GET', 'yo')).j.canales.find((c) => c.nombre === 'Ventas 2').falla;
@@ -394,6 +418,17 @@ try {
   ok(hAna?.length === 2 && hAna[0].entrante === 1 && hAna[1].entrante === 0 && cAna.espera === 0 && cIg?.sin_leer === 1 && cIg.espera > 0, 'lee los chats de Meta sin repetir y sabe quién escribió');
   const conFalla = (await api(A, 'GET', 'yo')).j.canales;
   ok(conFalla.find((c) => c.nombre === 'Página B').falla.includes('clave vencida') && !conFalla.find((c) => c.nombre === 'Página A').falla, 'avisa si una cuenta dejó de responder, sin frenar a las demás');
+  // Un cliente que escribe doce mensajes en un minuto: entran los doce, y de una vez.
+  largo = Array.from({ length: 12 }, (_, i) => linea('R' + i, { id: 'rapida', name: 'Rápida' }, pag, 'linea ' + i, i / 10));
+  chats.PAG_A = [{ id: 'chat-largo', messages: { data: largo.slice(0, 5) } }];
+  await reloj();
+  const cRap = (await api(A, 'GET', 'conversaciones?marca=aura&buscar=r%C3%A1pida')).j[0] || (await api(A, 'GET', 'conversaciones?marca=aura&buscar=linea')).j[0];
+  ok(cRap && (await api(A, 'GET', 'conversacion?id=' + cRap.id)).j.mensajes.length === 12, 'si alguien escribe muchos mensajes seguidos entran todos en el mismo minuto');
+  largo.push(linea('R-perdido', { id: 'rapida', name: 'Rápida' }, pag, 'el que faltaba', 0));
+  chats.PAG_A = [{ id: 'chat-largo', messages: { data: largo } }];
+  const idA = conFalla.find((c) => c.nombre === 'Página A').id, rep = async () => (await api(A, 'POST', 'repasar', { id: idA })).j;
+  const r1 = await rep(), r2 = await rep();
+  ok(r1.vistos === 13 && r1.faltaban + r1.viejos === 1 && r2.faltaban + r2.viejos === 0 && (await api(deAura, 'POST', 'repasar', { id: idA })).e === 403, 'compara con Meta, trae lo que falta y a la segunda ya no falta nada');
   delete chats.PAG_A; delete chats.PAG_B;
   await reloj();
   ok(!(await api(A, 'GET', 'yo')).j.canales.some((c) => c.falla), 'quita el aviso cuando la cuenta vuelve');

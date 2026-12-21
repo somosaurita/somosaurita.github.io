@@ -1,6 +1,6 @@
 // Instagram y Facebook Messenger por la vía oficial de Meta.
 import { hmac, iguales, cifrar, descifrar } from './cripto.js';
-import { guardarMensaje, guardarHistoria, guardarCanal, canalPor, queEs, FILAS_DIA, filasDeHoy, hoy } from './datos.js';
+import { guardarMensaje, guardarHistoria, contarFaltan, sumar, guardarCanal, canalPor, queEs, FILAS_DIA, filasDeHoy, hoy } from './datos.js';
 
 const api = (env) => env.META_API || 'https://graph.facebook.com/v27.0';
 
@@ -55,8 +55,9 @@ async function ponerNombre(env, canal, contacto, conv) {
 }
 
 const CAMPOS = (n) => encodeURIComponent(`messages.limit(${n}){id,message,created_time,from,to,${CAMPOS_ADJUNTOS}}`);
-// El plan gratis permite 50 consultas por vuelta: lo que no quepa entra en la siguiente.
-const POR_VUELTA = 5;
+// Mensajes nuevos que se guardan por minuto entre todas las cuentas. Con el plan gratis eran 5 y en horas movidas se quedaban mensajes fuera.
+const POR_VUELTA = 160;
+const POR_CHAT = 5;
 
 /** Cada minuto pregunta por los chats más recientes y guarda solo lo que falta. */
 export async function revisar(env) {
@@ -171,12 +172,33 @@ async function copiarHistoria(env, canal, dia) {
   await env.DB.prepare('UPDATE canales SET historia=? WHERE id=?').bind(JSON.stringify(sigue), canal.id).run();
 }
 
+/** Compara con Meta los 60 chats más recientes, con 25 mensajes de cada uno, y guarda lo que falte. */
+export async function repasar(env, canal) {
+  let despues = '', total;
+  for (let i = 0; i < 4; i++) {
+    const j = await chats(env, canal, '&limit=15&fields=' + CAMPOS(25) + (despues && '&after=' + encodeURIComponent(despues)));
+    const lista = (j.data || []).flatMap((c) => (c.messages && c.messages.data) || []).filter((m) => m.id && m.from).map((m) => traducir(canal, m)).filter(Boolean);
+    if (lista.length) { total = sumar(total, await contarFaltan(env, canal, lista)); await guardarHistoria(env, canal, lista); }
+    despues = j.paging && j.paging.next && j.paging.cursors && j.paging.cursors.after;
+    if (!despues) break;
+  }
+  return total || {};
+}
+
 async function leerCanal(env, canal, cupo) {
-  const j = await chats(env, canal, '&limit=15&fields=' + CAMPOS(5));
-  const lista = (j.data || []).flatMap((c) => (c.messages && c.messages.data) || []).filter((m) => m.id && m.from);
+  const j = await chats(env, canal, '&limit=15&fields=' + CAMPOS(POR_CHAT));
+  let lista = (j.data || []).flatMap((c) => (c.messages && c.messages.data) || []).filter((m) => m.id && m.from);
   if (!lista.length && ((j.data || []).length || canal.tipo === 'instagram')) throw new Error('Meta no entregó ningún mensaje.');
   if (!lista.length) return;
-  const ya = new Set((await env.DB.prepare(`SELECT ext_id FROM mensajes WHERE ext_id IN (${lista.map(() => '?').join(',')})`).bind(...lista.map((m) => m.id)).all()).results.map((x) => x.ext_id));
+  const conocidos = async (l) => new Set((await env.DB.prepare('SELECT ext_id FROM mensajes WHERE ext_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(l.map((m) => m.id))).all()).results.map((x) => x.ext_id));
+  let ya = await conocidos(lista);
+  // Si todo lo que trajo un chat es nuevo, puede haber más detrás: se piden los últimos 25 de ese chat.
+  const largos = (j.data || []).filter((c) => { const m = (c.messages && c.messages.data) || []; return c.id && m.length >= POR_CHAT && m.every((x) => !ya.has(x.id)); });
+  if (largos.length) {
+    const mas = await Promise.all(largos.map((c) => descifrar(env.CRM_SECRETO, canal.datos).then(({ token }) => pedir(env, '/' + encodeURIComponent(c.id) + '?fields=' + CAMPOS(25), token)).then((x) => (x.messages && x.messages.data) || []).catch((e) => { console.error('chat largo', e.message); return []; })));
+    lista = [...new Map([...lista, ...mas.flat().filter((m) => m.id && m.from)].map((m) => [m.id, m])).values()];
+    ya = await conocidos(lista);
+  }
   const nuevos = lista.filter((m) => !ya.has(m.id)).map((m) => traducir(canal, m)).filter(Boolean).sort((a, b) => a.fecha - b.fecha);
   for (const m of nuevos.slice(0, cupo)) await guardarMensaje(env, canal, m);
 }

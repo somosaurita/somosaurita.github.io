@@ -1,7 +1,7 @@
 // WhatsApp por QR: varios números, sin costo por mensaje. Lo atiende whatsapp-nube/, o un servidor con WAHA si se configura WAHA_URL.
 // No es una conexión oficial: el CRM solo responde a quien ya escribió y no hace envíos masivos.
 import { hmac, iguales, cifrar, aleatoria } from './cripto.js';
-import { guardarMensaje, completarArchivos, guardarHistoria, guardarCanal, canalPor, gasto, FILAS_DIA, filasDeHoy, hoy } from './datos.js';
+import { guardarMensaje, completarArchivos, guardarHistoria, contarFaltan, sumar, guardarCanal, canalPor, gasto, FILAS_DIA, filasDeHoy, hoy } from './datos.js';
 
 const firma = (env) => hmac(env.CRM_SECRETO, 'waha');
 
@@ -44,7 +44,7 @@ export async function agregar(env, marca, nombre, origen) {
 export async function estado(env, sesion) {
   const s = await waha(env, '/api/sessions/' + sesion);
   const q = s.status === 'SCAN_QR_CODE' ? await waha(env, '/api/' + sesion + '/auth/qr').catch(() => null) : null;
-  return { estado: s.status, tandas: s.tandas || 0, paquetes: s.paquetes || 0, chats: s.chats || 0, etiquetados: s.etiquetados || 0, sinchat: s.sinchat || 0, detalle: s.falla || '', qr: q && q.data ? 'data:' + (q.mimetype || 'image/png') + ';base64,' + q.data : '' };
+  return { estado: s.status, tandas: s.tandas || 0, paquetes: s.paquetes || 0, chats: s.chats || 0, etiquetados: s.etiquetados || 0, sinchat: s.sinchat || 0, detalle: s.falla || '', perdidos: s.perdidos || [], repaso: s.repaso || null, qr: q && q.data ? 'data:' + (q.mimetype || 'image/png') + ';base64,' + q.data : '' };
 }
 
 // Si el número ya no existe allá, igual se quita del CRM.
@@ -61,6 +61,17 @@ export async function traer(env, c) {
   // Se piden los anteriores a un mensaje: sirve el que va justo después del archivo.
   const x = m[Math.max(0, i - 1)];
   await waha(env, '/api/traer', 'POST', { session: c.canal_ext, contacto: c.ext_id, id: x.ext_id, mio: !x.entrante, fecha: x.fecha, faltan: m.filter((y) => y.adjunto === 'telefono').slice(0, 50).map((y) => ({ id: y.ext_id, mio: !y.entrante })) });
+}
+
+/** Compara con el teléfono los chats movidos en los últimos días: le pide los 50 mensajes anteriores al último que tiene el CRM. */
+export async function repasar(env, canal, dias) {
+  const chats = (await env.DB.prepare(`SELECT v.ext_id AS contacto, m.ext_id AS id, m.entrante, m.fecha FROM conversaciones v
+      JOIN mensajes m ON m.id=(SELECT id FROM mensajes WHERE conv_id=v.id AND ext_id NOT LIKE 'env-%' ORDER BY fecha DESC, id DESC LIMIT 1)
+    WHERE v.canal_id=? AND v.ultimo>? ORDER BY v.ultimo DESC LIMIT 60`).bind(canal.id, Date.now() - dias * 86400000).all()).results;
+  if (!chats.length) return { chats: 0 };
+  await env.DB.prepare("UPDATE canales SET historia=json_remove(CASE WHEN historia='' THEN '{}' ELSE historia END,'$.repaso') WHERE id=?").bind(canal.id).run();
+  await waha(env, '/api/repasar', 'POST', { session: canal.ext_id, chats: chats.map((x) => ({ contacto: x.contacto, id: x.id, mio: !x.entrante, fecha: x.fecha })) });
+  return { chats: chats.length };
 }
 
 /** Las etiquetas de WhatsApp Business. Llega la lista entera, así que lo que ya no está se quita. */
@@ -82,11 +93,12 @@ async function recibirEtiquetas(env, sesion, { etiquetas = [], chats = {}, solos
 const telefonoDe = (contacto) => (contacto.endsWith('@lid') ? '' : '+' + contacto.split('@')[0].split(':')[0]);
 
 /** Una tanda de chats anteriores. Con el cupo del día gastado contesta 429 y WhatsApp la vuelve a mandar después. */
-async function recibirTanda(env, sesion, { mensajes = [], nombres = {}, portada }) {
+async function recibirTanda(env, sesion, { mensajes = [], nombres = {}, portada, repaso }) {
   const canal = await canalPor(env, 'whatsapp', sesion);
   if (!canal) return new Response('ok');
   if (mensajes.length && (await filasDeHoy(env)) >= FILAS_DIA * (portada ? 1.3 : 1.2)) return new Response('cupo', { status: 429 });
   let filas = 0;
+  const cuenta = repaso && mensajes.length ? await contarFaltan(env, canal, mensajes) : null;
   if (mensajes.length) filas += await guardarHistoria(env, canal, mensajes.map((m) => ({ ...m, nombre: telefonoDe(m.contacto), telefono: telefonoDe(m.contacto) })));
   const lista = Object.entries(nombres).map(([c, n]) => ({ c, n: [n, telefonoDe(c)].filter(Boolean).join(' · ') }));
   if (lista.length) {
@@ -95,7 +107,7 @@ async function recibirTanda(env, sesion, { mensajes = [], nombres = {}, portada 
       UPDATE conversaciones SET nombre=n.n, cambio=?3 FROM n WHERE conversaciones.id=n.id`).bind(canal.id, JSON.stringify(lista), Date.now()).run());
   }
   const h = JSON.parse(canal.historia || '{}');
-  await env.DB.prepare('UPDATE canales SET historia=? WHERE id=?').bind(JSON.stringify({ dia: hoy(), filas: (h.dia === hoy() ? h.filas || 0 : 0) + filas }), canal.id).run();
+  await env.DB.prepare('UPDATE canales SET historia=? WHERE id=?').bind(JSON.stringify({ dia: hoy(), filas: (h.dia === hoy() ? h.filas || 0 : 0) + filas, repaso: cuenta ? sumar(h.repaso, cuenta) : h.repaso }), canal.id).run();
   return new Response('ok');
 }
 

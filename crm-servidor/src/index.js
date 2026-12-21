@@ -267,6 +267,17 @@ const ADMIN = {
     return { ok: true };
   },
 
+  // Compara lo que tiene el CRM con el teléfono o con Meta, y trae lo que falte. No escribe a ningún cliente.
+  'POST repasar': async (env, u, p, b) => {
+    const c = await buscarCanal(env, u, 'id', Number(b.id));
+    exigir(c.tipo !== 'tiktok', 400, 'TikTok todavía no se puede comparar.');
+    return c.tipo === 'whatsapp' ? whatsapp.repasar(env, c, Math.min(30, Number(b.dias) || 7)) : meta.repasar(env, c);
+  },
+  'GET repaso': async (env, u, p) => {
+    const c = await buscarCanal(env, u, 'id', Number(p.get('id'))), e = c.tipo === 'whatsapp' ? await whatsapp.estado(env, c.ext_id) : {};
+    return { cuenta: JSON.parse(c.historia || '{}').repaso || null, avance: e.repaso || null, tandas: e.tandas || 0, perdidos: e.perdidos || [] };
+  },
+
   'POST conectar-meta': (env, u, p, b) => {
     exigir(['facebook', 'instagram'].includes(b.red), 400, 'Elige Facebook o Instagram.');
     return meta.conectar(env, b.marca, String(b.token || '').trim(), b.pagina, b.red);

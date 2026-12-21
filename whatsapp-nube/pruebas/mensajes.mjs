@@ -19,6 +19,19 @@ const t = await ordenar(muchos, yo, async () => null, (c) => (c === ana ? 70 : 0
 assert.deepEqual([t.tandas.flat().length, t.tandas[0][0].id, t.tandas[0].length], [90, 'x299', 90]);
 console.log('bien  ordena los chats anteriores en tandas');
 
+// Tipos menos comunes: se cuentan en palabras, y lo interno se calla.
+{
+  const { contenido: c, desconocido: d } = await import('../src/mensajes.js');
+  const t = (m) => c(m, { id: 'x' })?.texto;
+  assert.equal(t({ pollCreationMessageV3: { name: '¿Cuál?', options: [{ optionName: 'A' }, { optionName: 'B' }] } }), 'Encuesta: ¿Cuál? (A, B)');
+  assert.equal(t({ orderMessage: { itemCount: 3, orderTitle: 'Tienda', message: 'Quiero esto' } }), 'Pedido del catálogo: 3 productos · Tienda · Quiero esto');
+  assert.equal(t({ contactsArrayMessage: { contacts: [{ displayName: 'Uno' }, { displayName: 'Dos' }] } }), 'Contactos: Uno, Dos');
+  assert.equal(t({ productMessage: { product: { title: 'Splash' } } }), 'Producto: Splash');
+  assert.equal(t({ ephemeralMessage: { message: { conversation: 'temporal' } } }), 'temporal');
+  assert.deepEqual([d({ reactionMessage: {} }), d({ protocolMessage: {}, messageContextInfo: {} }), d(null), d({ cosaNuevaMessage: {}, messageContextInfo: {} })], ['', '', '', 'cosaNuevaMessage']);
+  console.log('bien  lee encuestas, pedidos y contactos, y reconoce lo que no sabe leer');
+}
+
 // La foto: se cifra en memoria y el propio descifrado de Baileys la tiene que leer igual.
 const { subirFoto } = await import('../src/fotos.js'), { downloadEncryptedContent, getMediaKeys, proto } = await import('@whiskeysockets/baileys');
 const foto = Buffer.from(Array.from({ length: 50001 }, (_, i) => (i * 7) % 251));
