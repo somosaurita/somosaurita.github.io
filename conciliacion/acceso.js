@@ -42,5 +42,12 @@ window.Conciliacion = (function () {
     localStorage.setItem(LLAVE, r.llave);
   }
 
-  return { LLAVE: LLAVE, es: es, servidor: servidor, pedir: pedir, entrar: entrar, propia: propia, abierta: function () { return !!localStorage.getItem(LLAVE); } };
+  // Aparato nuevo de Juan Pablo o Miller: lo abre un número que sale en la computadora, sin clave.
+  function deCasa(u) { return /^(juanpablo|miller)$/.test(limpio(u)); }
+  async function conNumero(usuario, numero) {
+    localStorage.removeItem(LLAVE);
+    localStorage.setItem(LLAVE, (await pedir('numero', { usuario: usuario, numero: numero })).llave);
+  }
+
+  return { LLAVE: LLAVE, es: es, deCasa: deCasa, conNumero: conNumero, servidor: servidor, pedir: pedir, entrar: entrar, propia: propia, abierta: function () { return !!localStorage.getItem(LLAVE); } };
 })();

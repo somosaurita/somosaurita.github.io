@@ -53,16 +53,20 @@
     }
     var yo = localStorage.getItem('hub_usuario') || '';
     $('usuario').value = yo;
-    // Juan Pablo y Miller no escriben clave aquí: abren cada aparato nuevo escaneando un código.
-    var deCasa = /^(juanpablo|miller)$/.test(yo.normalize('NFD').replace(/[^a-zA-Z]/g, '').toLowerCase());
+    // Juan Pablo y Miller no escriben clave aquí: abren cada aparato nuevo con un número que sale en la computadora.
+    var deCasa = C.deCasa(yo);
     $('sin-clave').hidden = !deCasa; $('con-clave').hidden = deCasa; $('usuario').required = $('clave').required = !deCasa;
     $('puerta-texto').textContent = deCasa ? 'Este aparato todavía no está abierto. No necesitas clave:' : 'Escribe tu usuario y tu clave. Queda guardado en este dispositivo.';
-    if (!deCasa) (yo ? $('clave') : $('usuario')).focus();
+    (deCasa ? $('numero') : yo ? $('clave') : $('usuario')).focus();
   }
   $('f-puerta').addEventListener('submit', async function (ev) {
     ev.preventDefault();
     var b = $('b-puerta'), clave = $('clave').value;
     $('e-puerta').textContent = '';
+    if (!$('sin-clave').hidden) {
+      try { await C.conNumero($('usuario').value, $('numero').value); $('numero').value = ''; empezar(); } catch (e) { $('e-puerta').textContent = e.message; }
+      return;
+    }
     if (invitacion && (clave.trim().length < 8 || clave !== $('clave2').value)) { $('e-puerta').textContent = clave.trim().length < 8 ? 'Usa 8 caracteres o más.' : 'Las dos claves no son iguales.'; return; }
     b.disabled = true;
     try {
@@ -375,7 +379,7 @@
               $('enlace').hidden = false;
               if (p.nombre === yo) {
                 var img = new Image(); img.src = window.codigoQr(r.enlace); img.alt = 'Código para abrir Conciliación en tu celular';
-                $('enlace').replaceChildren(el('p', 'Apunta la cámara de tu celular a este código y toca el enlace. Sirve una vez. No se lo pases a nadie.'), img);
+                $('enlace').replaceChildren(el('p', 'Escribe este número en tu celular, en Conciliación o en Rutas. Vence en 10 minutos y sirve una vez.'), el('strong', r.numero.replace(/(\d{4})/, '$1 ')), el('p', 'O apunta la cámara de tu celular a este código:'), img);
                 img.scrollIntoView({ block: 'nearest' });
                 b.disabled = false; return;
               }

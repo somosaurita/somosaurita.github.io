@@ -58,7 +58,14 @@
       return;
     }
     var yo = localStorage.getItem('hub_usuario') || '';
-    $('puerta-datos').hidden = !!yo && !R.es(yo); $('b-puerta').hidden = $('puerta-datos').hidden;
+    // Juan Pablo no escribe clave: el mismo número que abre Conciliación abre Rutas.
+    $('con-numero').hidden = !R.es(yo);
+    if (R.es(yo)) {
+      $('puerta-datos').hidden = true; $('b-puerta').hidden = false;
+      $('puerta-texto').textContent = 'Este aparato todavía no está abierto. No necesitas clave:';
+      $('numero').focus(); return;
+    }
+    $('puerta-datos').hidden = !!yo; $('b-puerta').hidden = $('puerta-datos').hidden;
     if ($('puerta-datos').hidden) { $('puerta-texto').textContent = 'Para entrar aquí necesitas un enlace de Juan Pablo.'; return; }
     $('usuario').value = yo;
     $('puerta-texto').textContent = 'Escribe tu clave de Somos Aurita esta vez. Queda guardada en este dispositivo.';
@@ -69,6 +76,7 @@
     $('e-puerta').textContent = '';
     con($('b-puerta'), 'Entrando…', async function () {
       if (invitacion) { await R.guardar({ codigo: invitacion }, 'aceptar'); invitacion = ''; history.replaceState(null, '', location.pathname); }
+      else if (!$('con-numero').hidden) { await Conciliacion.conNumero(localStorage.getItem('hub_usuario'), $('numero').value); $('numero').value = ''; await R.conConciliacion(); }
       else { await R.entrar($('usuario').value, $('clave').value); $('clave').value = ''; }
       return empezar();
     }).catch(function (e) { $('e-puerta').textContent = e.message; });

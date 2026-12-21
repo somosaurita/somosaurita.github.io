@@ -37,26 +37,48 @@ async function abrirSesion(env, usuario) {
   return { llave };
 }
 
-export async function entrar(env, b) {
-  const usuario = limpio(b.usuario), ahora = Date.now();
-  const p = await env.DB.prepare('SELECT usuario, via, clave FROM personas WHERE usuario=?').bind(usuario).first();
-  exigir(p, 401, 'Usuario o clave incorrectos.');
-  // El intento se anota antes de comprobar, para que muchos a la vez no se salten el tope.
+/** El intento se anota antes de comprobar, para que muchos a la vez no se salten el tope. */
+async function contar(env, usuario) {
+  const ahora = Date.now();
   await env.DB.prepare('INSERT INTO intentos (usuario, cuando) VALUES (?,?)').bind(usuario, ahora).run();
   const { n } = await env.DB.prepare('SELECT COUNT(*) n FROM intentos WHERE usuario=? AND cuando>?').bind(usuario, ahora - 900000).first();
   exigir(n <= 8, 429, 'Demasiados intentos. Espera 15 minutos.');
+}
+
+export async function entrar(env, b) {
+  const usuario = limpio(b.usuario);
+  const p = await env.DB.prepare('SELECT usuario, via, clave FROM personas WHERE usuario=?').bind(usuario).first();
+  exigir(p, 401, 'Usuario o clave incorrectos.');
+  await contar(env, usuario);
   const bien = p.via === 'hub' ? await claveDelHub(env, usuario, b.llaves || {})
     : !!p.clave && typeof b.clave === 'string' && iguales(p.clave, await huella(env.SECRETO, usuario + ':' + b.clave));
   exigir(bien, 401, 'Usuario o clave incorrectos.');
   return abrirSesion(env, usuario);
 }
 
-export async function invitar(env, usuario) {
+/** Número para abrir otro aparato de la misma persona, que ya está adentro en este. */
+async function numero(env, usuario) {
+  const n = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1e8).padStart(8, '0');
+  await env.DB.prepare('UPDATE personas SET numero=?, numero_vence=? WHERE usuario=?').bind(await huella(env.SECRETO, 'numero:' + usuario + ':' + n), Date.now() + 600000, usuario).run();
+  return n;
+}
+
+export async function conNumero(env, b) {
+  const usuario = limpio(b.usuario);
+  exigir(await env.DB.prepare("SELECT 1 FROM personas WHERE usuario=? AND via='hub'").bind(usuario).first(), 401, 'Ese número no es correcto o ya venció.');
+  await contar(env, usuario);
+  const r = await env.DB.prepare('UPDATE personas SET numero=NULL, numero_vence=NULL WHERE usuario=? AND numero=? AND numero_vence>?')
+    .bind(usuario, await huella(env.SECRETO, 'numero:' + usuario + ':' + String(b.numero || '').replace(/\D/g, '')), Date.now()).run();
+  exigir(r.meta.changes, 401, 'Ese número no es correcto o ya venció. Saca otro en la computadora.');
+  return abrirSesion(env, usuario);
+}
+
+export async function invitar(env, usuario, quien) {
   const codigo = aleatoria();
   const r = await env.DB.prepare("UPDATE personas SET invitacion=?, invitacion_vence=? WHERE usuario=?")
     .bind(await sha256(codigo), Date.now() + 2 * DIA, usuario).run();
   exigir(r.meta.changes, 404, 'Esa persona no está en Conciliación.');
-  return { enlace: env.ORIGEN + '/conciliacion/#invitacion=' + codigo };
+  return { enlace: env.ORIGEN + '/conciliacion/#invitacion=' + codigo, numero: quien === usuario ? await numero(env, usuario) : undefined };
 }
 
 const invitado = async (env, codigo) => {

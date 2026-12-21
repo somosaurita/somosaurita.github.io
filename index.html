@@ -632,8 +632,9 @@
 
   function abrirCrm() { mostrarMarco('crm', 'CRM', 'crm/?v=' + Date.now()); }
 
-  // El botón solo aparece donde ya se demostró quién es, así nunca pide clave; la entrada la cuida el servidor.
-  function veConc() { return hayConc && Conc.abierta(); }
+  // A Juan Pablo y a Miller el botón les sale siempre: si el aparato es nuevo, adentro se abre con un número. La entrada la cuida el servidor.
+  function puedeConc() { return Conc.abierta() || Conc.deCasa(localStorage.getItem(YO) || ''); }
+  function veConc() { return hayConc && puedeConc(); }
   function abrirConc() { mostrarMarco('conciliacion', 'Conciliación', 'conciliacion/?v=' + Date.now()); }
 
   // En prueba: solo lo ve Juan Pablo y quien tenga un enlace suyo. La entrada la cuida el servidor.
@@ -648,7 +649,7 @@
     var antes = sessionStorage.getItem(AQUI);
     if (con.indexOf(antes) >= 0) return abrirPanel(antes);
     if (antes === 'crm' && hayCrm) return abrirCrm();
-    if (antes === 'conciliacion' && Conc.abierta()) return abrirConc();
+    if (antes === 'conciliacion' && puedeConc()) return abrirConc();
     if (antes === 'rutas' && (Rutas.abierta() || Rutas.es(localStorage.getItem(YO) || ''))) return abrirRutas();
     // Con una sola marca no hay nada que elegir.
     if (con.length === 1 && !faltan().length) abrirPanel(con[0]); else abrirGeneral();

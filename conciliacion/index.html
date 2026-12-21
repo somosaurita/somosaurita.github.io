@@ -16,16 +16,18 @@
     <h1 id="puerta-titulo">Conciliación</h1>
     <p id="puerta-texto"></p>
     <div id="sin-clave" hidden>
-      <ol><li>En la computadora abre Conciliación y toca <b>Ajustes</b>.</li><li>Toca <b>Abrir en mi celular</b>.</li><li>Apunta la cámara de este celular al código.</li></ol>
+      <ol><li>En la computadora abre Conciliación y toca <b>Ajustes</b>.</li><li>Toca <b>Abrir en mi celular</b>. Sale un número.</li><li>Escríbelo aquí:</li></ol>
+      <label for="numero">Número</label><input id="numero" class="numero" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="0000 0000">
+      <button class="principal">Abrir</button>
       <button type="button" id="b-con-clave" class="plano">Prefiero usar mi clave</button>
     </div>
     <div id="con-clave">
     <div id="puerta-usuario"><label for="usuario">Usuario</label><input id="usuario" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
     <label for="clave">Clave</label><input id="clave" type="password" autocomplete="current-password" required>
     <div id="puerta-otra" hidden><label for="clave2">Repite la clave</label><input id="clave2" type="password" autocomplete="new-password"></div>
-    <p id="e-puerta" class="error" role="alert"></p>
     <button id="b-puerta" class="principal">Entrar</button>
     </div>
+    <p id="e-puerta" class="error" role="alert"></p>
   </form>
 </section>
 

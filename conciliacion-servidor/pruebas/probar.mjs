@@ -95,6 +95,17 @@ try {
   ok((await api('aceptar', '', { codigo: 'null' })).e === 404 && (await api('aceptar', '', {})).e === 404, 'sin pase no se entra');
   ok((await api('entrar', '', { usuario: 'juanpablo', sesion: { aura: 'x' } })).e === 401, 'decir que eres Juan Pablo no basta');
 
+  const num = (await api('invitar', jp, { usuario: 'juanpablo' })).numero;
+  ok(/^\d{8}$/.test(num), 'Juan Pablo saca un número para su celular');
+  ok(!(await api('invitar', jp, { usuario: 'miller' })).numero, 'el número solo sale para uno mismo');
+  ok((await api('numero', '', { usuario: 'miller', numero: num })).e === 401, 'el número de Juan Pablo no abre a Miller');
+  ok((await api('numero', '', { usuario: 'kelwin', numero: num })).e === 401 && (await api('numero', '', { usuario: 'juanpablo' })).e === 401, 'sin número bueno no se entra');
+  const cel = await api('numero', '', { usuario: 'Juan Pablo', numero: num.slice(0, 4) + ' ' + num.slice(4) });
+  ok(cel.llave && (await api('datos?mes=2026-12', cel.llave)).yo.nombre === 'Juan Pablo', 'el número abre el celular sin clave');
+  ok((await api('numero', '', { usuario: 'juanpablo', numero: num })).e === 401, 'el número sirve una sola vez');
+  let tope; for (let i = 0; i < 9; i++) tope = (await api('numero', '', { usuario: 'miller', numero: '00000000' })).e;
+  ok(tope === 429, 'probar números a ciegas se bloquea');
+
   const con = (await api('conector', ke, {})).llave;
   ok((await api('datos?mes=2026-12', con)).e === 401, 'la llave del conector no deja ver nada');
   ok((await api('sincronizar', ke, { cajas: [] })).e === 401, 'solo un conector puede enviar datos');

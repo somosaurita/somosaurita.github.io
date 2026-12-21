@@ -19,6 +19,10 @@
       <label for="usuario">Usuario</label><input id="usuario" autocomplete="username" autocapitalize="none" spellcheck="false">
       <label for="clave">Clave</label><input id="clave" type="password" autocomplete="current-password">
     </div>
+    <div id="con-numero" hidden>
+      <ol><li>En la computadora abre Conciliación y toca <b>Ajustes</b>.</li><li>Toca <b>Abrir en mi celular</b>. Sale un número.</li><li>Escríbelo aquí:</li></ol>
+      <label for="numero">Número</label><input id="numero" class="numero" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="0000 0000">
+    </div>
     <p id="e-puerta" class="error" role="alert"></p>
     <button id="b-puerta" class="principal">Entrar</button>
   </form>
@@ -165,6 +169,7 @@
 <dialog id="d-foto" aria-label="Foto"><button type="button" class="cerrar" aria-label="Cerrar">✕</button><img alt=""></dialog>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="../conciliacion/acceso.js"></script>
 <script src="acceso.js"></script>
 <script src="cruce.js"></script>
 <script src="rutas.js"></script>

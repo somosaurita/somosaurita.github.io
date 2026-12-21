@@ -185,7 +185,7 @@ const RUTAS = {
     return { personas: personas.results, conectores: conectores.results, nube: nube.results[0]?.ultimo || null };
   },
   'GET comparar': (env) => comparar(env),
-  'POST invitar': (env, u, p, b) => { exigir(u.invita, 403, 'Solo Juan Pablo o Miller pueden invitar.'); return acceso.invitar(env, acceso.limpio(b.usuario)); },
+  'POST invitar': (env, u, p, b) => { exigir(u.invita, 403, 'Solo Juan Pablo o Miller pueden invitar.'); return acceso.invitar(env, acceso.limpio(b.usuario), u.usuario); },
   'POST conector': async (env, u) => {
     const llave = aleatoria();
     await env.DB.prepare('INSERT INTO conectores (llave, por, creado) VALUES (?,?,?)').bind(await sha256(llave), u.nombre, Date.now()).run();
@@ -234,7 +234,7 @@ const unir = (env, caja) => [
     WHERE caja=? AND documento IS NULL AND anulado IS NULL AND referencia<>''`).bind(caja),
 ];
 
-const ABIERTAS = { 'POST entrar': acceso.entrar, 'POST invitacion': (env, b) => acceso.verInvitacion(env, b.codigo), 'POST aceptar': acceso.aceptar };
+const ABIERTAS = { 'POST entrar': acceso.entrar, 'POST numero': acceso.conNumero, 'POST invitacion': (env, b) => acceso.verInvitacion(env, b.codigo), 'POST aceptar': acceso.aceptar };
 
 async function atender(req, env) {
   const url = new URL(req.url), clave = req.method + ' ' + url.pathname.replace(/^\/api\//, '');
