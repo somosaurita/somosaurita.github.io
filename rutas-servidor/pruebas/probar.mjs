@@ -7,6 +7,7 @@ import { spawn, execSync } from 'node:child_process';
 import { writeFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { vuelta, repartir, cabe } from '../src/reparto.js';
+import '../../rutas/cruce.js';
 
 const aqui = fileURLToPath(new URL('..', import.meta.url)), dejar = process.argv.includes('--dejar');
 const S = 'http://127.0.0.1:8797', W = process.env.WRANGLER || 'npx --yes wrangler@4.176.0';
@@ -42,6 +43,21 @@ const plano = (l) => l.map(([x, y]) => l.map(([a, b]) => Math.hypot(a - x, b - y
   ok(performance.now() - t < 15000, 'aguanta 80 pedidos en un día');
 }
 
+/* ---------- de quién es cada pedido de DI RUTA ---------- */
+{
+  const g = (m, doc, c, o = {}) => ({ m, doc, c, f: '2026-12-20', e: 'FACTURADO', ...o }), { cruzar, igual } = globalThis.Cruce;
+  const l = [g('aura', 'OPRD-1', 'LUCÍA PRUEBA'), g('italiana', 'OPYP-2', 'Tomás Ficticio Ejemplo'), g('italiana', 'OPLC-3', 'IMPORTADORA INVENTADA, C.A.'), g('italiana', 'OPLC-4', 'Importadora Inventada C.A'), g('italiana', 'OPLC-5', 'IMPORTADORA INVENTADA, C.A.', { e: 'ANULADO' }),
+    g('aura', 'OPMM-6', 'Rosa Muestra Uno', { tel: '0414-111.22.33' }), g('italiana', 'OPLY-7', 'Rosa Muestra Dos', { tel: '58 424 9998877' }), g('aura', 'OPLO-8', 'Daniela Modelo')];
+  const sale = (cliente, o) => { const r = cruzar({ cliente, telefono: '', notas: '', fin: '', ...o }, l); return r.tipo + ':' + r.pedidos.map((p) => p.doc).join(); };
+  ok(sale('Lucia prueba') === 'uno:OPRD-1' && sale('tomas ficticio') === 'uno:OPYP-2', 'encuentra al cliente sin acentos, en minúsculas y con el nombre incompleto');
+  ok(sale('Inventada') === 'varios:OPLC-3,OPLC-4', 'si tiene varios los junta, sin el anulado');
+  ok(sale('Inventada', { notas: 'Local 2. oplc - 004' }) === 'uno:OPLC-4', 'si el número está escrito en las indicaciones, ese es');
+  ok(sale('Rosa Muestra') === 'parecido:OPMM-6,OPLY-7' && sale('Rosa Muestra', { telefono: '+584249998877' }) === 'uno:OPLY-7', 'dos nombres parecidos los desempata el teléfono');
+  ok(sale('Daniel Modelo') === 'parecido:OPLO-8' && sale('Tomás') === 'parecido:OPYP-2', 'si solo se parece, pregunta en vez de adivinar');
+  ok(sale('Pedro Muestra') === 'nada:' && sale('') === 'nada:' && !igual('Inversiones Uno Real', 'Inversiones Otra Cosa'), 'un apellido o una palabra común no bastan');
+  ok(sale('Lucia Prueba', { fin: '2026-12-19' }) === 'nada:', 'no asocia un pedido hecho después de la entrega');
+}
+
 /* ---------- servidor ---------- */
 const mapa = { aura: {}, italiana: {} }, llaves = {}, panel = randomBytes(32), CONC = 'a'.repeat(64), DE_MILLER = 'b'.repeat(64);
 for (const [u, clave] of [['juanpablo', 'clave-jp'], ['miller', 'clave-mi']]) {
@@ -49,9 +65,25 @@ for (const [u, clave] of [['juanpablo', 'clave-jp'], ['miller', 'clave-mi']]) {
   mapa.italiana[createHash('sha256').update('italiana-equipo:' + u).digest('hex')] = [sal.toString('base64'), Buffer.concat([iv, c.update(panel), c.final(), c.getAuthTag()]).toString('base64'), u];
   llaves[u] = { italiana: k.toString('base64') };
 }
-let mapaCaido = false, consultas = 0;
+let mapaCaido = false, consultas = 0, ingresos = 0, sesion = '';
+// Un DI RUTA de mentira que responde como el de verdad.
+const plana = (o) => { const a = [], pon = (v) => { if (v === null) return -5; const i = a.push(0) - 1; a[i] = v instanceof Date ? ['D', +v] : Array.isArray(v) ? v.map(pon) : typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => ['_' + pon(k), pon(x)])) : v; return i; }; pon(o); return JSON.stringify(a); };
+const VIAJES = Array.from({ length: 53 }, (_, i) => ({ id: 'v' + i, status: 'picked_up', recipientName: 'Persona ' + i, recipientPhone: '0414', recipientPhone2: null, address: 'Calle', addressNotes: null, courier: i ? { name: 'Jesus' } : null, createdAt: new Date(1766300000000 + i), pickedUpAt: null, deliveredAt: null, declaredValueUsd: '99' }));
+async function diruta(q, r) {
+  const u = new URL(q.url, 'http://x'), da = (e, o, h = {}) => { r.writeHead(e, h); r.end(plana(o)); };
+  if (u.pathname === '/login.data') {
+    ingresos++;
+    let t = ''; for await (const c of q) t += c;
+    if (!t.includes('name="stringFormData"') || !t.includes('{"email":"sistema","password":"clave con espacio"}')) return da(400, { data: { error: 'no' } });
+    sesion = 's' + ingresos; return da(202, { redirect: '/' }, { 'set-cookie': ['sesion=' + sesion + '; Path=/; HttpOnly'] });
+  }
+  if (!sesion || q.headers.cookie !== 'sesion=' + sesion) return da(202, { redirect: '/login' });
+  const p = Number(u.searchParams.get('page'));
+  da(200, { 'routes/org.admin.deliveries': { data: { deliveries: VIAJES.slice((p - 1) * 50, p * 50), count: VIAJES.length } } });
+}
 const falso = createServer((q, r) => {
   const pon = (e, x) => { r.writeHead(e, { 'access-control-allow-origin': '*', 'content-type': 'application/json' }); r.end(JSON.stringify(x)); };
+  if (/^\/(login|org\/)/.test(q.url)) return diruta(q, r);
   if (q.url.startsWith('/llaves')) return pon(200, mapa);
   if (q.url.startsWith('/conc')) { const n = { [CONC]: 'Juan Pablo', [DE_MILLER]: 'Miller' }[(q.headers.authorization || '').slice(7)]; return n ? pon(200, { yo: { nombre: n } }) : pon(401, {}); }
   consultas++;
@@ -60,7 +92,7 @@ const falso = createServer((q, r) => {
   pon(200, { code: 'Ok', distances: plano(l).map((f) => f.map((x) => Math.round(x * 170000))) });
 }).listen(8798);
 rmSync(aqui + '.wrangler', { recursive: true, force: true });
-writeFileSync(aqui + '.dev.vars', `ORIGEN=${process.env.ORIGEN || 'http://localhost:8791'}\nLLAVES_URL=http://127.0.0.1:8798/llaves.json\nCONC_URL=http://127.0.0.1:8798/conc\nCALLES=http://127.0.0.1:8798\n`);
+writeFileSync(aqui + '.dev.vars', `ORIGEN=${process.env.ORIGEN || 'http://localhost:8791'}\nLLAVES_URL=http://127.0.0.1:8798/llaves.json\nCONC_URL=http://127.0.0.1:8798/conc\nCALLES=http://127.0.0.1:8798\nDIRUTA=http://127.0.0.1:8798\nDIRUTA_ORG=org\nDIRUTA_ACCESO="sistema clave con espacio"\n`);
 execSync(`${W} d1 migrations apply aurita-rutas --local`, { cwd: aqui, stdio: 'ignore', env: { ...process.env, CI: '1' } });
 const srv = spawn(`${W} dev --port 8797 --ip 127.0.0.1`, { cwd: aqui, shell: true, stdio: 'ignore' });
 const fin = (c) => { falso.close(); if (process.platform === 'win32') { try { execSync(`taskkill /pid ${srv.pid} /t /f`, { stdio: 'ignore' }); } catch {} } else srv.kill(); rmSync(aqui + '.dev.vars', { force: true }); process.exit(c); };
@@ -131,6 +163,17 @@ try {
   mapaCaido = false;
   ok((await api('datos?fecha=' + HOY, jp)).atrasados.length === 1, 'avisa de lo que quedó sin entregar');
 
+  /* ---------- DI RUTA ---------- */
+  const di = () => api('diruta?desde=2026-12-14&hasta=' + HOY, jp);
+  let dr = await di();
+  ok(dr.conectado && dr.viajes.length === 53 && ingresos === 1 && dr.viajes.some((x) => x.repartidor === 'Jesus') && !JSON.stringify(dr).includes('99'), 'entra a DI RUTA y trae todas las páginas, sin montos');
+  await di(); ok(ingresos === 1, 'no vuelve a entrar si la sesión sigue abierta');
+  sesion = 'vencida'; dr = await di(); ok(dr.viajes?.length === 53 && ingresos === 2, 'si la sesión venció, entra otra vez');
+  await api('diruta-elegir', jp, { viaje: 'v1', pedidos: [{ m: 'italiana', doc: 'OPLC-3', c: 'Inventada', v: 'Luis', f: HOY }] });
+  ok((await di()).elegidos.v1[0].doc === 'OPLC-3', 'guarda cuál pedido salió');
+  await api('diruta-elegir', jp, { viaje: 'v1', pedidos: [] });
+  ok(!(await di()).elegidos.v1 && (await api('diruta-elegir', jp, { viaje: 'v1', pedidos: [{ m: 'otra', doc: 'X' }] })).e === 400, 'y se puede cambiar');
+
   /* ---------- comentarios y acceso ---------- */
   const foto = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/yQALCAABAAEBAREA/8wABgAQEAX/2gAIAQEAAD8A0s8g/9k='.split(',')[1];
   const enlace = (await api('acceso', jp, { nombre: 'María' })).enlace, codigo = enlace.split('=')[1];
@@ -139,8 +182,8 @@ try {
   ok(ma && (await api('aceptar', '', { codigo })).e === 404, 'el enlace sirve una sola vez');
   const suyo = await api('datos?fecha=' + HOY, ma);
   ok(!suyo.yo.jefe && suyo.pedidos.length && !JSON.stringify(suyo).match(/telefono|cobrar|"km"|personas|bodega/), 'quien comenta no ve teléfonos, montos ni kilómetros');
-  const cerradas = ['repartir', 'asignar', 'estado', 'editar', 'pedidos', 'mover', 'libre', 'repartidor', 'bodega', 'acceso', 'enlace', 'quitar'];
-  ok((await Promise.all(cerradas.map((x) => api(x, ma, { fecha: HOY })))).every((x) => x.e === 403) && (await api('mes?mes=2026-12', ma)).e === 403 && (await api('documentos', ma)).e === 403, 'ni puede cambiar nada');
+  const cerradas = ['repartir', 'asignar', 'estado', 'editar', 'pedidos', 'mover', 'libre', 'repartidor', 'bodega', 'acceso', 'enlace', 'quitar', 'diruta-elegir'];
+  ok((await Promise.all(cerradas.map((x) => api(x, ma, { fecha: HOY })))).every((x) => x.e === 403) && (await api('mes?mes=2026-12', ma)).e === 403 && (await api('documentos', ma)).e === 403 && (await api('diruta?desde=' + HOY + '&hasta=' + HOY, ma)).e === 403, 'ni puede cambiar nada');
   ok((await api('comentar', ma, { pedido: uno.id, texto: 'Llegó una caja abierta', fotos: [foto, foto] })).id, 'deja una nota con dos fotos');
   ok((await api('comentar', ma, { texto: '' })).e === 400 && (await api('comentar', ma, { fotos: [Buffer.from('<script>').toString('base64')] })).e === 400 && (await api('comentar', ma, { texto: 'x', pedido: 9999 })).e === 404, 'rechaza comentarios vacíos y archivos que no son fotos');
   ok((await api('datos?fecha=' + HOY, jp)).nuevos === 1, 'a Juan Pablo le aparece que hay uno nuevo');

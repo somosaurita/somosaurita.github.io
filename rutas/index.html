@@ -59,6 +59,15 @@
     </div>
   </section>
 
+  <section id="v-diruta" hidden>
+    <div class="barra">
+      <select id="di-dias" aria-label="Días"><option value="0">Hoy</option><option value="7" selected>Últimos 7 días</option><option value="14">Últimos 14 días</option></select>
+      <button id="b-diruta" class="plano">Actualizar</button>
+      <span id="di-estado" class="suave" role="status"></span>
+    </div>
+    <ul id="di-lista"></ul>
+  </section>
+
   <section id="v-km" hidden>
     <div class="barra"><input id="mes" type="month" aria-label="Mes"></div>
     <ul id="totales"></ul>
@@ -157,6 +166,7 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script src="acceso.js"></script>
+<script src="cruce.js"></script>
 <script src="rutas.js"></script>
 </body>
 </html>

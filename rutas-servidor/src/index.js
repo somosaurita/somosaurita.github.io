@@ -1,8 +1,9 @@
 // Rutas: reparte los pedidos del día entre los repartidores para que recorran kilómetros parecidos. Módulo de prueba.
-// No está conectado a DI RUTA ni escribe en POS Gold: todo lo que pasa aquí se queda aquí.
+// De DI RUTA solo lee, y no escribe en POS Gold: todo lo que pasa aquí se queda aquí.
 import * as acceso from './acceso.js';
 import { distancias } from './calles.js';
 import { repartir, jornada, cabe } from './reparto.js';
+import { viajes } from './diruta.js';
 import { u8 } from './cripto.js';
 import { Falla, exigir } from './falla.js';
 
@@ -132,6 +133,22 @@ const JEFE = {
       env.DB.prepare("SELECT repartidor, COUNT(*) pedidos, SUM(estado='delivered') entregados FROM pedidos WHERE fecha BETWEEN ? AND ? AND repartidor IS NOT NULL AND estado<>'cancelled' GROUP BY repartidor").bind(...rangoDelMes(mes)),
     ]);
     return { rutas: rutas.results, cuenta: cuenta.results };
+  },
+  'GET diruta': async (env, u, q) => {
+    const desde = dia(q.get('desde')), hasta = dia(q.get('hasta'));
+    if (!env.DIRUTA_ACCESO) return { conectado: false };
+    const l = await viajes(env, desde, hasta);
+    const { results } = await env.DB.prepare('SELECT viaje, pedidos FROM diruta WHERE viaje IN (SELECT value FROM json_each(?))').bind(JSON.stringify(l.map((x) => x.id))).all();
+    return { conectado: true, viajes: l, elegidos: Object.fromEntries(results.map((x) => [x.viaje, JSON.parse(x.pedidos)])) };
+  },
+  // Cuál pedido salió, dicho por una persona. Sin ninguno, vuelve a quedar por elegir.
+  'POST diruta-elegir': async (env, u, q, b) => {
+    const viaje = texto(b.viaje, 60), lista = Array.isArray(b.pedidos) ? b.pedidos.slice(0, 20) : [];
+    exigir(viaje, 400, 'Falta el pedido de DI RUTA.');
+    const l = lista.map((p) => { exigir(p && MARCAS.includes(p.m) && p.doc, 400, 'Elige el pedido.'); return { m: p.m, doc: texto(p.doc, 30), c: texto(p.c, 120), v: texto(p.v, 40), f: texto(p.f, 10) }; });
+    if (l.length) await env.DB.prepare('INSERT INTO diruta (viaje, pedidos, cuando) VALUES (?,?,?) ON CONFLICT (viaje) DO UPDATE SET pedidos=excluded.pedidos, cuando=excluded.cuando').bind(viaje, JSON.stringify(l), Date.now()).run();
+    else await env.DB.prepare('DELETE FROM diruta WHERE viaje=?').bind(viaje).run();
+    return { ok: true };
   },
   // Para no traer dos veces el mismo pedido desde los paneles.
   'GET documentos': async (env) => ({ documentos: (await env.DB.prepare("SELECT marca || ':' || documento x FROM pedidos WHERE documento<>'' ORDER BY id DESC LIMIT 3000").all()).results.map((x) => x.x) }),

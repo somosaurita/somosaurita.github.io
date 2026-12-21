@@ -101,7 +101,7 @@ function escribir(salida, aura, italiana, cerrados = {}) {
   empacar(path.join(__dirname, 'conciliacion/conector'), path.resolve(salida, 'conciliacion/conector.zip'));
   fs.cpSync(path.join(__dirname, 'rutas'), path.join(salida, 'rutas'), { recursive: true });
   const rutas = fs.readFileSync(path.join(__dirname, 'rutas/index.html'), 'utf8');
-  poner('rutas/index.html', rutas.replace(/(src|href)="((?:rutas|acceso)\.(?:js|css))"/g, '$1="$2?v=' + Date.now() + '"'));
+  poner('rutas/index.html', rutas.replace(/(src|href)="((?:rutas|acceso|cruce)\.(?:js|css))"/g, '$1="$2?v=' + Date.now() + '"'));
   poner('aura/index.html', aura.pagina);
   poner('italiana/index.html', italiana.pagina);
   for (const m in cerrados) if (cerrados[m]) poner('candados/' + m + '.bin', Buffer.from(cerrados[m].trim(), 'base64'));

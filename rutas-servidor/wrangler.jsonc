@@ -8,5 +8,6 @@
   "d1_databases": [{ "binding": "DB", "database_name": "aurita-rutas", "database_id": "PENDIENTE", "migrations_dir": "migraciones" }],
   // Quien ya tiene Conciliación abierta no vuelve a escribir su clave: se le pregunta a ese servidor quién es.
   "services": [{ "binding": "CONC", "service": "aurita-conciliacion" }],
-  "vars": { "ORIGEN": "https://somosaurita.github.io", "LLAVES_URL": "https://somosaurita.github.io/llaves.json", "CALLES": "https://router.project-osrm.org" }
+  "vars": { "ORIGEN": "https://somosaurita.github.io", "LLAVES_URL": "https://somosaurita.github.io/llaves.json", "CALLES": "https://router.project-osrm.org",
+    "DIRUTA": "https://stage.diruta.net", "DIRUTA_ORG": "54aabd9c-3326-4cf5-bd68-95e3ef2b83a7" }
 }

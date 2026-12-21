@@ -4,7 +4,7 @@
   var ESTADOS = { pending: 'Sin asignar', assigned: 'Asignado', in_route: 'Por recoger', picked_up: 'En camino', delivered: 'Entregado', cancelled: 'Cancelado' };
   var MARCAS = { aura: 'AURA', italiana: 'Italiana' }, VAN = { moto: 'Moto', camion: 'Camión' }, FRANJAS = { morning: 'Mañana', afternoon: 'Tarde' };
   var COLORES = ['#b8471f', '#1f6a70', '#5b3a8c', '#7a6a12', '#a3295f', '#2f5fa8'];
-  var VISTAS = { asignar: 'Asignar pedidos', km: 'Kilómetros', comentarios: 'Comentarios', equipo: 'Equipo' };
+  var VISTAS = { asignar: 'Asignar pedidos', diruta: 'DI RUTA', km: 'Kilómetros', comentarios: 'Comentarios', equipo: 'Equipo' };
   var D = null, vista = 'asignar', turno = 0, abierto = null, punto = null;
 
   function el(tag, texto, clase) { var e = document.createElement(tag); if (texto != null) e.textContent = texto; if (clase) e.className = clase; return e; }
@@ -104,16 +104,16 @@
 
   function abrir(v) {
     vista = v;
-    ['asignar', 'km', 'comentarios', 'equipo'].forEach(function (x) { $('v-' + x).hidden = x !== v; });
+    ['asignar', 'diruta', 'km', 'comentarios', 'equipo'].forEach(function (x) { $('v-' + x).hidden = x !== v; });
     $('titulo').textContent = v === 'asignar' && !D.yo.jefe ? 'Pedidos' : VISTAS[v];
-    if (v === 'km') mes(); else if (v === 'comentarios') muro();
+    if (v === 'km') mes(); else if (v === 'diruta') abrirDiruta(); else if (v === 'comentarios') muro();
     pintar();
   }
 
   function pintar() {
     var n = $('pestanas');
     n.textContent = '';
-    (D.yo.jefe ? ['asignar', 'km', 'comentarios', 'equipo'] : ['asignar', 'comentarios']).forEach(function (v) {
+    (D.yo.jefe ? ['asignar', 'diruta', 'km', 'comentarios', 'equipo'] : ['asignar', 'comentarios']).forEach(function (v) {
       var b = boton(v === 'asignar' ? 'Pedidos' : VISTAS[v], function () { abrir(v); });
       if (v === vista) b.setAttribute('aria-current', 'page');
       if (v === 'comentarios' && D.nuevos && vista !== v) b.appendChild(el('b', D.nuevos));
@@ -405,6 +405,114 @@
     } catch (e) { falla(e); }
     cuantosTraer();
   });
+
+  /* ---------- DI RUTA ---------- */
+  // Los pedidos los trae el servidor; de quién es cada uno se busca aquí, por el nombre del cliente, en lo que ya leen los paneles.
+  var V = null, elegidos2 = {}, gold = {}, goldFallo = [], goldYa = false, turnoDi = 0, tels = {}, buscandoTel = false;
+  var TIPOS = { OPLC: 135, OPLY: 115, OPYP: 136, OPGR: 85 };
+  function diCaracas(ms) { return new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/Caracas' }); }
+  async function leerViajes() {
+    var mio = ++turnoDi, r;
+    // DI RUTA cuenta los días en otra hora: se pide uno más a cada lado y se recorta aquí.
+    var desde = masDias(hoy(), -Number($('di-dias').value));
+    r = await R.pedir('diruta?desde=' + masDias(desde, -1) + '&hasta=' + masDias(hoy(), 1));
+    if (mio !== turnoDi) return;
+    if (!r.conectado) { V = null; $('di-estado').textContent = ''; $('di-lista').textContent = ''; $('di-lista').appendChild(el('li', 'Falta conectar DI RUTA. Hace falta un usuario administrador de LCDP para el sistema.', 'vacio')); return; }
+    V = r.viajes.filter(function (v) { return diCaracas(v.creado) >= desde || !/delivered|cancelled/.test(v.estado); }); elegidos2 = r.elegidos; pintarDiruta();
+  }
+  async function leerGold() {
+    var tiene = Object.keys(PANELES).filter(function (m) { return localStorage.getItem(PANELES[m].llave); });
+    goldYa = false; goldFallo = [];
+    Object.keys(PANELES).forEach(function (m) { if (tiene.indexOf(m) < 0) goldFallo.push('Falta entrar a ' + MARCAS[m] + ' en Somos Aurita.'); });
+    if (V) pintarDiruta();
+    await Promise.all(tiene.map(async function (m) {
+      try {
+        // En Italiana «ver» solo trae lo que está en Despachos; «seg» trae todos los pedidos.
+        var rs = await Promise.all((m === 'italiana' ? ['seg', 'ver'] : ['ver']).map(function (op) { return preguntar(m, { op: op }); })), ya = {}, l = [];
+        rs.forEach(function (r) {
+          if (r.aviso) goldFallo.push(MARCAS[m] + ': ' + r.aviso);
+          r.ped.forEach(function (p) {
+            var doc = String(p.d).toUpperCase().replace(/\s+/g, '').replace(/-0+(?=\d)/, '-');
+            if (!ya[doc]) { ya[doc] = 1; l.push({ m: m, doc: doc, c: p.c, f: p.f, e: String(p.e || '').toUpperCase(), v: (r.asesores || {})[p.v] || p.v || '', nit: p.nit, tp: p.tp || TIPOS[doc.slice(0, 4)], n: p.n, id: p.id, $: p.$ }); }
+          });
+        });
+        gold[m] = l;
+      } catch (e) { goldFallo.push(e.message); }
+    }));
+    goldYa = true;
+    if (V) { pintarDiruta(); telefonos(); }
+  }
+  function todosGold() { return [].concat(gold.aura || [], gold.italiana || []).map(function (p) { return Object.assign({ tel: tels[p.m + Cruce.clave(p)] }, p); }); }
+  function cruce(v, l) { return Cruce.cruzar({ cliente: v.cliente, telefono: v.telefono, notas: v.notas, fin: v.entregado ? diCaracas(v.entregado) : '' }, l); }
+  /** Solo para clientes de nombre parecido: se busca su teléfono en la ficha de POS Gold. */
+  async function telefonos() {
+    if (buscandoTel) return;
+    buscandoTel = true;
+    var l = todosGold(), cola = [], visto = {};
+    V.forEach(function (v) { if (!elegidos2[v.id]) { var c = cruce(v, l); if (c.tipo === 'parecido') c.pedidos.forEach(function (p) { var k = p.m + Cruce.clave(p); if (tels[k] == null && !visto[k]) { visto[k] = 1; cola.push([k, p]); } }); } });
+    cola = cola.slice(0, 24);
+    try {
+      await Promise.all([1, 2, 3].map(async function () {
+        for (var x; (x = cola.shift());) {
+          try {
+            var p = x[1], d = p.nit ? {} : await preguntar(p.m, { op: 'det', id: p.id, tp: p.tp, n: p.n }), nit = p.nit || d.nit;
+// La ficha del cliente solo la entrega el servidor de AURA; el POS Gold es el mismo para las dos marcas.
+            var fi = nit ? await preguntar('aura', { a: 'cliente', nit: nit }) : {};
+            tels[x[0]] = [d.tel, fi.c && fi.c.tel].filter(Boolean).join(' / ');
+          } catch (e) { tels[x[0]] = ''; }
+        }
+      }));
+    } finally { buscandoTel = false; }
+    if (V) pintarDiruta();
+  }
+  function abrirDiruta() {
+    $('di-estado').textContent = V ? '' : 'Leyendo DI RUTA…';
+    return leerViajes().then(function () { if (V && !goldYa) return leerGold(); }).catch(function (e) { $('di-estado').textContent = ''; falla(e); });
+  }
+  function pintarDiruta() {
+    var u = $('di-lista'), l = todosGold();
+    $('di-estado').textContent = goldYa ? goldFallo.join(' ') : 'Buscando de quién es cada uno en POS Gold…';
+    u.textContent = '';
+    if (!V.length) u.appendChild(el('li', 'No hay pedidos en DI RUTA en estos días.', 'vacio'));
+    V.forEach(function (v) { u.appendChild(viaje(v, l)); });
+  }
+  function elegir(v, l) {
+    return R.pedir('diruta-elegir', { viaje: v.id, pedidos: l }).then(function () { if (l.length) elegidos2[v.id] = l; else delete elegidos2[v.id]; pintarDiruta(); }, falla);
+  }
+  function viaje(v, l) {
+    var li = el('li'), c = el('div', null, 'cabeza'), d = el('div'), suyo = elegidos2[v.id], x = suyo ? { tipo: 'uno', pedidos: suyo } : cruce(v, l), uno = x.tipo === 'uno';
+    var hora2 = v.entregado ? 'Entregado el ' + cuando(v.entregado) : v.recogido ? 'Salió el ' + cuando(v.recogido) : 'Creado el ' + cuando(v.creado);
+    d.append(el('b', v.cliente || 'Sin nombre'), el('small', [ESTADOS[v.estado] || v.estado, v.repartidor || 'Sin repartidor', hora2].join(' · ')));
+    c.append(d);
+    if (suyo) c.appendChild(boton('Cambiar', function () { con(this, null, function () { return elegir(v, []); }); }));
+    li.appendChild(c);
+    if (uno) x.pedidos.forEach(function (p) {
+      var a = el('div', null, 'suyo');
+      a.append(el('b', p.doc), el('span', [MARCAS[p.m], p.v || 'Sin asesor', p.c].join(' · ')));
+      li.appendChild(a);
+    });
+    else if (x.tipo === 'nada') li.appendChild(el('p', !goldYa ? 'Buscando…' : goldFallo.length ? 'No lo encuentro, pero no pude leer todo POS Gold.' : 'No aparece en POS Gold.', 'suave'));
+    else {
+      var f = el('form', null, 'cual'), b = el('button', 'Guardar', 'principal');
+      f.appendChild(el('p', x.tipo === 'varios' ? 'Tiene ' + x.pedidos.length + ' pedidos. ¿Cuál salió?' : '¿Es alguno de estos clientes?'));
+      var marcas = x.pedidos.slice().sort(function (p, q) { return p.f < q.f ? 1 : -1; }).slice(0, 12).map(function (p) {
+        var t = el('label', null, 'tilde'), i = el('input'), s = el('span', p.doc + ' · ' + p.c);
+        i.type = 'checkbox';
+        s.appendChild(el('small', [MARCAS[p.m], p.v || 'Sin asesor', p.f ? corta(p.f) : '', p.e.charAt(0) + p.e.slice(1).toLowerCase(), p.$ ? '$' + Number(p.$).toLocaleString('es-VE') : ''].filter(Boolean).join(' · ')));
+        i.addEventListener('change', function () { b.disabled = !marcas.some(function (y) { return y[0].checked; }); });
+        t.append(i, s); f.appendChild(t);
+        return [i, p];
+      });
+      b.disabled = true; f.appendChild(b);
+      f.addEventListener('submit', function (ev) { ev.preventDefault(); con(b, null, function () { return elegir(v, marcas.filter(function (y) { return y[0].checked; }).map(function (y) { return { m: y[1].m, doc: y[1].doc, c: y[1].c, v: y[1].v, f: y[1].f }; })); }); });
+      li.appendChild(f);
+    }
+    return li;
+  }
+  $('di-dias').addEventListener('change', function () { abrirDiruta().then(function () { if (V && goldYa) telefonos(); }); });
+  $('b-diruta').addEventListener('click', function () { con(this, 'Actualizando…', function () { goldYa = false; return abrirDiruta(); }); });
+  // Los estados cambian durante el día. No se toca si hay algo marcado sin guardar.
+  setInterval(function () { if (D && V && goldYa && vista === 'diruta' && !document.hidden && !$('app').hidden && !document.querySelector('dialog[open], .cual input:checked')) leerViajes().catch(function () { /* se intenta en el próximo minuto */ }); }, 60000);
 
   /* ---------- kilómetros ---------- */
   $('mes').addEventListener('change', mes);

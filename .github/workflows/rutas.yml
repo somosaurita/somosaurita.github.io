@@ -38,6 +38,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DIRUTA_ACCESO: ${{ secrets.DIRUTA_ACCESO }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -48,6 +49,8 @@ jobs:
           sed -i "s/PENDIENTE/$ID/" wrangler.jsonc
           $WRANGLER d1 migrations apply aurita-rutas --remote
           $WRANGLER deploy | tee /tmp/salida.txt
+          # Usuario y clave de DI RUTA, separados por un espacio. Sin eso la pestaña avisa que falta conectar.
+          if [ -n "$DIRUTA_ACCESO" ]; then printf '%s' "$DIRUTA_ACCESO" | $WRANGLER secret put DIRUTA_ACCESO; fi
 
 
           # Enciende Rutas en el hub.

@@ -64,6 +64,15 @@ button:disabled{opacity:.55;cursor:default}
 #mapa{position:sticky;top:12px;height:calc(100dvh - 24px);max-height:720px;border-radius:20px;background:#e6dac5}
 #filtros{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 #cuantos{margin:12px 4px 8px;font-size:13px}
+#di-lista{display:grid;gap:10px;max-width:760px;margin-top:16px}
+#di-lista>li{padding:16px 18px;border-radius:18px;background:var(--papel)}
+#di-lista>li>p{margin-top:8px}
+.suyo{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;margin-top:12px;padding:10px 14px;border-radius:13px;background:var(--hoja)}
+.suyo b{font-size:15px}
+.cual{display:grid;gap:4px;margin-top:12px;padding:12px 14px;border-radius:13px;background:var(--durazno)}
+.cual p{font-weight:600}
+.cual small{display:block;font-weight:400}
+.cual button{justify-self:start;margin-top:6px}
 #pedidos{display:grid;gap:10px}
 #pedidos>li{padding:16px 18px;border-radius:18px;background:var(--papel)}
 #pedidos .vacio{padding:44px 20px;text-align:center}
