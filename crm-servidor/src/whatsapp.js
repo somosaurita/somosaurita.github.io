@@ -138,13 +138,13 @@ export async function recibir(env, req) {
   const d = p._data || {};
   const tel = telefonoDe(contacto);
   const alias = p.fromMe ? '' : d.notifyName || d.pushName || (d.Info && d.Info.PushName);
-  await guardarMensaje(env, canal, {
+  const g = await guardarMensaje(env, canal, {
     id: String(p.id), contacto, entrante: !p.fromMe, fecha: Math.round(Number(p.timestamp) * 1000) || 0, texto: p.body,
     nombre: [alias, tel].filter(Boolean).join(' · '),
     telefono: tel,
     adjunto: p.archivo || (p.hasMedia ? 'telefono' : ''),
   });
-  return new Response('ok');
+  return new Response(g.nuevo ? 'nuevo' : 'ok');
 }
 
 export async function enviar(env, datos, contacto, texto, canal, foto) {

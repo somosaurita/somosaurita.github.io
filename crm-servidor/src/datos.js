@@ -31,7 +31,7 @@ export async function guardarMensaje(env, canal, m) {
     if (x.meta.changes) await env.DB.prepare('UPDATE conversaciones SET cambio=?1, ultimo_texto=CASE WHEN ultimo=?2 THEN ?3 ELSE ultimo_texto END WHERE id=?4').bind(ahora, fecha, (m.texto || queEs(m.adjunto)).slice(0, 140), conv.id).run();
     else if (String(m.adjunto).startsWith('wa:')) await completarArchivos(env, conv.id, { [m.id]: m.adjunto });
   }
-  return { conv: conv.id, sinNombre: !conv.nombre && !m.nombre };
+  return { conv: conv.id, nuevo: !!r.meta.changes, sinNombre: !conv.nombre && !m.nombre };
 }
 
 /** Mensajes que entraron sin la forma de abrir su archivo: se les pone cuando el teléfono la manda. */

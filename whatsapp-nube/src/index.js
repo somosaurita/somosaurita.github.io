@@ -59,6 +59,8 @@ export class Numeros extends DurableObject {
     this.sql.exec('CREATE TABLE IF NOT EXISTS archivos (sesion TEXT, id TEXT, ficha TEXT NOT NULL, PRIMARY KEY (sesion, id)) WITHOUT ROWID');
     // Mensajes que llegaron sin contenido: antes se perdían sin dejar rastro.
     this.sql.exec("CREATE TABLE IF NOT EXISTS perdidos (sesion TEXT, id TEXT, jid TEXT NOT NULL, contacto TEXT NOT NULL, mio INTEGER NOT NULL, fecha INTEGER NOT NULL, nombre TEXT NOT NULL, motivo TEXT NOT NULL, intentos INTEGER NOT NULL DEFAULT 0, proximo INTEGER NOT NULL, llego INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (sesion, id)) WITHOUT ROWID");
+    // Números de los mensajes que ya pasaron por aquí, para reconocer uno que alguien leyó y nunca llegó.
+    this.sql.exec('CREATE TABLE IF NOT EXISTS vistos (sesion TEXT, id TEXT, fecha INTEGER NOT NULL, PRIMARY KEY (sesion, id)) WITHOUT ROWID');
     this.sql.exec('CREATE TABLE IF NOT EXISTS cola (n INTEGER PRIMARY KEY, sesion TEXT NOT NULL, id TEXT NOT NULL, aviso TEXT NOT NULL, UNIQUE (sesion, id))');
     for (const { nombre } of this.sql.exec('SELECT nombre FROM sesiones WHERE unido=1').toArray()) this.conectar(nombre);
   }
@@ -129,7 +131,7 @@ export class Numeros extends DurableObject {
       try { await v.sock.end(undefined); } catch { /* ya estaba cerrada */ }
     }
     this.sql.exec('DELETE FROM sesiones WHERE nombre=?', nombre);
-    for (const t of ['llaves', 'mensajes', 'cola', 'tandas', 'contactos', 'paquetes', 'etiquetas', 'marcados', 'enviados', 'salud', 'archivos', 'perdidos']) this.sql.exec(`DELETE FROM ${t} WHERE sesion=?`, nombre);
+    for (const t of ['llaves', 'mensajes', 'cola', 'tandas', 'contactos', 'paquetes', 'etiquetas', 'marcados', 'enviados', 'salud', 'archivos', 'perdidos', 'vistos']) this.sql.exec(`DELETE FROM ${t} WHERE sesion=?`, nombre);
     return {};
   }
 
@@ -174,6 +176,7 @@ export class Numeros extends DurableObject {
     });
     sock.ev.on('labels.association', (e) => this.ctx.waitUntil(this.marcar(nombre, v, sock, e).catch((x) => mudo.error(x, 'etiqueta'))));
     sock.ev.on('messages.upsert', ({ messages }) => { this.ctx.waitUntil(this.llegaron(nombre, sock, messages).catch((e) => console.error('mensaje', e.message))); });
+    sock.ev.on('messages.update', (l) => { this.ctx.waitUntil(this.leidos(nombre, sock, l).catch((e) => mudo.error(e, 'leídos'))); });
     this.ctx.storage.getAlarm().then((a) => a || this.ctx.storage.setAlarm(Date.now() + PULSO));
   }
 
@@ -219,9 +222,11 @@ export class Numeros extends DurableObject {
     try {
       do {
         this.otra = false;
-        for (const f of this.sql.exec('SELECT c.n, c.aviso, s.clave FROM cola c JOIN sesiones s ON s.nombre=c.sesion ORDER BY c.n LIMIT 100').toArray()) {
+        for (const f of this.sql.exec('SELECT c.n, c.id, c.sesion, c.aviso, s.clave FROM cola c JOIN sesiones s ON s.nombre=c.sesion ORDER BY c.n LIMIT 100').toArray()) {
           const r = await this.alCrm(f);
           if (!r.ok) throw new Error('El CRM respondió ' + r.status);
+          // 2 = el CRM no lo tenía: de verdad se había perdido, y ya entró.
+          if (r.causa === 'nuevo') this.sql.exec('UPDATE perdidos SET llego=2 WHERE sesion=? AND id=? AND llego=1', f.sesion, f.id);
           this.sql.exec('DELETE FROM cola WHERE n=? AND aviso=?', f.n, f.aviso);
         }
       } while (this.otra);
@@ -396,6 +401,25 @@ export class Numeros extends DurableObject {
     if (nuevo && nunca) this.contarPerdido(nombre, { id: m.key.id, contacto, mio: !!m.key.fromMe, fecha, nombre: m.pushName || '' }, NUNCA);
   }
 
+  /** WhatsApp avisa cuando alguien lee un mensaje. Si es uno que nunca llegó aquí, se le pide al teléfono; el CRM no lo repite si ya lo tenía. */
+  async leidos(nombre, sock, lista) {
+    if (!this.sesion(nombre)?.clave) return;
+    for (const { key: k, update: u } of lista) {
+      if (!k?.id || !persona(k.remoteJid) || !(u?.status >= proto.WebMessageInfo.Status.READ)) continue;
+      if (this.sql.exec('SELECT 1 FROM vistos WHERE sesion=?1 AND id=?2 UNION ALL SELECT 1 FROM enviados WHERE id=?2 LIMIT 1', nombre, k.id).toArray().length) continue;
+      const contacto = await this.quienEs(sock, k);
+      if (contacto === jidNormalizedUser(sock.user?.id)) continue;
+      const ahora = Date.now();
+      this.sql.exec("INSERT OR IGNORE INTO perdidos (sesion, id, jid, contacto, mio, fecha, nombre, motivo, proximo) VALUES (?,?,?,?,?,?,'','leido',?)", nombre, k.id, k.remoteJid, contacto, k.fromMe ? 1 : 0, Math.floor(ahora / 1000), ahora + MINUTO);
+    }
+  }
+
+  /** WhatsApp a veces esconde el teléfono detrás de un «lid»: el CRM usa siempre el teléfono si se conoce. */
+  async quienEs(sock, k) {
+    const tel = k.remoteJid.endsWith('@lid') && (k.remoteJidAlt || (await sock.signalRepository.lidMapping.getPNForLID(k.remoteJid).catch(() => null)));
+    return jidNormalizedUser(tel || k.remoteJid);
+  }
+
   contarPerdido(nombre, x, nota) {
     this.avisar(nombre, x.id, { event: 'message.any', session: nombre, payload: { id: x.id, from: x.mio ? '' : x.contacto, to: x.mio ? x.contacto : '', fromMe: !!x.mio, timestamp: x.fecha, body: '', hasMedia: false, archivo: nota, _data: { pushName: x.mio ? '' : x.nombre } } });
   }
@@ -406,8 +430,8 @@ export class Numeros extends DurableObject {
     for (const x of this.sql.exec('SELECT * FROM perdidos WHERE llego=0 AND proximo<=? ORDER BY proximo LIMIT 20', ahora).toArray()) {
       const v = this.vivos.get(x.sesion);
       if (v?.estado !== 'CONECTADO') continue;
-      if (!x.intentos) this.contarPerdido(x.sesion, x, SIN_ABRIR);
-      const falta = ESPERAS[x.intentos + 1];
+      if (!x.intentos && x.motivo !== 'leido') this.contarPerdido(x.sesion, x, SIN_ABRIR);
+      const falta = x.motivo === 'leido' && x.intentos >= 2 ? 0 : ESPERAS[x.intentos + 1];
       this.sql.exec('UPDATE perdidos SET intentos=intentos+1, proximo=? WHERE sesion=? AND id=?', falta ? ahora + falta * MINUTO : Number.MAX_SAFE_INTEGER, x.sesion, x.id);
       await this.preguntar(v.sock, 'PLACEHOLDER_MESSAGE_RESEND', { placeholderMessageResendRequest: [{ messageKey: { remoteJid: x.jid, fromMe: !!x.mio, id: x.id } }] }).catch((e) => mudo.error(e, 'perdidos'));
     }
@@ -475,7 +499,7 @@ export class Numeros extends DurableObject {
 
   async alCrm({ clave, aviso }) {
     const r = await this.env.CRM.fetch('https://crm/entrada/whatsapp', { method: 'POST', body: aviso, headers: { 'content-type': 'application/json', 'x-webhook-hmac': await firmar(clave, aviso) } });
-    return { ok: r.ok, status: r.status, causa: r.ok ? (await r.body?.cancel()) && '' : (await r.text()).slice(0, 150) };
+    return { ok: r.ok, status: r.status, causa: (await r.text()).slice(0, 150) };
   }
 
   async llegaron(nombre, sock, mensajes) {
@@ -484,18 +508,14 @@ export class Numeros extends DurableObject {
       const k = m.key || {}, sinAbrir = !m.message && m.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT;
       let c = contenido(m.message, k);
       if (!k.id || !persona(k.remoteJid)) continue;
+      this.sql.exec('INSERT OR IGNORE INTO vistos (sesion, id, fecha) VALUES (?,?,?)', nombre, k.id, Date.now());
       if (!c && !sinAbrir) {
         const tipo = desconocido(m.message);
         if (!tipo) continue;
         console.log('tipo sin leer', tipo);
         c = { texto: '', archivo: false, aviso: RARO };
       }
-      // WhatsApp a veces esconde el teléfono detrás de un «lid»: el CRM usa siempre el teléfono si se conoce.
-      let contacto = jidNormalizedUser(k.remoteJid);
-      if (contacto.endsWith('@lid')) {
-        const tel = k.remoteJidAlt || (await sock.signalRepository.lidMapping.getPNForLID(k.remoteJid).catch(() => null));
-        if (tel) contacto = jidNormalizedUser(tel);
-      }
+      const contacto = await this.quienEs(sock, k);
       if (contacto === yo) continue;
       if (sinAbrir) {
         if (this.sesion(nombre)?.clave) this.anotarPerdido(nombre, m, contacto, Number(m.messageTimestamp) || Math.floor(Date.now() / 1000));
@@ -548,6 +568,7 @@ export class Numeros extends DurableObject {
       this.adelantar(nombre);
       this.etiquetar(nombre, this.conectar(nombre));
     }
+    if (!(this.limpio > Date.now() - DIA)) { this.limpio = Date.now(); this.sql.exec('DELETE FROM vistos WHERE fecha<?', Date.now() - 14 * DIA); }
     this.sql.exec('DELETE FROM perdidos WHERE fecha<?', Math.floor((Date.now() - 14 * DIA) / 1000));
     await this.pedirPerdidos().catch((e) => mudo.error(e, 'perdidos'));
     await this.entregar();
