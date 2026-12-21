@@ -37,6 +37,33 @@ function leerUsuarios(js, marca) {
   return usr;
 }
 
+/**
+ * Los servidores de AURA e Italiana viven en Cloudflare desde el 21-dic-2026 (datos-servidor/).
+ * Los paneles todavía traen la dirección de Google: aquí se cambia al salir, también en el marco interno de AURA.
+ */
+const DATOS = 'https://aurita-datos.bodydear633.workers.dev/api/';
+const PUENTE = '<script>(' + function (base) {
+  function poner(w) {
+    try {
+      if (!w || w.__datos || !w.fetch) return;
+      var pedir = w.fetch;
+      w.fetch = function (u, o) {
+        var m = /script\.google\.com\/macros\/s\/(AKfycbyIYV|AKfycbxA6yQ7)/.exec(String((u && u.url) || u));
+        return pedir.call(w, m ? base + (m[1] === 'AKfycbyIYV' ? 'aura' : 'italiana') + (String(u).split('?')[1] ? '?' + String(u).split('?')[1] : '') : u, o);
+      };
+      w.__datos = 1;
+    } catch (e) {}
+  }
+  function marcos() { for (var i = 0; i < window.frames.length; i++) { try { poner(window.frames[i]); } catch (e) {} } }
+  poner(window);
+  ['appendChild', 'insertBefore'].forEach(function (f) {
+    var v = Node.prototype[f];
+    Node.prototype[f] = function (n) { var r = v.apply(this, arguments); if (n && n.tagName === 'IFRAME') poner(n.contentWindow); return r; };
+  });
+  new MutationObserver(marcos).observe(document, { childList: true, subtree: true });
+  setInterval(marcos, 1000);
+} + ')(' + JSON.stringify(DATOS) + ')</script>';
+
 function armarAura(html) {
   // Solo los fragmentos del panel (los que se activan con ?equipo), en su orden original.
   const partes = [];
@@ -49,7 +76,7 @@ function armarAura(html) {
   const pagina =
     '<!doctype html><html lang="es"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1">' +
-    '<meta name="robots" content="noindex,nofollow"><title>AURA equipo</title></head><body>\n' +
+    '<meta name="robots" content="noindex,nofollow"><title>AURA equipo</title>' + PUENTE + '</head><body>\n' +
     partes.map((p) => '<script>' + p + '</script>').join('\n') +
     '\n</body></html>';
   return { pagina, usuarios: leerUsuarios(login, 'AURA') };
@@ -57,7 +84,9 @@ function armarAura(html) {
 
 function armarItaliana(html) {
   exigir(html.includes('ita_eq_k'), 'Italiana: no encontré el acceso del panel');
+  exigir(/<head[^>]*>/.test(html), 'Italiana: no encontré la cabecera');
   const pagina = html
+    .replace(/<head[^>]*>/, (x) => x + PUENTE)
     .replace(/<script id="wix-site-script"[\s\S]*?<\/script>/, '')
     .replace(/<script src="\/js\/limpia\.js"><\/script>/, '')
     .replace(/(["'])\/archivos\//g, '$1' + ITALIANA + '/archivos/');
