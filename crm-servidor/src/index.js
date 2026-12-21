@@ -24,16 +24,23 @@ async function quien(env, req) {
   if (env.CRM_ADMIN && iguales(hash, await sha256(env.CRM_ADMIN))) return { usuario: '', nombre: 'Administrador', marcas: MARCAS, admin: true };
   const u = await acceso.persona(env, hash);
   exigir(u, 401, 'Entra de nuevo con tu usuario de Somos Aurita.');
-  return u;
+  return acotar(env, u);
 }
 
 // Un WhatsApp es de quien lo atiende: nadie más del equipo lo ve, aunque todavía no tenga a nadie asignado.
-const SUYO = "(c.tipo<>'whatsapp' OR instr(','||c.atiende||',', ','||?||',')>0)";
+const suyo = (u) => (u.solo ? "instr(','||c.atiende||',', ','||?||',')>0" : "(c.tipo<>'whatsapp' OR instr(','||c.atiende||',', ','||?||',')>0)");
+
+/** Orden de Juan Pablo (21-dic-2026): quien entra a las dos marcas y no administra ve solo las cuentas que atiende, y las marcas de esas cuentas. */
+async function acotar(env, u) {
+  if (u.admin || u.marcas.length < 2) return u;
+  const mias = (await env.DB.prepare("SELECT DISTINCT marca FROM canales WHERE activo=1 AND instr(','||atiende||',', ','||?||',')>0").bind(u.usuario).all()).results.map((x) => x.marca);
+  return { ...u, solo: true, marcas: mias.length ? u.marcas.filter((m) => mias.includes(m)) : u.marcas };
+}
 
 /** Lo que cada quien puede ver: su marca y, si no administra, sus leads y los que nadie atiende todavía. */
 function alcance(u) {
   const f = [`c.marca IN (${huecos(u.marcas)})`, 'c.activo=1'], v = [...u.marcas];
-  if (!u.admin) { f.push("v.asignado IN ('',?)", SUYO); v.push(u.usuario, u.usuario); }
+  if (!u.admin) { f.push("v.asignado IN ('',?)", suyo(u)); v.push(u.usuario, u.usuario); }
   return { f, v };
 }
 
@@ -50,7 +57,7 @@ async function tieneGestion(env, u) {
   if (u.admin) return true;
   const m = huecos(u.marcas), x = await env.DB.prepare(`SELECT
     EXISTS (SELECT 1 FROM canales WHERE activo=1 AND marca IN (${m}) AND instr(','||atiende||',', ','||?||',')>0)
-    OR EXISTS (SELECT 1 FROM conversaciones v JOIN canales c ON c.id=v.canal_id WHERE v.asignado=? AND c.activo=1 AND c.marca IN (${m}) AND ${SUYO})
+    OR EXISTS (SELECT 1 FROM conversaciones v JOIN canales c ON c.id=v.canal_id WHERE v.asignado=? AND c.activo=1 AND c.marca IN (${m}) AND ${suyo(u)})
     OR EXISTS (SELECT 1 FROM tarjetas WHERE activa=1 AND asesor=? AND marca IN (${m})) AS si`)
     .bind(...u.marcas, u.usuario, u.usuario, ...u.marcas, u.usuario, u.nombre, ...u.marcas).first();
   return !!x.si;
@@ -81,7 +88,7 @@ const RUTAS = {
     estados: ESTADOS,
     tiposPago: tarjetas.TIPOS,
     metodos: tarjetas.METODOS,
-    canales: (await env.DB.prepare(`SELECT id, marca, tipo, nombre, abrio, atiende, falla, etiquetas FROM canales c WHERE activo=1 AND marca IN (${huecos(u.marcas)})${u.admin ? '' : ' AND ' + SUYO} ORDER BY marca, tipo, nombre`).bind(...u.marcas, ...(u.admin ? [] : [u.usuario])).all()).results
+    canales: (await env.DB.prepare(`SELECT id, marca, tipo, nombre, abrio, atiende, falla, etiquetas FROM canales c WHERE activo=1 AND marca IN (${huecos(u.marcas)})${u.admin ? '' : ' AND ' + suyo(u)} ORDER BY marca, tipo, nombre`).bind(...u.marcas, ...(u.admin ? [] : [u.usuario])).all()).results
       .map((c) => ({ ...c, etiquetas: JSON.parse(c.etiquetas), atiende: c.atiende ? c.atiende.split(',') : [] })),
     equipo: (await env.DB.prepare('SELECT usuario, nombre, marcas FROM personas WHERE activo=1 ORDER BY nombre').all()).results
       .map((x) => ({ ...x, marcas: x.marcas.split(',') })).filter((x) => x.marcas.some((m) => u.marcas.includes(m))),
@@ -271,7 +278,7 @@ const ADMIN = {
   'POST repasar': async (env, u, p, b) => {
     const c = await buscarCanal(env, u, 'id', Number(b.id));
     exigir(c.tipo !== 'tiktok', 400, 'TikTok todavía no se puede comparar.');
-    return c.tipo === 'whatsapp' ? whatsapp.repasar(env, c, Math.min(30, Number(b.dias) || 7)) : meta.repasar(env, c);
+    return c.tipo === 'whatsapp' ? whatsapp.repasar(env, c, Math.min(730, Number(b.dias) || 7), Math.min(600, Number(b.chats) || 60)) : meta.repasar(env, c);
   },
   'GET repaso': async (env, u, p) => {
     const c = await buscarCanal(env, u, 'id', Number(p.get('id'))), e = c.tipo === 'whatsapp' ? await whatsapp.estado(env, c.ext_id) : {};
@@ -319,7 +326,7 @@ async function atender(req, env, ctx) {
     exigir(u.admin, 403, 'Solo un administrador puede ver como otra persona.');
     const x = await env.DB.prepare('SELECT usuario, nombre, marcas FROM personas WHERE usuario=? AND activo=1').bind(como).first();
     exigir(x, 404, 'No encontré a esa persona.');
-    u = { usuario: x.usuario, nombre: x.nombre, marcas: x.marcas.split(',').filter((m) => u.marcas.includes(m)), admin: false };
+    u = await acotar(env, { usuario: x.usuario, nombre: x.nombre, marcas: x.marcas.split(',').filter((m) => u.marcas.includes(m)), admin: false });
   }
   return Response.json(await (soloAdmin ? ADMIN : RUTAS)[clave](env, u, url.searchParams, cuerpo, url.origin));
 }

@@ -64,10 +64,10 @@ export async function traer(env, c) {
 }
 
 /** Compara con el teléfono los chats movidos en los últimos días: le pide los 50 mensajes anteriores al último que tiene el CRM. */
-export async function repasar(env, canal, dias) {
+export async function repasar(env, canal, dias, tope) {
   const chats = (await env.DB.prepare(`SELECT v.ext_id AS contacto, m.ext_id AS id, m.entrante, m.fecha FROM conversaciones v
       JOIN mensajes m ON m.id=(SELECT id FROM mensajes WHERE conv_id=v.id AND ext_id NOT LIKE 'env-%' ORDER BY fecha DESC, id DESC LIMIT 1)
-    WHERE v.canal_id=? AND v.ultimo>? ORDER BY v.ultimo DESC LIMIT 60`).bind(canal.id, Date.now() - dias * 86400000).all()).results;
+    WHERE v.canal_id=? AND v.ultimo>? ORDER BY v.ultimo DESC LIMIT ?`).bind(canal.id, Date.now() - dias * 86400000, tope).all()).results;
   if (!chats.length) return { chats: 0 };
   await env.DB.prepare("UPDATE canales SET historia=json_remove(CASE WHEN historia='' THEN '{}' ELSE historia END,'$.repaso') WHERE id=?").bind(canal.id).run();
   await waha(env, '/api/repasar', 'POST', { session: canal.ext_id, chats: chats.map((x) => ({ contacto: x.contacto, id: x.id, mio: !x.entrante, fecha: x.fecha })) });
