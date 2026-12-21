@@ -1,0 +1,12 @@
+{
+  "name": "aurita-rutas",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  // Base propia. El flujo de GitHub la crea la primera vez y pone aquí su número.
+  "d1_databases": [{ "binding": "DB", "database_name": "aurita-rutas", "database_id": "PENDIENTE", "migrations_dir": "migraciones" }],
+  // Quien ya tiene Conciliación abierta no vuelve a escribir su clave: se le pregunta a ese servidor quién es.
+  "services": [{ "binding": "CONC", "service": "aurita-conciliacion" }],
+  "vars": { "ORIGEN": "https://somosaurita.github.io", "LLAVES_URL": "https://somosaurita.github.io/llaves.json", "CALLES": "https://router.project-osrm.org" }
+}

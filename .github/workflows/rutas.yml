@@ -1,0 +1,64 @@
+name: Publicar servidor de Rutas
+
+# Sube rutas-servidor/ a Cloudflare, con su propia base. Usa las mismas claves de Cloudflare que el CRM.
+on:
+  push:
+    branches: [main]
+    paths: ['rutas-servidor/**', '.github/workflows/rutas.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: rutas
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: rutas-servidor
+    env:
+      WRANGLER: npx --yes wrangler@4.176.0
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Probar
+        run: node pruebas/probar.mjs
+
+      - name: Publicar
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base() { $WRANGLER d1 list --json | jq -r '.[] | select(.name=="aurita-rutas") | .uuid'; }
+          ID=$(base)
+          if [ -z "$ID" ]; then $WRANGLER d1 create aurita-rutas; ID=$(base); fi
+          test -n "$ID"
+          sed -i "s/PENDIENTE/$ID/" wrangler.jsonc
+          $WRANGLER d1 migrations apply aurita-rutas --remote
+          $WRANGLER deploy | tee /tmp/salida.txt
+
+
+          # Enciende Rutas en el hub.
+          URL=$(grep -oE 'https://aurita-rutas\.[a-z0-9-]+\.workers\.dev' /tmp/salida.txt | head -1)
+          test -n "$URL"
+          git checkout wrangler.jsonc
+          echo "{ \"servidor\": \"$URL\" }" > ../rutas/config.json
+          if ! git diff --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -am "Encender Rutas"
+            git pull --rebase && git push
+            gh workflow run "Publicar hub"
+          fi

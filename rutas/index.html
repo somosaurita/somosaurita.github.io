@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Rutas · Somos Aurita</title>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="rutas.css">
+</head>
+<body>
+
+<section id="puerta" class="centro" hidden>
+  <form id="f-puerta" class="caja">
+    <h1 id="puerta-titulo">Rutas</h1>
+    <p id="puerta-texto"></p>
+    <div id="puerta-datos">
+      <label for="usuario">Usuario</label><input id="usuario" autocomplete="username" autocapitalize="none" spellcheck="false">
+      <label for="clave">Clave</label><input id="clave" type="password" autocomplete="current-password">
+    </div>
+    <p id="e-puerta" class="error" role="alert"></p>
+    <button id="b-puerta" class="principal">Entrar</button>
+  </form>
+</section>
+
+<main id="app" hidden>
+  <header>
+    <h1 id="titulo"></h1>
+    <nav id="pestanas" aria-label="Secciones"></nav>
+  </header>
+  <p id="aviso" role="status"></p>
+
+  <section id="v-asignar">
+    <div class="barra">
+      <button id="b-antes" class="icono" aria-label="Día anterior">‹</button>
+      <input id="fecha" type="date" aria-label="Día de entrega">
+      <button id="b-luego" class="icono" aria-label="Día siguiente">›</button>
+      <span class="hueco"></span>
+      <button id="b-traer" class="plano jefe">Traer de Logística</button>
+      <button id="b-nuevo" class="plano jefe">Nuevo pedido</button>
+      <button id="b-repartir" class="principal jefe">Repartir por kilómetros</button>
+    </div>
+    <div id="atrasados" class="nota jefe" hidden></div>
+    <ul id="gente" class="jefe"></ul>
+    <p id="separa" class="jefe"></p>
+    <div id="cuerpo">
+      <div>
+        <div id="filtros">
+          <input id="buscar" type="search" placeholder="Buscar pedido o cliente" aria-label="Buscar">
+          <select id="f-estado" aria-label="Estado"><option value="">Todos los estados</option></select>
+          <select id="f-quien" aria-label="Repartidor"></select>
+          <select id="f-franja" aria-label="Horario"><option value="">Todo el día</option><option value="morning">Mañana</option><option value="afternoon">Tarde</option></select>
+        </div>
+        <p id="cuantos" class="suave"></p>
+        <ul id="pedidos"></ul>
+      </div>
+      <div id="mapa" class="jefe" role="region" aria-label="Mapa de las rutas"></div>
+    </div>
+  </section>
+
+  <section id="v-km" hidden>
+    <div class="barra"><input id="mes" type="month" aria-label="Mes"></div>
+    <ul id="totales"></ul>
+    <p id="separa-mes"></p>
+    <div id="dias" class="tabla"></div>
+  </section>
+
+  <section id="v-comentarios" hidden>
+    <div id="escribir"></div>
+    <ul id="muro" class="muro"></ul>
+  </section>
+
+  <section id="v-equipo" hidden>
+    <div class="bloque">
+      <div class="fila"><h2>Repartidores</h2><button id="b-repartidor" class="plano">Agregar</button></div>
+      <ul id="l-repartidores" class="filas"></ul>
+    </div>
+    <div class="bloque">
+      <h2>Quién puede comentar</h2>
+      <p class="suave">Ve los pedidos y deja notas y fotos. No ve teléfonos, montos ni kilómetros, y no puede cambiar nada.</p>
+      <form id="f-acceso" class="enlinea"><input id="a-nombre" placeholder="Nombre" aria-label="Nombre" maxlength="40" required><button class="principal">Dar acceso</button></form>
+      <div id="enlace" hidden></div>
+      <ul id="l-personas" class="filas"></ul>
+    </div>
+    <div class="bloque">
+      <h2>Punto de salida</h2>
+      <div class="fila"><span id="bodega"></span><button id="b-bodega" class="plano">Cambiar</button></div>
+    </div>
+  </section>
+</main>
+
+<dialog id="d-pedido" aria-labelledby="t-pedido">
+  <form id="f-pedido">
+    <div class="fila"><h2 id="t-pedido"></h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
+    <div class="rejilla">
+      <div><label for="p-marca">Marca</label><select id="p-marca" required><option value="">Elige</option><option value="aura">AURA MARKET</option><option value="italiana">Italiana</option></select></div>
+      <div><label for="p-documento">Número de pedido</label><input id="p-documento" maxlength="30" placeholder="OPYP-2666" autocomplete="off"></div>
+      <div><label for="p-cliente">Cliente</label><input id="p-cliente" maxlength="120" required autocomplete="off"></div>
+      <div><label for="p-telefono">Teléfono</label><input id="p-telefono" maxlength="60" inputmode="tel" autocomplete="off"></div>
+      <div><label for="p-fecha">Día de entrega</label><input id="p-fecha" type="date" required></div>
+      <div><label for="p-franja">Horario</label><select id="p-franja"><option value="morning">Mañana (8 a 12)</option><option value="afternoon">Tarde (12 a 5)</option></select></div>
+    </div>
+    <div><label for="p-direccion">Dirección de entrega</label><textarea id="p-direccion" rows="2" maxlength="400"></textarea></div>
+    <div class="fila"><span id="p-punto"></span><button type="button" id="b-ubicar" class="plano">Ubicar en el mapa</button></div>
+    <div class="rejilla tres">
+      <div><label for="p-paquetes">Paquetes</label><input id="p-paquetes" type="number" min="0" max="9999"></div>
+      <div><label for="p-kg">Peso total (kg)</label><input id="p-kg" type="number" min="0" step="0.1"></div>
+      <div><label for="p-cobrar">Cobrar al entregar ($)</label><input id="p-cobrar" type="number" min="0" step="0.01"></div>
+    </div>
+    <div><label for="p-vehiculo">Va en</label><select id="p-vehiculo"><option value="">El que toque, según peso y paquetes</option><option value="moto">Solo moto</option><option value="camion">Solo camión</option></select></div>
+    <div><label for="p-notas">Indicaciones</label><textarea id="p-notas" rows="2" maxlength="500"></textarea></div>
+    <p class="error" role="alert"></p>
+    <button class="principal">Guardar</button>
+  </form>
+</dialog>
+
+<dialog id="d-punto" aria-labelledby="t-punto">
+  <div class="fila"><h2 id="t-punto">¿Dónde es?</h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
+  <form id="f-buscar-punto" class="enlinea"><input id="m-buscar" placeholder="Zona o avenida, o pega la ubicación de WhatsApp" aria-label="Lugar"><button class="plano">Buscar</button></form>
+  <p id="m-aviso" class="suave" role="status">Toca el mapa para marcar el punto exacto.</p>
+  <div id="mapa-punto"></div>
+  <div id="m-nombre-caja" hidden><label for="m-nombre">Nombre del punto</label><input id="m-nombre" maxlength="80"></div>
+  <button id="b-punto" class="principal" disabled>Usar este punto</button>
+</dialog>
+
+<dialog id="d-traer" aria-labelledby="t-traer">
+  <div class="fila"><h2 id="t-traer">Traer de Logística</h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
+  <p id="tr-estado" role="status"></p>
+  <label class="tilde" id="tr-otras"><input type="checkbox" id="tr-todas"> Ver también los de otras ciudades</label>
+  <ul id="tr-lista" class="filas"></ul>
+  <button id="b-tr" class="principal" disabled>Traer</button>
+</dialog>
+
+<dialog id="d-hilo" aria-labelledby="t-hilo">
+  <div class="fila"><h2 id="t-hilo"></h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
+  <div id="escribir-hilo"></div>
+  <ul id="hilo" class="muro"></ul>
+</dialog>
+
+<dialog id="d-repartidor" aria-labelledby="t-repartidor">
+  <form id="f-repartidor">
+    <div class="fila"><h2 id="t-repartidor"></h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
+    <div class="rejilla">
+      <div><label for="r-nombre">Nombre</label><input id="r-nombre" maxlength="40" required></div>
+      <div><label for="r-vehiculo">Va en</label><select id="r-vehiculo"><option value="moto">Moto</option><option value="camion">Camión</option></select></div>
+      <div><label for="r-kg">Peso máximo por pedido (kg)</label><input id="r-kg" type="number" min="0" step="0.1" placeholder="Sin tope"></div>
+      <div><label for="r-paquetes">Paquetes máximos por pedido</label><input id="r-paquetes" type="number" min="0" placeholder="Sin tope"></div>
+    </div>
+    <label class="tilde"><input type="checkbox" id="r-activo"> Recibe pedidos</label>
+    <p class="error" role="alert"></p>
+    <button class="principal">Guardar</button>
+  </form>
+</dialog>
+
+<dialog id="d-foto" aria-label="Foto"><button type="button" class="cerrar" aria-label="Cerrar">✕</button><img alt=""></dialog>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="acceso.js"></script>
+<script src="rutas.js"></script>
+</body>
+</html>

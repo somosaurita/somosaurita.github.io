@@ -1,0 +1,279 @@
+// Rutas: reparte los pedidos del día entre los repartidores para que recorran kilómetros parecidos. Módulo de prueba.
+// No está conectado a DI RUTA ni escribe en POS Gold: todo lo que pasa aquí se queda aquí.
+import * as acceso from './acceso.js';
+import { distancias } from './calles.js';
+import { repartir, jornada, cabe } from './reparto.js';
+import { u8 } from './cripto.js';
+import { Falla, exigir } from './falla.js';
+
+const ESTADOS = ['pending', 'assigned', 'in_route', 'picked_up', 'delivered', 'cancelled'], MARCAS = ['aura', 'italiana'];
+const texto = (x, n) => String(x ?? '').trim().slice(0, n);
+const numero = (x, tope) => { if (x === '' || x == null) return null; const n = Number(x); exigir(Number.isFinite(n) && n >= 0 && n <= tope, 400, 'Revisa los números.'); return n; };
+const fechaReal = (f) => { const d = new Date(f + 'T00:00Z'); return /^\d{4}-\d\d-\d\d$/.test(f) && !isNaN(d) && d.toISOString().startsWith(f); };
+const dia = (f) => { exigir(fechaReal(f), 400, 'Elige un día.'); return f; };
+const rangoDelMes = (f) => [f.slice(0, 7) + '-01', f.slice(0, 7) + '-31'];
+// Un punto al revés o fuera del país daría kilómetros absurdos.
+const lugar = (b) => {
+  if (b.lat == null || b.lng == null) return [null, null];
+  exigir(b.lat > 0.5 && b.lat < 13 && b.lng > -74 && b.lng < -59, 400, 'Ese punto queda fuera de Venezuela.');
+  return [Number(b.lat), Number(b.lng)];
+};
+
+const CAMPOS = ['marca', 'documento', 'fecha', 'franja', 'cliente', 'telefono', 'direccion', 'notas', 'lat', 'lng', 'paquetes', 'kg', 'vehiculo', 'cobrar'];
+function pedidoLimpio(b) {
+  exigir(MARCAS.includes(b.marca), 400, 'Elige la marca.');
+  exigir(['', 'moto', 'camion'].includes(b.vehiculo ?? ''), 400, 'Elige el vehículo.');
+  const cobrar = numero(b.cobrar, 1e7);
+  const p = {
+    marca: b.marca, documento: texto(b.documento, 30).toUpperCase().replace(/\s+/g, ''), fecha: dia(b.fecha), franja: b.franja === 'afternoon' ? 'afternoon' : 'morning',
+    cliente: texto(b.cliente, 120), telefono: texto(b.telefono, 60), direccion: texto(b.direccion, 400), notas: texto(b.notas, 500),
+    paquetes: numero(b.paquetes, 9999), kg: numero(b.kg, 99999), vehiculo: b.vehiculo ?? '', cobrar: cobrar == null ? null : Math.round(cobrar * 100),
+  };
+  exigir(p.cliente, 400, 'Falta el nombre del cliente.');
+  [p.lat, p.lng] = lugar(b);
+  return p;
+}
+
+const bodega = async (env) => JSON.parse((await env.DB.prepare("SELECT valor FROM ajustes WHERE clave='bodega'").first()).valor);
+
+/** Vuelve a ordenar las rutas de un día y guarda cuántos kilómetros hace cada quien. */
+async function recalcular(env, fecha) {
+  const l = (await env.DB.prepare("SELECT id, franja, lat, lng, repartidor FROM pedidos WHERE fecha=? AND repartidor IS NOT NULL AND lat IS NOT NULL AND estado<>'cancelled' ORDER BY id").bind(fecha).all()).results;
+  const hacer = [env.DB.prepare('DELETE FROM rutas WHERE fecha=?').bind(fecha)];
+  if (l.length) {
+    const { d, estimado } = await distancias(env, [await bodega(env), ...l]), orden = [];
+    l.forEach((p, i) => { p.i = i + 1; });
+    for (const r of new Set(l.map((p) => p.repartidor))) {
+      const j = jornada(l.filter((p) => p.repartidor === r), d);
+      j.orden.forEach((i, n) => orden.push([l[i - 1].id, n + 1]));
+      hacer.push(env.DB.prepare('INSERT INTO rutas (fecha, repartidor, km, estimado) VALUES (?,?,?,?)').bind(fecha, r, j.km, estimado ? 1 : 0));
+    }
+    hacer.push(env.DB.prepare("UPDATE pedidos SET orden=(SELECT value->>'$[1]' FROM json_each(?1) WHERE value->>'$[0]'=pedidos.id) WHERE fecha=?2").bind(JSON.stringify(orden), fecha));
+  }
+  await env.DB.batch(hacer);
+}
+
+async function uno(env, id) {
+  const p = await env.DB.prepare('SELECT * FROM pedidos WHERE id=?').bind(Number(id) || 0).first();
+  exigir(p, 404, 'Ese pedido ya no existe.');
+  return p;
+}
+const borrarComentario = (env, id) => env.DB.batch([env.DB.prepare('DELETE FROM fotos WHERE comentario=?').bind(id), env.DB.prepare('DELETE FROM comentarios WHERE id=?').bind(id)]);
+
+// Lo que puede hacer cualquiera con acceso.
+const TODOS = {
+  'GET datos': async (env, u, q) => {
+    const fecha = dia(q.get('fecha')), jefe = u.rol === 'jefe';
+    const [pedidos, repartidores, libres, rutas, mes, atrasados, nuevos, personas] = (await env.DB.batch([
+      env.DB.prepare('SELECT p.*, (SELECT COUNT(*) FROM comentarios c WHERE c.pedido=p.id) comentarios FROM pedidos p WHERE fecha=? ORDER BY repartidor IS NOT NULL, repartidor, orden, id').bind(fecha),
+      env.DB.prepare('SELECT * FROM repartidores ORDER BY id'),
+      env.DB.prepare('SELECT repartidor FROM libres WHERE fecha=?').bind(fecha),
+      env.DB.prepare('SELECT repartidor, km, estimado FROM rutas WHERE fecha=?').bind(fecha),
+      env.DB.prepare('SELECT repartidor, SUM(km) km, MAX(estimado) estimado FROM rutas WHERE fecha BETWEEN ? AND ? GROUP BY repartidor').bind(...rangoDelMes(fecha)),
+      env.DB.prepare("SELECT id, documento, cliente, fecha FROM pedidos WHERE fecha<? AND estado NOT IN ('delivered', 'cancelled') ORDER BY fecha").bind(fecha),
+      env.DB.prepare('SELECT COUNT(*) n FROM comentarios WHERE cuando>? AND por<>?').bind(u.visto, u.usuario),
+      env.DB.prepare("SELECT p.usuario, p.nombre, (SELECT COUNT(*) FROM sesiones s WHERE s.usuario=p.usuario) dispositivos FROM personas p WHERE rol='comenta' ORDER BY nombre"),
+    ])).map((x) => x.results);
+    const comun = { yo: { nombre: u.nombre, jefe }, nuevos: nuevos[0].n };
+    if (!jefe) {
+      const ve = ['id', 'marca', 'documento', 'fecha', 'franja', 'cliente', 'direccion', 'estado', 'repartidor', 'orden', 'comentarios'];
+      return { ...comun, pedidos: pedidos.map((p) => Object.fromEntries(ve.map((k) => [k, p[k]]))), repartidores: repartidores.map(({ id, nombre, vehiculo }) => ({ id, nombre, vehiculo })) };
+    }
+    return { ...comun, pedidos, repartidores, libres: libres.map((x) => x.repartidor), rutas, mes, atrasados, personas, bodega: await bodega(env) };
+  },
+  'GET comentarios': async (env, u, q) => {
+    const id = q.get('pedido');
+    const { results } = await env.DB.prepare(`SELECT c.*, p.documento, p.cliente, (SELECT json_group_array(f.id) FROM fotos f WHERE f.comentario=c.id) fotos FROM comentarios c LEFT JOIN pedidos p ON p.id=c.pedido
+      WHERE ?1 IS NULL OR c.pedido=?1 ORDER BY c.id DESC LIMIT 200`).bind(id ? Number(id) : null).all();
+    if (!id) await env.DB.prepare('UPDATE personas SET visto=? WHERE usuario=?').bind(Date.now(), u.usuario).run();
+    return { comentarios: results.map(({ por, ...c }) => ({ ...c, fotos: JSON.parse(c.fotos), mio: por === u.usuario })) };
+  },
+  'GET foto': async (env, u, q) => {
+    const f = await env.DB.prepare('SELECT datos FROM fotos WHERE id=?').bind(Number(q.get('id')) || 0).first();
+    exigir(f, 404, 'Esa foto ya no existe.');
+    return new Uint8Array(f.datos);
+  },
+  'POST comentar': async (env, u, q, b) => {
+    const t = texto(b.texto, 2000), lista = Array.isArray(b.fotos) ? b.fotos : [];
+    exigir(t || lista.length, 400, 'Escribe algo o adjunta una foto.');
+    exigir(lista.length <= 4, 400, 'Máximo 4 fotos por comentario.');
+    const fotos = lista.map((f) => {
+      let x;
+      try { x = u8(f); } catch { x = []; }
+      // La pantalla convierte cualquier foto a JPEG antes de mandarla; aquí no entra otra cosa.
+      exigir(x[0] === 0xff && x[1] === 0xd8 && x[2] === 0xff, 400, 'Esa foto no se pudo leer.');
+      exigir(x.length <= 1500000, 413, 'Esa foto pesa demasiado.');
+      return x;
+    });
+    const pedido = b.pedido ? (await uno(env, b.pedido)).id : null;
+    const c = await env.DB.prepare('INSERT INTO comentarios (pedido, por, nombre, texto, cuando) VALUES (?,?,?,?,?) RETURNING id').bind(pedido, u.usuario, u.nombre, t, Date.now()).first();
+    try {
+      for (const x of fotos) await env.DB.prepare('INSERT INTO fotos (comentario, datos) VALUES (?,?)').bind(c.id, x).run();
+    } catch (e) { await borrarComentario(env, c.id); throw e; }
+    return { id: c.id };
+  },
+  'POST borrar-comentario': async (env, u, q, b) => {
+    const id = Number(b.id) || 0, c = await env.DB.prepare('SELECT por FROM comentarios WHERE id=?').bind(id).first();
+    exigir(c, 404, 'Ese comentario ya no existe.');
+    exigir(u.rol === 'jefe' || c.por === u.usuario, 403, 'Solo puedes borrar los tuyos.');
+    await borrarComentario(env, id);
+    return { ok: true };
+  },
+};
+
+const SUELTO = "estado='pending', repartidor=NULL, fijo=0, orden=NULL, asignado=NULL, recogido=NULL";
+// Solo Juan Pablo.
+const JEFE = {
+  'GET mes': async (env, u, q) => {
+    const mes = q.get('mes');
+    exigir(/^\d{4}-(0[1-9]|1[0-2])$/.test(mes), 400, 'Elige un mes.');
+    const [rutas, cuenta] = await env.DB.batch([
+      env.DB.prepare('SELECT * FROM rutas WHERE fecha BETWEEN ? AND ? ORDER BY fecha DESC').bind(...rangoDelMes(mes)),
+      env.DB.prepare("SELECT repartidor, COUNT(*) pedidos, SUM(estado='delivered') entregados FROM pedidos WHERE fecha BETWEEN ? AND ? AND repartidor IS NOT NULL AND estado<>'cancelled' GROUP BY repartidor").bind(...rangoDelMes(mes)),
+    ]);
+    return { rutas: rutas.results, cuenta: cuenta.results };
+  },
+  // Para no traer dos veces el mismo pedido desde los paneles.
+  'GET documentos': async (env) => ({ documentos: (await env.DB.prepare("SELECT marca || ':' || documento x FROM pedidos WHERE documento<>'' ORDER BY id DESC LIMIT 3000").all()).results.map((x) => x.x) }),
+  'POST pedidos': async (env, u, q, b) => {
+    exigir(Array.isArray(b.pedidos) && b.pedidos.length && b.pedidos.length <= 80, 400, 'Elige entre 1 y 80 pedidos.');
+    const l = b.pedidos.map(pedidoLimpio);
+    // Si a ese cliente ya se le ubicó antes con la misma dirección, se usa ese punto.
+    const antes = (k) => `(SELECT ${k} FROM pedidos WHERE marca=?1 AND cliente=?5 AND direccion=?7 AND ?7<>'' AND lat IS NOT NULL ORDER BY id DESC LIMIT 1)`;
+    const r = await env.DB.batch(l.map((p) => env.DB.prepare(`INSERT INTO pedidos (${CAMPOS}, creado) SELECT ?1,?2,?3,?4,?5,?6,?7,?8, COALESCE(?9, ${antes('lat')}), COALESCE(?10, ${antes('lng')}), ?11,?12,?13,?14,?15
+      WHERE true ON CONFLICT DO NOTHING`).bind(...CAMPOS.map((k) => p[k]), Date.now())));
+    const nuevos = r.reduce((a, x) => a + x.meta.changes, 0);
+    exigir(nuevos || l.length > 1, 409, 'Ese pedido ya está en Rutas.');
+    return { nuevos };
+  },
+  'POST editar': async (env, u, q, b) => {
+    const antes = await uno(env, b.id), p = pedidoLimpio({ ...antes, cobrar: antes.cobrar == null ? null : antes.cobrar / 100, ...b });
+    // Al cambiar de día vuelve a quedar sin asignar: ese día puede trabajar otra gente.
+    const muda = p.fecha !== antes.fecha;
+    exigir(!muda || !['delivered', 'cancelled'].includes(antes.estado), 409, 'Ese pedido ya se cerró: no se puede cambiar de día.');
+    try {
+      await env.DB.prepare(`UPDATE pedidos SET ${CAMPOS.map((k) => k + '=?')}${muda ? ', ' + SUELTO : ''} WHERE id=?`).bind(...CAMPOS.map((k) => p[k]), antes.id).run();
+    } catch (e) { exigir(!/UNIQUE/.test(e.message), 409, 'Ya hay otro pedido con ese número.'); throw e; }
+    for (const f of new Set([antes.fecha, p.fecha])) await recalcular(env, f);
+    return { ok: true };
+  },
+  'POST mover': async (env, u, q, b) => {
+    const fecha = dia(b.fecha), ids = JSON.stringify((Array.isArray(b.ids) ? b.ids : []).slice(0, 200).map(Number));
+    const cuales = "id IN (SELECT value FROM json_each(?)) AND estado NOT IN ('delivered', 'cancelled')";
+    const dias = (await env.DB.prepare('SELECT DISTINCT fecha FROM pedidos WHERE ' + cuales).bind(ids).all()).results.map((x) => x.fecha);
+    await env.DB.prepare(`UPDATE pedidos SET fecha=?, ${SUELTO} WHERE ${cuales}`).bind(fecha, ids).run();
+    for (const f of new Set([...dias, fecha])) await recalcular(env, f);
+    return { ok: true };
+  },
+  'POST asignar': async (env, u, q, b) => {
+    const p = await uno(env, b.id);
+    exigir(['pending', 'assigned', 'in_route'].includes(p.estado), 409, 'Ese pedido ya salió: no se puede cambiar de repartidor.');
+    if (!b.repartidor) {
+      await env.DB.prepare(`UPDATE pedidos SET ${SUELTO} WHERE id=?`).bind(p.id).run();
+      await recalcular(env, p.fecha);
+      return { aviso: '' };
+    }
+    const r = await env.DB.prepare('SELECT * FROM repartidores WHERE id=? AND activo=1').bind(Number(b.repartidor)).first();
+    exigir(r, 404, 'Ese repartidor no está activo.');
+    await env.DB.prepare("UPDATE pedidos SET repartidor=?, fijo=1, estado='assigned', asignado=? WHERE id=?").bind(r.id, Date.now(), p.id).run();
+    await recalcular(env, p.fecha);
+    return { aviso: cabe(p, r) ? '' : `Ojo: ese pedido es más de lo que lleva ${r.nombre}.` };
+  },
+  'POST estado': async (env, u, q, b) => {
+    const p = await uno(env, b.id), ahora = Date.now(), paso = ESTADOS.indexOf(b.estado);
+    exigir(paso >= 0, 400, 'Elige el estado.');
+    exigir(p.repartidor || paso === 0 || paso === 5, 409, 'Primero asígnale un repartidor.');
+    exigir(!p.repartidor || paso !== 0, 409, 'Para dejarlo sin asignar, quítale el repartidor.');
+    await env.DB.prepare('UPDATE pedidos SET estado=?, recogido=?, entregado=? WHERE id=?')
+      .bind(b.estado, paso >= 3 && paso < 5 ? p.recogido || ahora : paso === 5 ? p.recogido : null, paso === 4 ? p.entregado || ahora : null, p.id).run();
+    if ((p.estado === 'cancelled') !== (paso === 5)) await recalcular(env, p.fecha);
+    return { ok: true };
+  },
+  'POST repartir': async (env, u, q, b) => {
+    const fecha = dia(b.fecha);
+    const [ps, rs, ms] = (await env.DB.batch([
+      env.DB.prepare("SELECT * FROM pedidos WHERE fecha=? AND lat IS NOT NULL AND estado<>'cancelled' ORDER BY id").bind(fecha),
+      env.DB.prepare('SELECT * FROM repartidores WHERE activo=1 AND id NOT IN (SELECT repartidor FROM libres WHERE fecha=?) ORDER BY id').bind(fecha),
+      env.DB.prepare('SELECT repartidor, SUM(km) km FROM rutas WHERE fecha BETWEEN ? AND ? AND fecha<>? GROUP BY repartidor').bind(...rangoDelMes(fecha), fecha),
+    ])).map((x) => x.results);
+    exigir(rs.length, 409, 'Nadie trabaja ese día. Marca quién sí.');
+    // Lo que ya salió o se asignó a mano se queda como está, y sus kilómetros cuentan.
+    const libre = (p) => p.estado === 'pending' || (p.estado === 'assigned' && !p.fijo);
+    exigir(ps.some(libre), 409, 'No hay pedidos ubicados por repartir.');
+    exigir(ps.length <= 80, 409, 'Son más de 80 pedidos en un día. Pasa algunos a otro.');
+    const { d } = await distancias(env, [await bodega(env), ...ps]);
+    const r = repartir(ps.map((p, i) => ({ ...p, i: i + 1, repartidor: libre(p) ? null : p.repartidor })), rs.map((x) => ({ ...x, mes: ms.find((m) => m.repartidor === x.id)?.km || 0 })), d);
+    const pone = [];
+    for (const x of r.rutas) for (const i of x.orden) if (libre(ps[i - 1])) pone.push([ps[i - 1].id, x.id]);
+    await env.DB.batch([
+      env.DB.prepare(`UPDATE pedidos SET ${SUELTO} WHERE fecha=? AND estado='assigned' AND fijo=0`).bind(fecha),
+      env.DB.prepare("UPDATE pedidos SET repartidor=(SELECT value->>'$[1]' FROM json_each(?1) WHERE value->>'$[0]'=pedidos.id), estado='assigned', asignado=?2 WHERE estado='pending' AND id IN (SELECT value->>'$[0]' FROM json_each(?1))").bind(JSON.stringify(pone), Date.now()),
+    ]);
+    await recalcular(env, fecha);
+    return { asignados: pone.length, sin: r.sin.length };
+  },
+  'POST libre': async (env, u, q, b) => {
+    await env.DB.prepare(b.libre ? 'INSERT OR IGNORE INTO libres (fecha, repartidor) VALUES (?,?)' : 'DELETE FROM libres WHERE fecha=? AND repartidor=?').bind(dia(b.fecha), Number(b.repartidor)).run();
+    return { ok: true };
+  },
+  'POST repartidor': async (env, u, q, b) => {
+    const v = [texto(b.nombre, 40), b.vehiculo, numero(b.kg, 99999), numero(b.paquetes, 9999), b.activo === false ? 0 : 1];
+    exigir(v[0] && ['moto', 'camion'].includes(v[1]), 400, 'Falta el nombre o el vehículo.');
+    if (b.id) await env.DB.prepare('UPDATE repartidores SET nombre=?, vehiculo=?, kg=?, paquetes=?, activo=? WHERE id=?').bind(...v, Number(b.id)).run();
+    else await env.DB.prepare('INSERT INTO repartidores (nombre, vehiculo, kg, paquetes, activo) VALUES (?,?,?,?,?)').bind(...v).run();
+    return { ok: true };
+  },
+  'POST bodega': async (env, u, q, b) => {
+    const [lat, lng] = lugar(b), nombre = texto(b.nombre, 80), desde = dia(b.desde);
+    exigir(lat != null && nombre, 400, 'Falta el nombre o el punto de la bodega.');
+    await env.DB.prepare("UPDATE ajustes SET valor=? WHERE clave='bodega'").bind(JSON.stringify({ nombre, lat, lng })).run();
+    // Los días pasados conservan sus kilómetros; de hoy en adelante cuentan desde la nueva.
+    for (const { fecha } of (await env.DB.prepare('SELECT DISTINCT fecha FROM rutas WHERE fecha>=? LIMIT 31').bind(desde).all()).results) await recalcular(env, fecha);
+    return { ok: true };
+  },
+  'POST acceso': async (env, u, q, b) => {
+    const nombre = texto(b.nombre, 40), usuario = acceso.limpio(nombre);
+    exigir(usuario, 400, 'Escribe el nombre.');
+    const r = await env.DB.prepare("INSERT INTO personas (usuario, nombre, rol, visto) VALUES (?,?,'comenta',?) ON CONFLICT DO NOTHING").bind(usuario, nombre, Date.now()).run();
+    exigir(r.meta.changes, 409, 'Ya hay alguien con ese nombre.');
+    return acceso.invitar(env, usuario);
+  },
+  'POST enlace': async (env, u, q, b) => acceso.invitar(env, String(b.usuario)),
+  'POST quitar': async (env, u, q, b) => {
+    const usuario = String(b.usuario), r = await env.DB.prepare("DELETE FROM personas WHERE usuario=? AND rol='comenta'").bind(usuario).run();
+    exigir(r.meta.changes, 404, 'Esa persona ya no tiene acceso.');
+    await env.DB.prepare('DELETE FROM sesiones WHERE usuario=?').bind(usuario).run();
+    return { ok: true };
+  },
+};
+
+const ABIERTAS = { 'POST entrar': acceso.entrar, 'POST invitacion': acceso.verInvitacion, 'POST aceptar': acceso.aceptar };
+
+async function atender(req, env) {
+  const url = new URL(req.url), clave = req.method + ' ' + url.pathname.replace(/^\/api\//, '');
+  const cuerpo = req.method === 'POST' ? await req.json().catch(() => null) || {} : {};
+  if (Object.hasOwn(ABIERTAS, clave)) return ABIERTAS[clave](env, cuerpo);
+  if (clave === 'POST salir') { await acceso.salir(env, req); return { ok: true }; }
+  const u = await acceso.quien(env, req);
+  if (Object.hasOwn(TODOS, clave)) return TODOS[clave](env, u, url.searchParams, cuerpo);
+  exigir(Object.hasOwn(JEFE, clave), 404, 'No existe.');
+  exigir(u.rol === 'jefe', 403, 'Eso solo lo puede hacer Juan Pablo.');
+  return JEFE[clave](env, u, url.searchParams, cuerpo);
+}
+
+export default {
+  async fetch(req, env) {
+    const headers = {
+      'access-control-allow-origin': env.ORIGEN, 'access-control-allow-headers': 'authorization,content-type',
+      'access-control-allow-methods': 'GET,POST', 'access-control-max-age': '86400', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
+    };
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+    try {
+      const r = await atender(req, env);
+      return r instanceof Uint8Array ? new Response(r, { headers: { ...headers, 'content-type': 'image/jpeg' } }) : Response.json(r, { headers });
+    } catch (e) {
+      if (!(e instanceof Falla)) console.error(e.stack);
+      return Response.json({ error: e instanceof Falla ? e.message : 'Algo falló. Intenta de nuevo.' }, { status: e.estado || 500, headers });
+    }
+  },
+};
