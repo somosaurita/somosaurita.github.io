@@ -74,10 +74,11 @@
           <div id="mensajes" aria-live="polite"></div>
           <form id="f-enviar">
             <p id="e-enviar" class="error" role="alert"></p>
+            <p id="n-ia" class="suave" role="status"></p>
             <textarea id="texto" rows="2" maxlength="1000" placeholder="Escribir un mensaje" aria-label="Respuesta"></textarea>
             <div id="foto-lista" hidden><img alt="Foto por enviar"><button type="button" id="foto-quitar" class="plano">Quitar foto</button></div>
             <input type="file" id="foto" accept="image/*" hidden>
-            <div class="fila"><button type="button" id="b-foto" class="plano">Foto</button><button type="button" id="sugerir" class="plano">Sugerir respuesta</button><button id="enviar" class="principal">Enviar</button></div>
+            <div class="fila"><button type="button" id="b-foto" class="plano">Foto</button><button type="button" id="sugerir" class="plano">Escribir con IA</button><button id="enviar" class="principal">Enviar</button></div>
           </form>
         </div>
       </main>
@@ -163,6 +164,12 @@
       </div>
       <h2>Cuentas conectadas</h2>
       <div id="l-canales" class="tarjeta"></div>
+      <form id="f-saber" class="tarjeta solo-admin">
+        <h3 id="saber-titulo"></h3>
+        <p class="suave">Pagos, envíos, horarios y reglas. Con esto escribe las respuestas; si algo cambia, corrígelo aquí. Los productos, precios y existencias los toma solos.</p>
+        <textarea id="saber" rows="14" maxlength="6000" aria-labelledby="saber-titulo"></textarea>
+        <button class="principal">Guardar</button> <span id="e-saber" role="status"></span>
+      </form>
     </section>
   </div>
 </div>

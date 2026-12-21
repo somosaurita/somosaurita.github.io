@@ -14,7 +14,7 @@ const V = {
   CRM_SECRETO: 'prueba-secreto', CRM_ADMIN: 'prueba-admin-0123456789-0123456789-abc', META_APP: '1', META_SECRETO: 'prueba-meta', META_VERIFICACION: 'prueba-ver',
   META_API: FALSO + '/meta', WAHA_URL: FALSO + '/waha', WAHA_CLAVE: 'prueba-waha', TIKTOK_APP: 'app', TIKTOK_SECRETO: 'prueba-tiktok', TIKTOK_API: FALSO + '/tiktok',
   LLAVES_URL: FALSO + '/llaves.json', CANDADOS_URL: FALSO + '/candados/', ORIGEN: process.env.ORIGEN || 'http://localhost:8788',
-  ADMINS: 'x,' + createHash('sha256').update('aura-equipo:jefe').digest('hex'), AMBAS: createHash('sha256').update('aura-equipo:doble').digest('hex'), IA_URL: FALSO + '/ia', ESPERA_MS: '-1000', REVISAR_MS: '1500',
+  ADMINS: 'x,' + createHash('sha256').update('aura-equipo:jefe').digest('hex'), AMBAS: createHash('sha256').update('aura-equipo:doble').digest('hex'), IA_URL: FALSO + '/ia', DATOS_URL: FALSO + '/datos/', ESPERA_MS: '-1000', REVISAR_MS: '1500',
 };
 let fallas = 0, hechas = 0;
 const ok = (c, t) => { hechas++; if (!c) fallas++; console.log((c ? 'bien  ' : 'FALLA ') + t); };
@@ -35,7 +35,7 @@ for (const [u, clave, marcas] of [['vendeaura', 'clave-aura', ['aura']], ['vende
   }
 
 /* ---------- redes de mentira ---------- */
-const pedidos = [], chats = {}, preguntas = [];
+const pedidos = [], chats = {}, preguntas = [], borradores = [];
 let largo = [];
 // Un audio de verdad (un segundo de tono) y una foto de verdad, para poder verlos en la pantalla.
 const tono = Buffer.alloc(44 + 8000); tono.write('RIFF'); tono.writeUInt32LE(8036, 4); tono.write('WAVEfmt ', 8); tono.writeUInt32LE(16, 16); tono.writeUInt16LE(1, 20); tono.writeUInt16LE(1, 22); tono.writeUInt32LE(8000, 24); tono.writeUInt32LE(8000, 28); tono.writeUInt16LE(1, 32); tono.writeUInt16LE(8, 34); tono.write('data', 36); tono.writeUInt32LE(8000, 40);
@@ -58,10 +58,13 @@ const falso = createServer((q, r) => {
     if (p === '/meta/vComp') return di({ shares: { data: [{ link: 'https://www.facebook.com/x' }] } });
     if (p === '/meta/chat-largo') return di({ messages: { data: largo } });
     if (p === '/ia') {
+      if (c.messages[0].content.startsWith('Escribes por el asesor')) { borradores.push(c.messages); return di({ response: 'ASESOR: ' + (/caro/.test(c.messages[1].content) ? 'Te lo dejo en $3' : 'Claro, el **Splash Mango** está en $4.50. ¿Cuántos te anoto?'), usage: { prompt_tokens: 2000, completion_tokens: 60 } }); }
       preguntas.push(c.messages);
       const t = c.messages[1].content, e = /ya pagué/.test(t) ? 6 : /ya llegó/.test(t) ? 9 : /vale 10/.test(t) ? 3 : 2;
       return di({ response: /enredo/.test(t) ? 'no sé' : `{"etapa":${e},"seguro":${/quizás/.test(t) ? 40 : 95},"motivo":"prueba 04141234567"}`, usage: { prompt_tokens: 1000, completion_tokens: 40 } });
     }
+    if (p === '/datos/aura') return di({ productos: [['SPLASH MANGO 250ML', 'DEAR BODY', 300, []], ['CREMA COCO 200ML', 'DEAR BODY', 0, []]], tienda: [['Splash Mango 250 ml', 4.5, true], ['Crema de coco 200 ml', 2.5, true]] });
+    if (p === '/datos/italiana') return di({ productos: [['INVICTUS', 'Fragancias', 5000, [0.046, 0.042, 0.039]], ['ENVASE CUBO 30ML', 'Envases', 10, [0.45, 0.4, 0]]], tienda: [] });
     if (p === '/waha/api/repasar') return di({ ok: true });
     if (p === '/meta/vNada') return di({ is_unsupported: true });
     if (p.startsWith('/waha/api/archivo/')) {
@@ -415,6 +418,19 @@ try {
     await pone('0001', [1, 'y el otro?'], [0, 'también vale 10']); await minuto();
     ok((await una('0001')).etapa === 'Datos de envío y orden', 'lo que mueve una persona manda: la IA no lo devuelve');
     await api(delJefe, 'POST', 'oportunidades', { encendida: false });
+    /* la IA escribe el borrador */
+    const antes = pedidos.length, leidas = (await api(delJefe, 'GET', 'oportunidades')).j.hoy, pideIa = async (k) => api(deAura, 'POST', 'sugerir', { id: (await una(k)).id });
+    ok((await api(deAura, 'POST', 'saber', { marca: 'aura', texto: 'x' })).e === 403 && (await api(deAura, 'GET', 'saber?marca=aura')).e === 403, 'solo quien administra cambia lo que sabe la IA');
+    await api(delJefe, 'POST', 'saber', { marca: 'aura', texto: 'Pedido mínimo $50 de AURA' }); await api(delJefe, 'POST', 'saber', { marca: 'italiana', texto: 'Cosas de Italiana' });
+    await pone('0006', [1, 'Hola, cuánto cuesta el esplash de mangos?']); const b6 = (await pideIa('0006')).j, s6 = borradores.at(-1)[0].content;
+    ok(b6.texto === 'Claro, el Splash Mango está en $4.50. ¿Cuántos te anoto?' && b6.aviso === '', 'escribe el borrador limpio, sin avisos si el precio es el de la lista');
+    ok(s6.includes('Splash Mango 250 ml | tienda web | al mayor $4.50') && s6.includes('SPLASH MANGO 250ML | DEAR BODY | precio: ver tienda | hay') && !/coco/i.test(s6), 'le pasa solo los productos de los que habla el cliente, aunque los escriba mal');
+    ok(s6.includes('Pedido mínimo $50 de AURA') && !/Cosas de Italiana|INVICTUS/.test(s6), 'nunca mezcla las marcas');
+    await pone('0007', [1, 'el splash mango está caro']); ok((await pideIa('0007')).j.aviso.includes('$3'), 'avisa si el borrador trae un precio que no está en la lista');
+    await pone('0008', [1, 'hola'], [0, 'dime'], [1, '']); const e8 = await pideIa('0008'); ok(e8.e === 422 && /archivo/.test(e8.j.error), 'si solo mandó un archivo no inventa');
+    ok((await api(deAura, 'POST', 'sugerir', { id: wa.id })).e === 200 && (await api(de2, 'POST', 'sugerir', { id: wa.id })).e === 404, 'no escribe en chats ajenos');
+    ok(!pedidos.slice(antes).some((x) => /send/i.test(x.p)), 'y no le envía nada a ningún cliente');
+    const luego = (await api(delJefe, 'GET', 'oportunidades')).j.hoy; ok(luego.neuronas > leidas.neuronas && luego.chats === leidas.chats, 'lo que gasta escribiendo cuenta para el tope del día');
     const gasto = (await api(delJefe, 'GET', 'oportunidades')).j;
     ok(!gasto.encendida && gasto.hoy.neuronas > 0 && gasto.hoy.neuronas < 200, 'lleva la cuenta de lo gastado y se apaga');
   }
@@ -431,7 +447,7 @@ try {
   const chatsD = (await api(delDoble, 'GET', 'conversaciones?muchas=1')).j;
   ok(Array.isArray(chatsD) && chatsD.every((c) => c.canal === 'Doble'), 'y no le salen chats de otras cuentas');
   const total = (await api(delJefe, 'GET', 'tablero?dias=30')).j, suyos = (await api(de2, 'GET', 'tablero?dias=30')).j, suma = (l) => l.reduce((a, x) => a + x.n, 0);
-  ok(suma(total) === 18 && suma(suyos) < 18 && total.some((x) => x.etapa === 'Cotización entregada' && x.valor === 45.5), 'el tablero suma por origen y etapa, y cada quien ve lo suyo (' + suma(total) + ')');
+  ok(suma(total) === 21 && suma(suyos) < 21 && total.some((x) => x.etapa === 'Cotización entregada' && x.valor === 45.5), 'el tablero suma por origen y etapa, y cada quien ve lo suyo (' + suma(total) + ')');
 
   /* reloj de respuesta */
   const conEspera = (await api(delJefe, 'GET', 'conversaciones?espera=1')).j, igHoy = (await api(deAura, 'GET', 'conversacion?id=' + ig.id)).j;

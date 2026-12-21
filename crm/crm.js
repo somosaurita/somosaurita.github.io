@@ -150,7 +150,7 @@
       $('secciones').appendChild(b);
     });
   }
-  var CARGAR = { tablero: cargarTablero, chats: function () { return cargarLista(); }, contactos: cargarContactos, embudos: cargarEmbudo, equipo: cargarEquipo, ajustes: cargarAjustes };
+  var CARGAR = { tablero: cargarTablero, chats: function () { return cargarLista(); }, contactos: cargarContactos, embudos: cargarEmbudo, equipo: cargarEquipo, ajustes: function () { cargarSaber(); return cargarAjustes(); } };
   function ir(s) {
     seccion = s;
     SECCIONES.forEach(function (x) { $('s-' + x[0]).hidden = x[0] !== s; });
@@ -246,7 +246,7 @@
     return pedir('GET', 'conversacion?id=' + id).then(function (c) {
       var otra = !abierta || abierta.id !== c.id;
       abierta = c;
-      if (otra) { $('texto').value = ''; $('e-enviar').textContent = ''; ponerFoto(null); $('b-foto').hidden = c.tipo === 'tiktok'; pintarFicha(); if (innerWidth > 1180) $('ficha').hidden = false; }
+      if (otra) { $('texto').value = borrador = ''; $('e-enviar').textContent = $('n-ia').textContent = ''; ponerFoto(null); $('b-foto').hidden = c.tipo === 'tiktok'; pintarFicha(); if (innerWidth > 1180) $('ficha').hidden = false; }
       pintarNotas($('p-notas'), c.notas);
       pintarChat(otra);
       traerArchivos(c);
@@ -410,12 +410,21 @@
     ev.preventDefault();
     if (!ev.repeat) $('f-enviar').requestSubmit();
   };
+  // La IA solo escribe el borrador en la caja: lo revisa y lo envía la persona.
+  var borrador = '';
   $('sugerir').onclick = function () {
     var id = abierta.id;
+    $('n-ia').textContent = '';
+    if ($('texto').value.trim() && $('texto').value !== borrador) { $('n-ia').textContent = 'Ya tienes un mensaje escrito. Bórralo si quieres que lo escriba la IA.'; return; }
+    $('n-ia').textContent = 'Escribiendo…';
     trabajar(this, $('e-enviar'), function () {
       return pedir('POST', 'sugerir', { id: id }).then(function (r) {
-        if (abierta && abierta.id === id && !$('texto').value.trim()) { $('texto').value = r.texto; $('texto').focus(); }
-      });
+        if (!abierta || abierta.id !== id || ($('texto').value.trim() && $('texto').value !== borrador)) return;
+        $('texto').value = borrador = r.texto;
+        $('n-ia').textContent = r.aviso || 'Lo escribió la IA. Léelo y cámbialo si hace falta antes de enviar.';
+        $('n-ia').classList.toggle('error', !!r.aviso);
+        $('texto').focus();
+      }).catch(function (e) { $('n-ia').textContent = ''; throw e; });
     });
   };
   $('f-ficha').onsubmit = function (ev) {
@@ -678,6 +687,20 @@
       });
     });
   }
+  // Lo que la IA sabe de la marca. Lo cambia quien administra, sin tocar el programa.
+  function cargarSaber() {
+    if (!yo.admin) return;
+    var m = marca;
+    $('saber-titulo').textContent = 'Lo que sabe la IA de ' + MARCAS[m];
+    $('saber').value = '';
+    pedir('GET', 'saber?marca=' + m).then(function (r) { if (marca === m) $('saber').value = r.texto; }).catch(avisar);
+  }
+  $('f-saber').onsubmit = function (ev) {
+    ev.preventDefault();
+    trabajar(ev.submitter, $('e-saber'), function () {
+      return pedir('POST', 'saber', { marca: marca, texto: $('saber').value }).then(function () { $('e-saber').textContent = 'Guardado.'; });
+    });
+  };
   function boton(donde, texto, tarea) { var b = crear('button', 'plano', texto); b.type = 'button'; b.onclick = tarea; return donde.appendChild(b); }
   function elegirGente(f, c) {
     var viejo = f.querySelector('form');
