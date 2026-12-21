@@ -44,6 +44,8 @@ export async function leido(env, req, b, alCambiar) {
     if (!tipo || !Number.isInteger(n) || n < 1) continue;
     const doc = tipo + ' ' + n;
     if (d.no) { pasos.push(env.DB.prepare('UPDATE api SET faltas=faltas+1, visto=? WHERE documento=?').bind(ahora, doc)); continue; }
+    // POS Gold respondió otra cosa: queda anotado, sin tocar lo que ya se sabía.
+    if (typeof d.error === 'string') { pasos.push(env.DB.prepare('UPDATE api SET motivo=?, visto=? WHERE documento=?').bind(d.error.slice(0, 300), ahora, doc)); continue; }
     if (typeof d.pdf !== 'string') continue;
     const x = await documento(d.pdf).catch(() => null), bien = x && (x.anulado || x.numero === n);
     if (!bien) console.warn('No se entendió ' + doc);
