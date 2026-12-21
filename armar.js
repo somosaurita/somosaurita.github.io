@@ -97,7 +97,7 @@ function escribir(salida, aura, italiana, cerrados = {}) {
   fs.cpSync(path.join(__dirname, 'conciliacion'), path.join(salida, 'conciliacion'), { recursive: true });
   fs.rmSync(path.join(salida, 'conciliacion/conector'), { recursive: true, force: true });
   const conc = fs.readFileSync(path.join(__dirname, 'conciliacion/index.html'), 'utf8');
-  poner('conciliacion/index.html', conc.replace(/(src|href)="((?:conciliacion|acceso)\.(?:js|css))"/g, '$1="$2?v=' + Date.now() + '"'));
+  poner('conciliacion/index.html', conc.replace(/(src|href)="((?:conciliacion|acceso|qr)\.(?:js|css))"/g, '$1="$2?v=' + Date.now() + '"'));
   empacar(path.join(__dirname, 'conciliacion/conector'), path.resolve(salida, 'conciliacion/conector.zip'));
   fs.cpSync(path.join(__dirname, 'rutas'), path.join(salida, 'rutas'), { recursive: true });
   const rutas = fs.readFileSync(path.join(__dirname, 'rutas/index.html'), 'utf8');

@@ -35,7 +35,7 @@
   }
   function puerta(mensaje) {
     document.querySelectorAll('dialog[open]').forEach(function (d) { d.close(); });
-    $('app').hidden = true; $('puerta').hidden = false; $('e-puerta').textContent = mensaje || '';
+    $('app').hidden = true; $('puerta').hidden = false; $('sin-clave').hidden = true; $('con-clave').hidden = false; $('e-puerta').textContent = mensaje || '';
     if (invitacion) {
       $('puerta-usuario').hidden = true; $('usuario').required = false; $('puerta-otra').hidden = false;
       $('clave').autocomplete = 'new-password'; $('b-puerta').textContent = 'Crear mi clave';
@@ -53,8 +53,11 @@
     }
     var yo = localStorage.getItem('hub_usuario') || '';
     $('usuario').value = yo;
-    $('puerta-texto').textContent = 'Escribe tu clave esta vez: aquí solo entran cuatro personas y hay que comprobar quién eres. Queda guardada en este dispositivo.';
-    (yo ? $('clave') : $('usuario')).focus();
+    // Juan Pablo y Miller no escriben clave aquí: abren cada aparato nuevo escaneando un código.
+    var deCasa = /^(juanpablo|miller)$/.test(yo.normalize('NFD').replace(/[^a-zA-Z]/g, '').toLowerCase());
+    $('sin-clave').hidden = !deCasa; $('con-clave').hidden = deCasa; $('usuario').required = $('clave').required = !deCasa;
+    $('puerta-texto').textContent = deCasa ? 'Este aparato todavía no está abierto. No necesitas clave:' : 'Escribe tu usuario y tu clave. Queda guardado en este dispositivo.';
+    if (!deCasa) (yo ? $('clave') : $('usuario')).focus();
   }
   $('f-puerta').addEventListener('submit', async function (ev) {
     ev.preventDefault();
@@ -359,16 +362,23 @@
       $('b-desconectar').hidden = !a.conectores.length;
       var min = a.nube && Math.max(0, Math.round((Date.now() + desfase - a.nube) / 60000));
       $('nube').textContent = a.nube ? 'POS Gold se lee solo desde la nube, sin computadores encendidos. Última lectura: ' + (min < 1 ? 'ahora mismo' : min < 120 ? 'hace ' + min + ' min' : 'hace ' + Math.round(min / 60) + ' h') + '.' : 'La lectura automática todavía no ha empezado.';
+      var yo = datos.yo.nombre;
       $('personas').replaceChildren.apply($('personas'), a.personas.map(function (p) {
         var li = el('li', p.nombre);
         if (!datos.yo.invita) li.append(el('span', p.via === 'hub' ? 'Clave de Somos Aurita' : p.lista ? 'Clave propia' : 'Falta crear su clave', 'suave'));
         else {
-          var b = el('button', p.via === 'hub' ? 'Enlace para entrar' : p.lista ? 'Cambiar clave' : 'Invitar', 'plano');
+          var b = el('button', p.nombre === yo ? 'Abrir en mi celular' : p.via === 'hub' ? 'Enlace para entrar' : p.lista ? 'Cambiar clave' : 'Invitar', 'plano');
           b.onclick = async function () {
             b.disabled = true;
             try {
               var r = await C.pedir('invitar', { usuario: p.usuario });
               $('enlace').hidden = false;
+              if (p.nombre === yo) {
+                var img = new Image(); img.src = window.codigoQr(r.enlace); img.alt = 'Código para abrir Conciliación en tu celular';
+                $('enlace').replaceChildren(el('p', 'Apunta la cámara de tu celular a este código y toca el enlace. Sirve una vez. No se lo pases a nadie.'), img);
+                img.scrollIntoView({ block: 'nearest' });
+                b.disabled = false; return;
+              }
               $('enlace').textContent = 'Envíale este enlace solo a ' + p.nombre + '. Sirve una vez y vence en dos días: ' + r.enlace;
               if (navigator.clipboard) navigator.clipboard.writeText(r.enlace).then(function () { b.textContent = 'Enlace copiado'; }, function () {});
             } catch (e) { $('e-ajustes').textContent = e.message; }
@@ -381,6 +391,7 @@
     } catch (e) { $('e-ajustes').textContent = e.message; }
   }
   $('b-ajustes').addEventListener('click', ajustes);
+  $('b-con-clave').addEventListener('click', function () { $('sin-clave').hidden = true; $('con-clave').hidden = false; $('usuario').required = $('clave').required = true; $('clave').focus(); });
   $('b-conectar').addEventListener('click', async function () {
     this.disabled = true;
     try { var r = await C.pedir('conector', {}); window.postMessage({ tipo: 'conector-conectar', llave: r.llave }, location.origin); setTimeout(ajustes, 1500); } catch (e) { $('e-ajustes').textContent = e.message; }
