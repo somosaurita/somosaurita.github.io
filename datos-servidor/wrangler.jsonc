@@ -2,6 +2,12 @@
   "name": "aurita-datos",
   "main": "src/index.js",
   "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  "limits": { "cpu_ms": 120000 },
+  "durable_objects": { "bindings": [{ "name": "MARCA", "class_name": "Marca" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Marca"] }],
+  "services": [{ "binding": "CONC", "service": "aurita-conciliacion" }]
+  // Secretos que pone Juan Pablo en Cloudflare: POSGOLD_USUARIO, POSGOLD_CLAVE (y, si usa los reels, IG_TOKEN_AURA e IG_TOKEN_ITALIANA).
 }

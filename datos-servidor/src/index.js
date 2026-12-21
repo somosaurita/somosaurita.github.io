@@ -1,18 +1,102 @@
-// Servidor de datos de Somos Aurita: reemplazo del de Google Apps Script.
-// Primer paso: comprobar que POS Gold contesta desde Cloudflare. Sin llave, así que no devuelve datos.
-const BASE = 'https://comercializadoracc.goldpos.com.co';
-const RUTAS = ['/apiGold/FacturaFormatoApi/GetFormatoFacturaRecibo?empresaid=1&tipodocumentoid=117&numero=1', '/apiGold/ProductoApi/GetProduct_V6?empresaid=1&pagina=1&items_x_pagina=1'];
+// Servidor de datos de Somos Aurita: lo que antes hacía Google Apps Script para AURA y para Italiana.
+// Una marca, un Durable Object con su propia base: nunca se mezclan.
+// El código de cada marca (marcas/) lleva metas y nombres del equipo: en el repositorio va cifrado.
+import { DurableObject } from 'cloudflare:workers';
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { google } from './google.js';
+import almacen from './almacen.js';
+import aura from '../marcas/aura.js';
+import italiana from '../marcas/italiana.js';
+
+const MARCAS = { aura, italiana }, CORS = { 'access-control-allow-origin': '*', 'cache-control': 'no-store' };
+const responder = (o, estado = 200) => Response.json(o, { status: estado, headers: CORS });
+const huella = (s) => createHash('sha256').update(String(s)).digest('hex');
+
+export class Marca extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.nombre = ctx.id.name;
+    const conc = env.CONC;
+    this.g = google(ctx.storage.sql, {
+      secretos: { POSGOLD_TOKEN_USER: env.POSGOLD_USUARIO, POSGOLD_TOKEN_PASS: env.POSGOLD_CLAVE, IG_TOKEN: env['IG_TOKEN_' + this.nombre.toUpperCase()] },
+      especiales: conc && { 'aurita-conciliacion.bodydear633.workers.dev': (u, o) => conc.fetch(u, o) },
+    });
+    this.p = this.g.PropertiesService.getScriptProperties();
+    if (this.nombre === 'gangabeast') { this.almacen = almacen(this.p, this.g.CacheService.getScriptCache()); return; }
+    const comun = env.MARCA.get(env.MARCA.idFromName('gangabeast'), { locationHint: 'enam' });
+    const GBX = Object.fromEntries(['todo', 'guardar', 'nacer', 'meta', 'ventas', 'tareas', 'rev'].map((f) => [f, (...a) => comun.gangabeast(f, a)]));
+    this.m = MARCAS[this.nombre]({ ...this.g, GBX });
+  }
+  encendida() { return this.p.getProperty('MOTOR') === '1'; }
+
+  async pedir(p) {
+    this.m.reiniciar();
+    const r = await this.m.manejar(p);
+    this.m.gastar();
+    return JSON.stringify(r);
+  }
+
+  gangabeast(f, a) { return this.almacen[f](...a); }
+
+  async alarm() {
+    if (!this.m || !this.encendida()) return;
+    await this.ctx.storage.setAlarm((Math.floor(Date.now() / 60000) + 1) * 60000 + 500);
+    const min = Math.floor(Date.now() / 60000), t = Date.now();
+    this.m.reiniciar();
+    const hecho = {};
+    for (const [n, cada] of this.m.tareas) {
+      if (min % cada) continue;
+      try { await this.m[n](); hecho[n] = 1; } catch (e) { console.error(this.nombre, n, String(e)); hecho[n] = String(e).slice(0, 120); }
+    }
+    if (!(min % 60)) this.g.limpiar();
+    this.p.setProperty('ultima_vuelta', JSON.stringify({ t, ms: Date.now() - t, hecho }));
+  }
+
+  /** Mudanza: solo quien tenga la llave de un uso que se creó dentro de Google. */
+  async mudanza(b) {
+    const h = this.env.MUDANZA && Buffer.from(this.env.MUDANZA), y = Buffer.from(huella(b.llave));
+    if (!h || h.length !== y.length || !timingSafeEqual(h, y)) return { ok: false, error: 'Sin acceso' };
+    if (b.op === 'traer') {
+      const P = this.g.PropertiesService, d = b.sitio === 'user' ? P.getUserProperties() : P.getScriptProperties();
+      if (b.vaciar) this.ctx.storage.sql.exec("DELETE FROM props WHERE sitio=? AND k<>'MOTOR' AND k<>'CONC_LLAVE'", b.sitio === 'user' ? 'user' : 'script');
+      d.setProperties(b.datos);
+      return { ok: true, n: Object.keys(b.datos).length };
+    }
+    if (b.op === 'encender' || b.op === 'apagar') {
+      this.p.setProperty('MOTOR', b.op === 'encender' ? '1' : '0');
+      if (b.op === 'encender') await this.ctx.storage.setAlarm(Date.now() + 500);
+      return { ok: true };
+    }
+    if (b.op === 'llave') { // la del lector de Conciliación: nace aquí y solo sale su huella
+      if (!this.p.getProperty('CONC_LLAVE')) this.p.setProperty('CONC_LLAVE', huella(crypto.randomUUID() + crypto.randomUUID()));
+      return { ok: true, huella: huella(this.p.getProperty('CONC_LLAVE')) };
+    }
+    return { ok: false };
+  }
+
+  estado() {
+    const n = (q) => this.ctx.storage.sql.exec(q).toArray()[0].n;
+    let v = null; try { v = JSON.parse(this.p.getProperty('ultima_vuelta')); } catch {}
+    return { motor: this.encendida(), propiedades: n('SELECT COUNT(*) n FROM props'), cache: n('SELECT COUNT(*) n FROM cache'), vuelta: v, clave: !!(this.env.POSGOLD_USUARIO && this.env.POSGOLD_CLAVE) };
+  }
+}
 
 export default {
-  async fetch(req) {
-    if (new URL(req.url).pathname !== '/api/salud') return new Response('No existe', { status: 404 });
-    const r = await Promise.all(RUTAS.map(async (x) => {
-      const t = Date.now();
-      try {
-        const q = await fetch(BASE + x), c = await q.text();
-        return { estado: q.status, tipo: q.headers.get('content-type'), servidor: q.headers.get('server'), ms: Date.now() - t, inicio: c.slice(0, 160) };
-      } catch (e) { return { error: String(e), ms: Date.now() - t }; }
-    }));
-    return Response.json({ posgold: r, desde: req.cf?.colo });
+  async fetch(req, env) {
+    const u = new URL(req.url), [, api, marca, que] = u.pathname.split('/');
+    if (req.method === 'OPTIONS') return new Response(null, { headers: { ...CORS, 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'GET,POST', 'access-control-max-age': '86400' } });
+    if (api !== 'api' || !(Object.hasOwn(MARCAS, marca || '') || (marca === 'gangabeast' && (que === 'estado' || que === 'mudanza')))) return responder({ ok: false, error: 'No existe' }, 404);
+    const o = env.MARCA.get(env.MARCA.idFromName(marca), { locationHint: 'enam' });
+    try {
+      if (que === 'estado') return responder(await o.estado());
+      let p = Object.fromEntries(u.searchParams);
+      if (req.method === 'POST') { const t = await req.text(); if (t.length > 12e6) return responder({ ok: false, error: 'Muy grande' }, 413); try { p = JSON.parse(t) || {}; } catch { p = {}; } }
+      if (que === 'mudanza') return responder(await o.mudanza(p));
+      return new Response(await o.pedir(p), { headers: { ...CORS, 'content-type': 'application/json; charset=utf-8' } });
+    } catch (e) {
+      console.error(marca, p_a(e));
+      return responder({ ok: false, error: 'El servidor está ocupado, intenta de nuevo en unos segundos.' }, 500);
+    }
   },
 };
+const p_a = (e) => String(e && e.stack || e).slice(0, 500);

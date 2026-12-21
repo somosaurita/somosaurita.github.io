@@ -30,4 +30,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: npx --yes wrangler@4.176.0 deploy
+      - name: Abrir el código de las marcas
+        env:
+          CODIGO_DATOS: ${{ secrets.CODIGO_DATOS }}
+        run: openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:CODIGO_DATOS -in marcas.cifrado | tar -xz
+      - name: Probar
+        run: node pruebas/probar.mjs > /tmp/p.txt 2>&1 || { grep -E '^MAL|bien$' /tmp/p.txt; exit 1; }
+      - name: Publicar
+        run: npx --yes wrangler@4.176.0 deploy

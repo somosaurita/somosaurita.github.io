@@ -1,0 +1,52 @@
+// Comprueba, sin internet y con datos inventados, que lo de Google se comporta igual aquí: node pruebas/probar.mjs
+import { DatabaseSync } from 'node:sqlite';
+import { createHash } from 'node:crypto';
+import { google, formatDate } from '../src/google.js';
+import almacen from '../src/almacen.js';
+import aura from '../marcas/aura.js';
+import italiana from '../marcas/italiana.js';
+let n = 0, mal = 0;
+const ok = (x, q) => { n++; if (!x) { mal++; console.log('MAL   ' + q); } else console.log('bien  ' + q); };
+const sha = (s) => createHash('sha256').update(s).digest('hex');
+const base = () => { const d = new DatabaseSync(':memory:'); return { exec: (q, ...a) => { const s = d.prepare(q); let r = []; a = a.map((x) => x instanceof ArrayBuffer ? new Uint8Array(x) : x); if (/^\s*SELECT/i.test(q)) r = s.all(...a); else s.run(...a); return { toArray: () => r }; } }; };
+
+const f = new Date('2026-12-21T03:05:09Z');
+ok(formatDate(f, 'America/Caracas', 'yyyy-MM-dd HH:mm:ss') === '2026-12-20 23:05:09', 'la fecha es la de Venezuela');
+ok(formatDate(f, 'America/Caracas', 'dd/MM/yyyy hh:mm a') === '20/12/2026 11:05 PM' && formatDate(new Date('2026-12-21T04:00:00Z'), 'America/Caracas', 'h:mm a') === '12:00 AM', 'la hora con a. m. y p. m.');
+const g = google(base()), U = g.Utilities, c = g.CacheService.getScriptCache(), p = g.PropertiesService.getScriptProperties();
+ok(U.computeDigest('sha256', 'hola').map((x) => ((x + 256) % 256).toString(16).padStart(2, '0')).join('') === sha('hola'), 'la huella es la misma que en Google');
+ok(U.base64Decode('/9g=')[0] === -1 && U.base64Encode(U.newBlob(U.base64Decode('/9gA')).getBytes()) === '/9gA', 'las fotos conservan sus bytes');
+ok(U.ungzip(U.newBlob(U.base64Decode(U.base64Encode(U.gzip(U.newBlob('José ñ')).getBytes())))).getDataAsString('UTF-8') === 'José ñ', 'comprime y descomprime');
+c.put('a', 5, 60); c.put('b', 'x', -1); ok(c.get('a') === '5' && c.get('b') === null && Object.keys(c.getAll(['a', 'b', 'z'])).join() === 'a', 'la copia guardada vence');
+p.setProperties({ x: 1, y: 'dos' }); p.deleteProperty('y'); ok(p.getProperty('x') === '1' && p.getProperty('y') === null && JSON.stringify(p.getProperties()) === '{"x":"1"}' && g.PropertiesService.getUserProperties().getProperty('x') === null, 'las propiedades, separadas por sitio');
+const l1 = g.LockService.getScriptLock(), l2 = g.LockService.getScriptLock();
+ok(await l1.tryLock(10) && !(await l2.tryLock(80)) && (l1.releaseLock(), await l2.tryLock(10)), 'el candado deja pasar de a uno'); l2.releaseLock();
+
+// POS Gold inventado: contesta vacío y lleva la cuenta de lo que se le pide.
+const ga = google(base()), GBX = almacen(ga.PropertiesService.getScriptProperties(), ga.CacheService.getScriptCache());
+ok(GBX.nacer('uno', '{"m":3}') === 1 && GBX.nacer('uno', '{"m":4}') === 0 && GBX.nacer('dos', '{"m":3}') === -1 && GBX.nacer('dos', '{"m":4}') === 1, 'cada criatura es de una sola persona');
+const r0 = GBX.rev('uno'); ok(GBX.guardar('uno', '{"m":3,"x":1}', 1) === 2 && GBX.guardar('uno', '{"m":3}', 1) === 0 && GBX.rev('uno') !== r0 && JSON.parse(GBX.todo().gb_uno).x === 1, 'dos cambios a la vez no se pisan');
+const pedidos = []; let vence = false;
+globalThis.fetch = async (u, o) => { u = String(u); pedidos.push([o.method, u.replace(/\?.*/, '').split('/').pop(), o.headers.Authorization || '']);
+  if (u.includes('LoginJWTToken')) return Response.json({ Status: true, Token: 'jwt' + pedidos.length });
+  if (vence) { vence = false; return new Response('"vencido"', { status: 401 }); }
+  if (u.includes('FacturaApi/GetIndexData')) { const f = [{ Numero: 9, Fecha: '2026-12-20T00:00:00', Vendedor: u.includes('=112') ? 'LY' : 'RM', Tercero: 'CLIENTE INVENTADO', Total: 100, Terceroid: 5, estado: true }]; return Response.json({ Status: true, DatosFacturas: f, Facturas: f }); }
+  if (u.includes('GetProduct_V6')) return Response.json({ Status: true, Total: 1, TotalRegistros: 1, total: 1, Datos: [{ Codigo: 'P1', Descripcion: 'INVENTADO', Categoria: 'DEAR BODY', Disponible: 5, Precio: 10, CategoriaId: 60 }] });
+  if (u.includes('GetFormatoFactura?')) return Response.json({ Status: true, Base64: 'UERG' });
+  return Response.json({ Status: true, Datos: [], Data: [], edades: [{ terceroid: 5, Tercero: 'INVENTADO', saldo: 10 }], DatosFacturas: [], Facturas: [], DatosPedidos: [], Pedidos: [], Devoluciones: [], DatosDevolucion: [], Msj: '' }); };
+for (const [m, crear, llaves] of [['aura', aura, { HH_PANEL: 'clave2', HH_EQUIPO: 'clave1' }], ['italiana', italiana, { HH: 'clave2' }]]) {
+  const G = google(base(), { secretos: { POSGOLD_TOKEN_USER: 'u', POSGOLD_TOKEN_PASS: 'p' } }), x = crear({ ...G, GBX: Object.fromEntries(Object.keys(GBX).map((k) => [k, async (...a) => GBX[k](...a)])) });
+  for (const k in llaves) G.PropertiesService.getScriptProperties().setProperty(k, sha(llaves[k]));
+  const pide = (a, o) => { x.reiniciar(); return x.manejar({ t: 'clave2', a, ...o }); };
+  ok((await x.manejar({ t: 'mala', a: 'ping' })).ok === false && (await x.manejar({ a: 'datos' })).ok === false, m + ': sin la llave no contesta');
+  ok((await pide('ping')).ok, m + ': con la llave sí');
+  const d = await pide('datos'); ok(d.ok && d.inv && d.panel, m + ': arma los datos del panel' + (d.error ? ' · ' + d.error : ''));
+  const antes = pedidos.length; await pide('datos'); ok(pedidos.length === antes, m + ': la segunda vez sale de la copia guardada');
+  for (const [a, o] of [['vivo', { u: 'juanpablo' }], ['tareas', { u: 'juanpablo', op: 'ver' }], ['uso', { u: 'juanpablo' }], ['beast', { u: 'juanpablo' }], ['prod', {}], ['cuota', {}], ['ventas', { u: 'juanpablo', v: 'LY', m: '2026-12' }], ['desp', { u: 'juanpablo', op: 'ver' }]].concat(m === 'aura' ? [['logi', { u: 'juanpablo', op: 'ver' }]] : [['inv', {}], ['control', {}]])) {
+    const r = await pide(a, o); const s = JSON.stringify(r); ok(r && !/is not|undefined|Promise|await|null \(/.test(r.error || ''), m + ' · ' + a + ': ' + s.slice(0, 90)); ok(!s.includes('{"it":{}') , m + ' · ' + a + ' no deja nada a medias'); }
+  const w = []; const cw = console.warn, ce = console.error; console.warn = console.error = (...a) => w.push(a.join(' '));
+  for (const [t] of x.tareas.filter((t) => t[0] !== 'concLeer')) await x[t](); console.warn = cw; console.error = ce;
+  ok(!w.some((z) => /TypeError|ReferenceError|is not/.test(z)), m + ': las tareas automáticas corren' + (w.length ? ' · ' + w.join(' / ').slice(0, 300) : ''));
+}
+ok(pedidos.some((q) => q[0] === 'POST' && q[1] === 'LoginJWTToken') && pedidos.every((q) => q[0] === 'GET' || q[1] === 'LoginJWTToken'), 'solo consulta: nada se crea ni se cambia en POS Gold');
+console.log(n - mal + ' de ' + n + ' bien'); process.exit(mal ? 1 : 0);
