@@ -198,7 +198,9 @@ const JEFE = {
     if (!env.DIRUTA_ACCESO) return { conectado: false };
     const l = await viajes(env, desde, hasta);
     const { results } = await env.DB.prepare('SELECT viaje, pedidos FROM diruta WHERE viaje IN (SELECT value FROM json_each(?))').bind(JSON.stringify(l.map((x) => x.id))).all();
-    return { conectado: true, viajes: l, elegidos: Object.fromEntries(results.map((x) => [x.viaje, JSON.parse(x.pedidos)])) };
+    // Un número escrito en la ficha del pedido vale igual que uno elegido aquí.
+    const puestos = (await env.DB.prepare("SELECT viaje, marca, documento FROM pedidos WHERE documento<>'' AND viaje IN (SELECT value FROM json_each(?))").bind(JSON.stringify(l.map((x) => x.id))).all()).results;
+    return { conectado: true, puestos, viajes: l, elegidos: Object.fromEntries(results.map((x) => [x.viaje, JSON.parse(x.pedidos)])) };
   },
   'POST diruta-pasar': async (env, u, q, b) => {
     const fecha = dia(b.fecha);

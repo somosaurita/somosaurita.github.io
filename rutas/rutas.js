@@ -429,7 +429,7 @@
 
   /* ---------- DI RUTA ---------- */
   // Los pedidos los trae el servidor; de quién es cada uno se busca aquí, por el nombre del cliente, en lo que ya leen los paneles.
-  var V = null, elegidos2 = {}, gold = {}, goldFallo = [], goldYa = false, goldCuando = 0, turnoDi = 0, tels = {}, buscandoTel = false;
+  var V = null, elegidos2 = {}, puestos = [], gold = {}, goldFallo = [], goldYa = false, goldCuando = 0, turnoDi = 0, tels = {}, buscandoTel = false;
   var TIPOS = { OPLC: 135, OPLY: 115, OPYP: 136, OPGR: 85 };
   function diCaracas(ms) { return new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/Caracas' }); }
   async function leerViajes() {
@@ -439,7 +439,7 @@
     r = await R.pedir('diruta?desde=' + masDias(desde, -1) + '&hasta=' + masDias(hoy(), 1));
     if (mio !== turnoDi) return;
     if (!r.conectado) { V = null; $('di-estado').textContent = ''; $('di-lista').textContent = ''; $('di-lista').appendChild(el('li', 'Falta conectar DI RUTA. Hace falta un usuario administrador de LCDP para el sistema.', 'vacio')); return; }
-    V = r.viajes.filter(function (v) { return diCaracas(v.creado) >= desde || !/delivered|cancelled/.test(v.estado); }); elegidos2 = r.elegidos; pintarDiruta();
+    V = r.viajes.filter(function (v) { return diCaracas(v.creado) >= desde || !/delivered|cancelled/.test(v.estado); }); elegidos2 = r.elegidos; puestos = r.puestos || []; pintarDiruta();
   }
   async function leerGold() {
     var tiene = Object.keys(PANELES).filter(function (m) { return localStorage.getItem(PANELES[m].llave); });
@@ -498,14 +498,18 @@
     V.forEach(function (v) { u.appendChild(viaje(v, l)); });
   }
   function elegir(v, l) {
-    return R.pedir('diruta-elegir', { viaje: v.id, pedidos: l }).then(function () { if (l.length) elegidos2[v.id] = l; else delete elegidos2[v.id]; pintarDiruta(); }, falla);
+    return R.pedir('diruta-elegir', { viaje: v.id, pedidos: l }).then(function () { if (l.length) elegidos2[v.id] = l; else delete elegidos2[v.id]; puestos = puestos.filter(function (p) { return p.viaje !== v.id; }); pintarDiruta(); }, falla);
+  }
+  function puesto(v, l) {
+    var p = puestos.find(function (x) { return x.viaje === v.id; });
+    return p && p.documento.split('+').map(function (doc) { return l.find(function (g) { return g.m === p.marca && g.doc === doc; }) || { m: p.marca, doc: doc, c: v.cliente, v: goldYa ? '' : 'Buscando asesor…' }; });
   }
   function viaje(v, l) {
-    var li = el('li'), c = el('div', null, 'cabeza'), d = el('div'), suyo = elegidos2[v.id], x = suyo ? { tipo: 'uno', pedidos: suyo } : cruce(v, l), uno = x.tipo === 'uno';
+    var li = el('li'), c = el('div', null, 'cabeza'), d = el('div'), suyo = elegidos2[v.id] || puesto(v, l), x = suyo ? { tipo: 'uno', pedidos: suyo } : cruce(v, l), uno = x.tipo === 'uno';
     var hora2 = v.entregado ? 'Entregado el ' + cuando(v.entregado) : v.recogido ? 'Salió el ' + cuando(v.recogido) : 'Creado el ' + cuando(v.creado);
     d.append(el('b', v.cliente || 'Sin nombre'), el('small', [ESTADOS[v.estado] || v.estado, v.repartidor || 'Sin repartidor', hora2].join(' · ')));
     c.append(d);
-    if (suyo) c.appendChild(boton('Cambiar', function () { con(this, null, function () { return elegir(v, []); }); }));
+    if (suyo && (elegidos2[v.id] || cruce(v, l).tipo !== 'uno')) c.appendChild(boton('Cambiar', function () { con(this, null, function () { return elegir(v, []); }); }));
     li.appendChild(c);
     if (uno) x.pedidos.forEach(function (p) {
       var a = el('div', null, 'suyo');

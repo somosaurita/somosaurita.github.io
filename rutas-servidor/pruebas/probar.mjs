@@ -193,6 +193,8 @@ try {
   ok(z.v.a.estado === 'delivered' && z.v.a.entregado && z.v.a.documento === 'OPRD-77' && z.v.a.marca === 'aura', 'cuando se entrega allá, aquí también, con su número');
   await api('diruta-elegir', jp, { viaje: 'b', pedidos: [{ m: 'italiana', doc: 'OPLC-3' }, { m: 'italiana', doc: 'OPLC-4' }] });
   ok((await ver()).v.b.documento === 'OPLC-3+OPLC-4', 'al decir cuál salió, queda en su ficha');
+  await api('editar', jp, { id: z.v.a.id, documento: 'OPRD-78' }); await pasar();
+  ok((await api('diruta?desde=2026-12-18&hasta=2026-12-20', jp)).puestos.find((x) => x.viaje === 'a').documento === 'OPRD-78' && (await ver()).v.a.documento === 'OPRD-78', 'y lo que se escribe en la ficha vale en las dos pestañas');
 
   /* ---------- comentarios y acceso ---------- */
   const foto = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/yQALCAABAAEBAREA/8wABgAQEAX/2gAIAQEAAD8A0s8g/9k='.split(',')[1];
