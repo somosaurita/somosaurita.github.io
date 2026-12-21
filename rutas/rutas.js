@@ -90,8 +90,27 @@
     try {
       var r = await R.pedir('datos?fecha=' + f);
       if (mio !== turno) return;
-      D = r; pintar();
+      D = r; pintar(); alDia(f);
     } catch (e) { if (mio === turno) falla(e); }
+  }
+  // Los viajes de DI RUTA entran solos en su día. Como mucho una vez por minuto, y solo Juan Pablo.
+  var pasado = {}, yaBuscado = {};
+  async function alDia(f) {
+    if (!D.yo.jefe || f > hoy() || Date.now() - (pasado[f] || 0) < 55000) return;
+    pasado[f] = Date.now();
+    try {
+      if ((await R.pedir('diruta-pasar', { fecha: f })).cambios && f === $('fecha').value) await traer();
+      var faltan = D.pedidos.filter(function (p) { return p.viaje && !p.documento && !yaBuscado[p.viaje]; });
+      if (!faltan.length || f !== $('fecha').value) return;
+      if (!goldYa || Date.now() - goldCuando > 600000) await leerGold();
+      var l = todosGold(), q = [];
+      faltan.forEach(function (p) {
+        var x = cruce({ id: p.viaje, cliente: p.cliente, telefono: p.telefono, notas: p.notas, entregado: p.entregado }, l);
+        if (!goldFallo.length) yaBuscado[p.viaje] = 1;
+        if ((x.tipo === 'uno' || x.tipo === 'varios') && x.pedidos.every(function (y) { return y.m === x.pedidos[0].m; })) q.push({ viaje: p.viaje, marca: x.pedidos[0].m, documento: x.tipo === 'uno' ? x.pedidos.map(function (y) { return y.doc; }).join('+') : '' });
+      });
+      if (q.length && (await R.pedir('diruta-pasar', { fecha: f, quienes: q })).cambios && f === $('fecha').value) await traer();
+    } catch (e) { if (e.estado === 401) falla(e); else avisar(e.message); }
   }
   async function hacer(ruta, cuerpo) {
     try { var r = await R.pedir(ruta, cuerpo); await traer(); return r; }
@@ -180,7 +199,8 @@
     var li = el('li'), c = el('div', null, 'cabeza'), t = el('span', p.orden || '', 'turno'), d = el('div'), pie = el('div', null, 'pie'), r = quien(p.repartidor);
     if (r) t.style.background = color(r.id);
     d.append(el('b', (p.documento ? p.documento + ' · ' : '') + p.cliente), el('small', p.direccion || 'Sin dirección'));
-    var datos = [MARCAS[p.marca], FRANJAS[p.franja]];
+    var datos = [MARCAS[p.marca] || 'Sin marca', FRANJAS[p.franja]];
+    if (p.viaje) datos.push('DI RUTA');
     if (p.paquetes) datos.push(plural(p.paquetes, 'paquete', 'paquetes'));
     if (p.kg) datos.push(p.kg.toLocaleString('es-VE') + ' kg');
     if (p.cobrar) datos.push('Cobrar $' + (p.cobrar / 100).toLocaleString('es-VE', { minimumFractionDigits: 2 }));
@@ -197,13 +217,14 @@
     a.setAttribute('aria-label', 'Repartidor de ' + seNombra(p));
     a.appendChild(opcion('', 'Sin repartidor'));
     D.repartidores.forEach(function (x) { if (x.activo || x.id === p.repartidor) a.appendChild(opcion(x.id, x.nombre + (x.id === p.repartidor && p.fijo ? ' (a mano)' : ''))); });
-    a.value = p.repartidor || ''; a.disabled = salio;
+    a.value = p.repartidor || ''; a.disabled = salio || !!p.externo;
     a.addEventListener('change', function () { hacer('asignar', { id: p.id, repartidor: Number(a.value) || null }).then(function (x) { if (x && x.aviso) avisar(x.aviso); }); });
     s.setAttribute('aria-label', 'Estado de ' + seNombra(p));
     Object.keys(ESTADOS).forEach(function (k) { if (p.repartidor ? k !== 'pending' : k === 'pending' || k === 'cancelled') s.appendChild(opcion(k, ESTADOS[k])); });
-    s.value = p.estado;
+    s.value = p.estado; s.disabled = !!p.externo;
     s.addEventListener('change', function () { hacer('estado', { id: p.id, estado: s.value }); });
     pie.append(a, s, hilo);
+    if (p.viaje && !p.documento) pie.appendChild(boton('Decir cuál pedido es', function () { abrir('diruta'); }, 'falta'));
     li.append(c, pie);
     return li;
   }
@@ -408,7 +429,7 @@
 
   /* ---------- DI RUTA ---------- */
   // Los pedidos los trae el servidor; de quién es cada uno se busca aquí, por el nombre del cliente, en lo que ya leen los paneles.
-  var V = null, elegidos2 = {}, gold = {}, goldFallo = [], goldYa = false, turnoDi = 0, tels = {}, buscandoTel = false;
+  var V = null, elegidos2 = {}, gold = {}, goldFallo = [], goldYa = false, goldCuando = 0, turnoDi = 0, tels = {}, buscandoTel = false;
   var TIPOS = { OPLC: 135, OPLY: 115, OPYP: 136, OPGR: 85 };
   function diCaracas(ms) { return new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/Caracas' }); }
   async function leerViajes() {
@@ -439,7 +460,7 @@
         gold[m] = l;
       } catch (e) { goldFallo.push(e.message); }
     }));
-    goldYa = true;
+    goldYa = true; goldCuando = Date.now();
     if (V) { pintarDiruta(); telefonos(); }
   }
   function todosGold() { return [].concat(gold.aura || [], gold.italiana || []).map(function (p) { return Object.assign({ tel: tels[p.m + Cruce.clave(p)] }, p); }); }

@@ -4,7 +4,7 @@ name: Publicar servidor de Rutas
 on:
   push:
     branches: [main]
-    paths: ['rutas-servidor/**', '.github/workflows/rutas.yml']
+    paths: ['rutas-servidor/**', 'rutas/cruce.js', '.github/workflows/rutas.yml']
   workflow_dispatch:
 
 permissions:

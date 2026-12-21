@@ -174,6 +174,26 @@ try {
   await api('diruta-elegir', jp, { viaje: 'v1', pedidos: [] });
   ok(!(await di()).elegidos.v1 && (await api('diruta-elegir', jp, { viaje: 'v1', pedidos: [{ m: 'otra', doc: 'X' }] })).e === 400, 'y se puede cambiar');
 
+  // Los viajes entran solos en su día y se quedan al corriente.
+  VIAJES.length = 0;
+  const viaje = (id, o) => ({ id, status: 'picked_up', recipientName: 'Viaje ' + id, recipientPhone: '', recipientPhone2: null, address: 'Calle', addressNotes: null, timeSlot: 'morning', latitude: 10.5, longitude: -66.85, courier: { name: 'Jesus' }, createdAt: new Date('2026-12-19T13:00Z'), pickedUpAt: new Date('2026-12-19T13:05Z'), deliveredAt: null, ...o });
+  VIAJES.push(viaje('a'), viaje('b', { recipientName: 'Inventada', latitude: 10.47, longitude: -66.8 }), viaje('c', { status: 'pending', courier: null, pickedUpAt: null }), viaje('d', { courier: { name: 'Otro' }, status: 'delivered', deliveredAt: new Date('2026-12-19T15:00Z') }), viaje('e', { createdAt: new Date('2026-12-18T13:00Z') }));
+  await api('pedidos', jp, { pedidos: [{ marca: 'italiana', documento: '', fecha: '2026-12-19', cliente: 'IMPORTADORA INVENTADA, C.A.', lat: null, lng: null }] });
+  const pasar = (o) => api('diruta-pasar', jp, { fecha: '2026-12-19', ...o }), ver = async () => { const x = await api('datos?fecha=2026-12-19', jp); return { ...x, v: Object.fromEntries(x.pedidos.map((p) => [p.viaje, p])) }; };
+  await pasar(); let z = await ver();
+  ok(z.pedidos.length === 4 && z.v.b.cliente.startsWith('IMPORTADORA') && z.v.b.lat === 10.47, 'los viajes del día entran solos, sin repetir el que ya estaba');
+  ok(z.v.a.repartidor === 1 && z.v.a.estado === 'picked_up' && z.v.a.recogido === Date.parse('2026-12-19T13:05Z') && z.rutas.some((x) => x.repartidor === 1 && x.km > 0), 'con su repartidor, su hora real y su ruta');
+  ok(z.repartidores.some((x) => x.nombre === 'Otro' && !x.activo) && z.v.c.repartidor === null, 'quien no estaba en Equipo se agrega sin entrar al reparto');
+  ok((await pasar()).cambios === 0, 'si nada cambió, no toca nada');
+  ok((await api('estado', jp, { id: z.v.a.id, estado: 'delivered' })).e === 409 && (await api('asignar', jp, { id: z.v.a.id, repartidor: 2 })).e === 409, 'lo que maneja DI RUTA no se cambia aquí');
+  await api('asignar', jp, { id: z.v.c.id, repartidor: 2 }); await pasar();
+  ok((await ver()).v.c.repartidor === 2, 'lo que DI RUTA no ha asignado sí se puede asignar aquí');
+  VIAJES[0].status = 'delivered'; VIAJES[0].deliveredAt = new Date('2026-12-19T16:00Z');
+  await pasar({ quienes: [{ viaje: 'a', marca: 'aura', documento: 'OPRD-77' }, { viaje: 'b', marca: 'italiana', documento: '' }] }); z = await ver();
+  ok(z.v.a.estado === 'delivered' && z.v.a.entregado && z.v.a.documento === 'OPRD-77' && z.v.a.marca === 'aura', 'cuando se entrega allá, aquí también, con su número');
+  await api('diruta-elegir', jp, { viaje: 'b', pedidos: [{ m: 'italiana', doc: 'OPLC-3' }, { m: 'italiana', doc: 'OPLC-4' }] });
+  ok((await ver()).v.b.documento === 'OPLC-3+OPLC-4', 'al decir cuál salió, queda en su ficha');
+
   /* ---------- comentarios y acceso ---------- */
   const foto = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/yQALCAABAAEBAREA/8wABgAQEAX/2gAIAQEAAD8A0s8g/9k='.split(',')[1];
   const enlace = (await api('acceso', jp, { nombre: 'María' })).enlace, codigo = enlace.split('=')[1];
@@ -182,7 +202,7 @@ try {
   ok(ma && (await api('aceptar', '', { codigo })).e === 404, 'el enlace sirve una sola vez');
   const suyo = await api('datos?fecha=' + HOY, ma);
   ok(!suyo.yo.jefe && suyo.pedidos.length && !JSON.stringify(suyo).match(/telefono|cobrar|"km"|personas|bodega/), 'quien comenta no ve teléfonos, montos ni kilómetros');
-  const cerradas = ['repartir', 'asignar', 'estado', 'editar', 'pedidos', 'mover', 'libre', 'repartidor', 'bodega', 'acceso', 'enlace', 'quitar', 'diruta-elegir'];
+  const cerradas = ['repartir', 'asignar', 'estado', 'editar', 'pedidos', 'mover', 'libre', 'repartidor', 'bodega', 'acceso', 'enlace', 'quitar', 'diruta-elegir', 'diruta-pasar'];
   ok((await Promise.all(cerradas.map((x) => api(x, ma, { fecha: HOY })))).every((x) => x.e === 403) && (await api('mes?mes=2026-12', ma)).e === 403 && (await api('documentos', ma)).e === 403 && (await api('diruta?desde=' + HOY + '&hasta=' + HOY, ma)).e === 403, 'ni puede cambiar nada');
   ok((await api('comentar', ma, { pedido: uno.id, texto: 'Llegó una caja abierta', fotos: [foto, foto] })).id, 'deja una nota con dos fotos');
   ok((await api('comentar', ma, { texto: '' })).e === 400 && (await api('comentar', ma, { fotos: [Buffer.from('<script>').toString('base64')] })).e === 400 && (await api('comentar', ma, { texto: 'x', pedido: 9999 })).e === 404, 'rechaza comentarios vacíos y archivos que no son fotos');

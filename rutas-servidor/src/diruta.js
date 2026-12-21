@@ -69,7 +69,7 @@ export async function viajes(env, desde, hasta) {
     if (!d.deliveries.length || l.length >= d.count) break;
   }
   return l.map((p) => ({
-    id: p.id, estado: p.status, cliente: p.recipientName || '', telefono: [p.recipientPhone, p.recipientPhone2].filter(Boolean).join(' / '), direccion: p.address || '',
+    id: p.id, estado: p.status, franja: p.timeSlot || '', cliente: p.recipientName || '', telefono: [p.recipientPhone, p.recipientPhone2].filter(Boolean).join(' / '), direccion: p.address || '', lat: p.latitude ?? null, lng: p.longitude ?? null,
     notas: [p.addressNotes, p.pickupAddressNotes, p.pickupNote, p.deliveryNote].filter(Boolean).join(' '), repartidor: p.courier ? p.courier.name || p.courier.email || '' : '',
     creado: Date.parse(p.createdAt) || null, recogido: Date.parse(p.pickedUpAt) || null, entregado: Date.parse(p.deliveredAt) || null,
   })).sort((a, b) => b.creado - a.creado);
