@@ -60,6 +60,7 @@ export class Marca extends DurableObject {
     if (!h || h.length !== y.length || !timingSafeEqual(h, y)) return { ok: false, error: 'Sin acceso' };
     if (b.op === 'traer') {
       const P = this.g.PropertiesService, d = b.sitio === 'user' ? P.getUserProperties() : P.getScriptProperties();
+      if (b.vaciar) this.ctx.storage.sql.exec('DELETE FROM cache');
       if (b.vaciar) this.ctx.storage.sql.exec("DELETE FROM props WHERE sitio=? AND k<>'MOTOR' AND k<>'CONC_LLAVE'", b.sitio === 'user' ? 'user' : 'script');
       d.setProperties(b.datos);
       return { ok: true, n: Object.keys(b.datos).length };
