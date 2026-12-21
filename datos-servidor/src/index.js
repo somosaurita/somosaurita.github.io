@@ -59,6 +59,8 @@ export class Marca extends DurableObject {
     const H = this.nombre === 'italiana' ? this.env.MUDANZA_ITALIANA : this.env.MUDANZA_AURA, h = H && Buffer.from(H), y = Buffer.from(huella(b.llave));
     if (!h || h.length !== y.length || !timingSafeEqual(h, y)) return { ok: false, error: 'Sin acceso' };
     if (b.op === 'traer') {
+      const g = this.env.MARCA.get(this.env.MARCA.idFromName('aura'));
+      if (this.encendida() || (this.nombre === 'gangabeast' && (await g.estado()).motor)) return { ok: false, error: 'Ya está encendido: no se pisa con la copia de Google.' };
       const P = this.g.PropertiesService, d = b.sitio === 'user' ? P.getUserProperties() : P.getScriptProperties();
       if (b.vaciar) this.ctx.storage.sql.exec('DELETE FROM cache');
       if (b.vaciar) this.ctx.storage.sql.exec("DELETE FROM props WHERE sitio=? AND k<>'MOTOR' AND k<>'CONC_LLAVE'", b.sitio === 'user' ? 'user' : 'script');
