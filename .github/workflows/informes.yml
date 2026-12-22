@@ -1,0 +1,48 @@
+name: Publicar Informes
+
+# Sube informes-servidor/ a Cloudflare, con su propia base. Usa las mismas claves de Cloudflare que el CRM.
+on:
+  push:
+    branches: [main]
+    paths: ['informes-servidor/**', '.github/workflows/informes.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: informes
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: informes-servidor
+    env:
+      WRANGLER: npx --yes wrangler@4.176.0
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Probar
+        run: node pruebas/probar.mjs
+
+      - name: Publicar
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          base() { $WRANGLER d1 list --json | jq -r '.[] | select(.name=="aurita-informes") | .uuid'; }
+          ID=$(base)
+          if [ -z "$ID" ]; then $WRANGLER d1 create aurita-informes; ID=$(base); fi
+          test -n "$ID"
+          sed -i "s/PENDIENTE/$ID/" wrangler.jsonc
+          $WRANGLER d1 migrations apply aurita-informes --remote
+          $WRANGLER deploy

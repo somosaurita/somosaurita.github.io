@@ -390,7 +390,7 @@
     frasco: 'M10 3h4v4h-4zM8 10a3 3 0 0 1 3-3h2a3 3 0 0 1 3 3l1 1v8a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-8zM7 14h10',
     chat: 'M4 5h16v11H10l-5 4v-4H4zM8 9h8M8 12h5',
     recibo: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
-    barras: 'M4 20h16M7 20v-6M12 20V5M17 20v-9',
+    barras: 'M4 20h16M7 20v-6M12 20V5M17 20v-9', informe: 'M6 3h8l4 4v14H6zM14 3v4h4M9 17v-3M12 17v-6M15 17v-4',
     ruta: 'M4 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0M16 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M8 18h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7',
     menu: 'M4 7h16M4 12h16M4 17h10'
   };
@@ -399,7 +399,7 @@
     ['Productos', ['inventario', 'catalogo']],
     ['Equipo', ['tareas', 'coach', 'gangabeast', 'biblio', 'capacitacion']]
   ];
-  var SUELTAS = { '': 'resumen', logistica: 'camion', despachos: 'camion', general: 'resumen', aura: 'tienda', italiana: 'frasco', crm: 'chat', conciliacion: 'recibo', rutas: 'ruta', visitas: 'barras' };
+  var SUELTAS = { '': 'resumen', logistica: 'camion', despachos: 'camion', general: 'resumen', aura: 'tienda', italiana: 'frasco', crm: 'chat', conciliacion: 'recibo', rutas: 'ruta', visitas: 'barras', informes: 'informe' };
   var ANGOSTO = 'hub_menu_angosto', actual = '', grupoAbierto = null, firmaLado = '';
   var telefono = window.matchMedia('(max-width:760px)');
 
@@ -505,6 +505,7 @@
     if (hayCrm && IDS.some(tiene)) r.push(['CRM', abrirCrm, { aqui: actual === 'crm', cuenta: urgente ? (urgente > 99 ? '99+' : String(urgente)) : '' }, 'crm']);
     if (veConc()) r.push(['Conciliación', abrirConc, { aqui: actual === 'conciliacion' }, 'conciliacion']);
     if (veRutas()) r.push(['Rutas', abrirRutas, { aqui: actual === 'rutas' }, 'rutas']);
+    if (veInformes()) r.push(['Informes', abrirInformes, { aqui: actual === 'informes' }, 'informes']);
     if (veVisitas()) r.push(['Visitas de AURA', abrirVisitas, { aqui: actual === 'visitas' }, 'visitas']);
     return r;
   }
@@ -601,7 +602,7 @@
     if (actual !== id) { limpiarBusca(); actual = id; firmaLado = ''; grupoAbierto = null; }
     var b = $('b-lugar'), yo = como ? como.n : localStorage.getItem('ita_eq_n') || localStorage.getItem(YO) || '', u = $('b-yo');
     b.innerHTML = '<span></span>' + (lugares().length > 1 ? FL : '');
-    b.firstChild.textContent = MARCAS[id] ? MARCAS[id][telefono.matches ? 'corto' : 'nombre'] : { general: 'General', crm: 'CRM', conciliacion: 'Conciliación', rutas: 'Rutas', visitas: 'Visitas de AURA' }[id];
+    b.firstChild.textContent = MARCAS[id] ? MARCAS[id][telefono.matches ? 'corto' : 'nombre'] : { general: 'General', crm: 'CRM', conciliacion: 'Conciliación', rutas: 'Rutas', visitas: 'Visitas de AURA', informes: 'Informes' }[id];
     u.innerHTML = '<span class="cara"></span><span></span>' + FL;
     u.firstChild.textContent = yo.charAt(0);
     u.children[1].textContent = yo;
@@ -784,6 +785,9 @@
   function veRutas() { return hayRutas && puedeRutas(); }
   function abrirRutas() { mostrarMarco('rutas', 'Rutas', 'rutas/?v=' + Date.now()); }
 
+  // Informes es solo de Juan Pablo y Miller. Los números los cuida el servidor.
+  function veInformes() { return (!como || Conc.deCasa(como.u)) && Conc.deCasa(localStorage.getItem(YO) || ''); }
+  function abrirInformes() { mostrarMarco('informes', 'Informes', 'informes/?v=' + Date.now()); }
   // Las visitas de la web son solo de Juan Pablo. Los números los cuida el servidor.
   function veVisitas() { return (!como || Rutas.es(como.u)) && Rutas.es(localStorage.getItem(YO) || ''); }
   function abrirVisitas() { mostrarMarco('visitas', 'Visitas de AURA', 'visitas/?v=' + Date.now()); }
@@ -800,6 +804,7 @@
     if (antes === 'conciliacion' && puedeConc()) return abrirConc();
     if (antes === 'rutas' && puedeRutas()) return abrirRutas();
     if (antes === 'visitas' && veVisitas()) return abrirVisitas();
+    if (antes === 'informes' && veInformes()) return abrirInformes();
     // Con una sola marca no hay nada que elegir.
     if (con.length === 1 && !faltan().length) abrirPanel(con[0]); else abrirGeneral();
   }

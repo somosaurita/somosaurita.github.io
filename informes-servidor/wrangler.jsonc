@@ -1,0 +1,19 @@
+{
+  "name": "aurita-informes",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  // Base propia: solo guarda los informes ya hechos. El flujo de GitHub la crea la primera vez y pone aquí su número.
+  "d1_databases": [{ "binding": "DB", "database_name": "aurita-informes", "database_id": "PENDIENTE", "migrations_dir": "migraciones" }],
+  "services": [
+    // Dice de quién es la sesión y trae los cobros. Aquí no se guardan claves.
+    { "binding": "CONC", "service": "aurita-conciliacion" },
+    // Puertas internas de solo lectura de los demás servidores.
+    { "binding": "DATOS", "service": "aurita-datos", "entrypoint": "ParaInformes" },
+    { "binding": "CRM", "service": "aurita-crm", "entrypoint": "ParaInformes" },
+    { "binding": "WEB", "service": "aurita-medidor", "entrypoint": "ParaInformes" },
+    { "binding": "RUTAS", "service": "aurita-rutas", "entrypoint": "ParaInformes" }
+  ],
+  "vars": { "ORIGEN": "https://somosaurita.github.io" }
+}
