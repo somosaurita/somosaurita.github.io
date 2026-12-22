@@ -57,6 +57,30 @@ const PUENTE = '<script>(' + function (base, crm) {
       .then(function (r) { return r.ok ? r.json() : Promise.reject(new Error('sin sesión')); })
       .then(function (j) { P.call(localStorage, 'aurita_crm_llave', j.llave); return j.llave; });
   }
+  // El panel contestaba con una frase fija apenas oía «venta», «meta» o «cobrar». Ahora esa cuenta es un dato para la IA, que contesta lo que de verdad se preguntó.
+  // Si el panel cambia y un trozo ya no está, no se toca nada: sigue contestando como antes.
+  window.__asis = function (h) {
+    var hechos = function (q, R) {
+      var l = [], v = {}, mete = function (t) { if (t && !v[t]) { v[t] = 1; l.push('- ' + t); } };
+            ['cuanto vendi hoy', 'cuanto vendi ayer', 'cuanto vendi esta semana', 'cuanto vendi este mes', 'cuanto falta para la meta', 'a quien le escribo hoy', 'quien debe mas'].forEach(function (x) { try { var r = local(x); mete(r && r.t); } catch (e) {} });
+      return (R ? '\n\nLO QUE ENCONTRÓ EL BUSCADOR POR PALABRAS SUELTAS (si no viene al caso, ignóralo y no lo menciones): ' + R.t : '') + '\n\nCUENTAS EXACTAS DEL PANEL AHORA MISMO (úsalas solo si la pregunta las necesita):\n' + l.join('\n') +
+        '\n\nCÓMO CONTESTAS:\n- Contesta exactamente lo que se acaba de preguntar. Si piden un consejo, una idea, un mensaje o una explicación, da eso, no el total vendido ni la meta.' +
+        '\n- No repitas una respuesta anterior de esta conversación. Si insisten o preguntan «¿y entonces?», avanza: da otro ángulo, un dato nuevo o el paso siguiente.' +
+        '\n- Sé concreto: usa nombres y montos de los datos cuando ayuden a lo que se preguntó.' +
+        '\n- Si te saludan o conversan, conversa. Si la pregunta no se entiende, pide que la aclaren.' +
+        '\n- Las cifras, los clientes, los horarios y las promesas de despacho salen solo de lo que está arriba. Si no está, di que no lo tienes.';
+    };
+    var pares = [
+      ["if(R){HXH.push({r:'ia',t:R.t,a:R.a,s:R.s});", "if(/^(hola|epa|hey|saludos|gracias|que tal|como estas|buen[oa]s)( (hola|que tal|como estas?|como te va|buen[oa]s|dias|tardes|noches|gracias|mi|amigo|pana|muchas))*$/.test(sinAc(q).replace(/[^a-z ]/g,' ').replace(/ +/g,' ').trim()))R=null;if(R&&(SUG.includes(q)||/foto|anaquel|estante/.test(sinAc(q)))){HXH.push({r:'ia',t:R.t,a:R.a,s:R.s});"],
+      ["const sis=(typeof sisFull==='function'?sisFull():'')", "const sis=(typeof SIS==='string'?SIS.split('FORMATO:')[0]:'')"],
+      ["PRODUCTOS QUE COINCIDEN CON LA PREGUNTA:\\n'+P:'')", "PRODUCTOS QUE COINCIDEN CON LA PREGUNTA:\\n'+P:'')+(" + hechos + ")(q,R)"],
+      ["yo.s='Respuesta de la IA';", "yo.s='Respuesta de la IA';if(R)yo.a=R.a;"],
+      ["catch(e){yo.t=e.message||'No pude responder.';pintarChat()}};", "catch(e){yo.t=R?R.t:e.message||'No pude responder.';if(R)yo.a=R.a;pintarChat()}};"]
+    ];
+    var falta = pares.filter(function (p) { return h.split(p[0]).length !== 2; });
+    if (falta.length) { console.warn('asistente: el panel cambió', falta.map(function (p) { return p[0]; })); return h; }
+    return pares.reduce(function (t, p) { return t.split(p[0]).join(p[1]); }, h);
+  };
   // Recibe la pregunta tal como el panel se la mandaba a Gemini y devuelve la respuesta con la misma forma.
   function asistente(w, cuerpo) {
     var b = JSON.parse(cuerpo), texto = function (x) { return ((x && x.parts) || []).map(function (p) { return p.text || ''; }).join(''); };
@@ -106,7 +130,10 @@ const PUENTE = '<script>(' + function (base, crm) {
         // Si Cloudflare no contesta o se acabó su parte del día, la pregunta sigue a Gemini como antes.
         if (/generativelanguage\.googleapis\.com/.test(String((u && u.url) || u)) && o && typeof o.body === 'string' && o.body.indexOf('VOZ DEL PANEL') >= 0) {
           var args = arguments;
-          return asistente(w, o.body).catch(function (e) { console.warn('asistente', e.message); return pedir.apply(w, args); });
+          return asistente(w, o.body).catch(function (e) { console.warn('asistente', e.message); return pedir.apply(w, args); }).then(function (r) {
+            // Gemini saturado: un segundo intento antes de rendirse.
+            return r.status !== 503 ? r : new Promise(function (ya) { setTimeout(ya, 1500); }).then(function () { return pedir.apply(w, args); });
+          });
         }
         var m = /script\.google\.com\/macros\/s\/(AKfycbyIYV|AKfycbxA6yQ7)/.exec(String((u && u.url) || u)), no = m && como && freno(String(u), o);
         if (no) return Promise.resolve(new w.Response(JSON.stringify(no), { headers: { 'content-type': 'application/json' } }));
@@ -138,7 +165,7 @@ function armarAura(html) {
     '<!doctype html><html lang="es"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<meta name="robots" content="noindex,nofollow"><title>AURA equipo</title>' + PUENTE + '</head><body>\n' +
-    partes.map((p) => '<script>' + p + '</script>').join('\n') +
+    partes.map((p) => '<script>' + p.replace('function escribir(h){var d=f.contentDocument;', 'function escribir(h){h=window.__asis?window.__asis(h):h;var d=f.contentDocument;') + '</script>').join('\n') +
     '\n</body></html>';
   return { pagina, usuarios: leerUsuarios(login, 'AURA') };
 }
@@ -147,6 +174,7 @@ function armarItaliana(html) {
   exigir(html.includes('ita_eq_k'), 'Italiana: no encontré el acceso del panel');
   exigir(/<head[^>]*>/.test(html), 'Italiana: no encontré la cabecera');
   const pagina = html
+    .replace('document.open();document.write(h);document.close()', 'h=window.__asis?window.__asis(h):h;document.open();document.write(h);document.close()')
     .replace(/<head[^>]*>/, (x) => x + PUENTE)
     .replace(/<script id="wix-site-script"[\s\S]*?<\/script>/, '')
     .replace(/<script src="\/js\/limpia\.js"><\/script>/, '')

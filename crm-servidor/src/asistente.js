@@ -6,6 +6,8 @@ import { MODELO, TOPE, gastado, pensar, sumarUso } from './oportunidades.js';
 
 export const TOPE_ASISTENTE = 1500;
 const clave = () => 'asistente_' + hoy();
+// Si el contexto es larguísimo se quita del medio: al final van la personalidad, los datos del día y las reglas.
+export const recortar = (s) => (s.length <= 24000 ? s : s.slice(0, 5000) + '\n…\n' + s.slice(-19000));
 export const usado = async (env) => Number((await env.DB.prepare('SELECT valor FROM ajustes WHERE clave=?').bind(clave()).first())?.valor || 0);
 
 /** Une los turnos seguidos de la misma persona y empieza siempre por quien pregunta. */
@@ -21,11 +23,11 @@ export function charla(mensajes) {
 
 export async function responder(env, b) {
   exigir(env.AI || env.IA_URL, 503, 'La IA no está disponible ahora.');
-  const sistema = String(b.sistema || '').slice(0, 16000), l = charla(b.mensajes);
+  const sistema = recortar(String(b.sistema || '')), l = charla(b.mensajes);
   exigir(sistema && l.length && l.at(-1).role === 'user', 400, 'Falta la pregunta.');
   const [todo, mio] = await Promise.all([gastado(env), usado(env)]);
   exigir(todo.neuronas < TOPE && mio < TOPE_ASISTENTE, 429, 'El asistente ya usó su parte de hoy. Vuelve a las 8 de la noche.');
-  const r = await pensar(env, MODELO, [{ role: 'system', content: sistema }, ...l], { max_tokens: 300, temperature: 0.3 }).catch((e) => { console.error('asistente', e.message); });
+  const r = await pensar(env, MODELO, [{ role: 'system', content: sistema }, ...l], { max_tokens: 300, temperature: 0.6 }).catch((e) => { console.error('asistente', e.message); });
   exigir(r && r.texto.trim(), 503, 'La IA no está disponible ahora.');
   await Promise.all([
     sumarUso(env, r.neuronas, 0),

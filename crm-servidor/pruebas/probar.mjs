@@ -448,6 +448,8 @@ try {
     ok(r.e === 200 && r.j.texto === 'Hola, soy Blade.', 'el asistente contesta aunque la persona no tenga chats en el CRM');
     const m = asistidas.at(-1); ok(m.length === 2 && m[1].role === 'user' && m[1].content === '¿Cuánto vendí?\nhoy', 'empieza por la pregunta y une lo que dijo seguido');
     ok((await api(delJefe, 'GET', 'oportunidades')).j.hoy.neuronas > antes, 'lo que gasta cuenta para el tope del día');
+    await api(delDoble, 'POST', 'asistente', { sistema: 'VOZ DEL PANEL' + 'x'.repeat(60000) + 'REGLAS AL FINAL', mensajes: [{ rol: 'yo', texto: 'hola' }] });
+    ok(asistidas.at(-1)[0].content.endsWith('REGLAS AL FINAL') && asistidas.at(-1)[0].content.length < 24100, 'si el contexto es muy largo no pierde las reglas ni los datos del final');
     ok((await pide(delDoble, [])).e === 400 && (await fetch(S + '/api/asistente', { method: 'POST', body: '{}' })).status === 401, 'sin pregunta o sin sesión no gasta');
   }
   await api(delJefe, 'POST', 'ficha', { id: turnos[0].id, asignado: 'doble' });
