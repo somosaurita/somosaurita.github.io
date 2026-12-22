@@ -10,10 +10,9 @@ const diaDe = (ms) => new Date(ms - 4 * 3600000).toISOString().slice(0, 10);
 export const sinDatos = (x, n) => String(x ?? '').replace(/\S+@\S+/g, '…').replace(/\+?\d[\d\s.-]{6,}\d/g, '…').replace(/\s+/g, ' ').trim().slice(0, n);
 const entero = (x, tope) => Math.min(tope, Math.max(0, Math.round(Number(x) || 0)));
 
-async function anotar(req, env) {
+async function anotar(req, t, env) {
   if (!env.TIENDA.split(',').includes(req.headers.get('origin'))) return;
   if (ROBOT.test(req.headers.get('user-agent') || 'bot')) return;
-  const t = await req.text();
   if (t.length > 12000) return;
   let b; try { b = JSON.parse(t); } catch { return; }
   if (!b || !/^[a-z0-9-]{12,40}$/.test(b.v || '')) return;
@@ -77,7 +76,12 @@ export default {
   async fetch(req, env, ctx) {
     const { pathname, searchParams } = new URL(req.url);
     // La tienda no espera respuesta: si esto falla, a la clienta no le pasa nada.
-    if (pathname === '/v' && req.method === 'POST') { const copia = req.clone(); ctx.waitUntil(anotar(copia, env).catch((e) => console.error(e.stack))); return new Response(null, { status: 204 }); }
+    if (pathname === '/v' && req.method === 'POST') {
+      // El cuerpo se lee antes de contestar: en Cloudflare, después de la respuesta ya no se puede leer.
+      const t = await req.text().catch(() => '');
+      ctx.waitUntil(anotar(req, t, env).catch((e) => console.error(e.stack)));
+      return new Response(null, { status: 204 });
+    }
     const headers = { 'access-control-allow-origin': env.ORIGEN, 'access-control-allow-headers': 'authorization', 'access-control-max-age': '86400', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
     try {
