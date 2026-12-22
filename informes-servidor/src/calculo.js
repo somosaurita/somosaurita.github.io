@@ -9,7 +9,7 @@ const agrupar = (l, clave, f) => { const g = new Map(); for (const x of l) { con
 const en = (l, a, b) => l.filter((x) => x[0] >= a && x[0] <= b);
 
 // Mostrador, consumo interno y las propias empresas no son un cliente que se pueda recuperar.
-const CASA = /ITALIANA DE FRAGANCIAS|AURA MARKET|CONSUMIDOR FINAL|CLIENTE (GENERAL|CONTADO)|MOSTRADOR|VENTAS? DE CONTADO/i;
+const CASA = /ITALIANA DE FRAGANCIAS|AURA MARKET|CONSUMIDOR FINAL|CLIENTE (GENERAL|CONTADO)|MOSTRADOR|SHOWROOM|VENTAS? DE CONTADO/i;
 
 function vendido(D, a, b) {
   const N = en(D.notas, a, b), V = en(D.dev, a, b), bruto = suma(N, (x) => x[5]), dev = suma(V, (x) => x[2]);
