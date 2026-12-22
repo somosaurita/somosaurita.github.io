@@ -7,13 +7,14 @@ permissions:
 jobs:
   medir:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 12
+    timeout-minutes: 6
     strategy:
       fail-fast: false
       matrix:
-        modelo: ['gemma3:1b', 'qwen2.5:3b', 'gemma3:4b', 'gemma4:e2b']
+        modelo: ['gemma3:4b', 'gemma4:e2b', 'gemma4:e4b', 'qwen3.5:2b', 'qwen3.5:4b']
     steps:
       - run: curl -fsSL https://ollama.com/install.sh | sh
+      - run: for i in $(seq 30); do curl -sf http://127.0.0.1:11434/api/version && break; sleep 1; done
       - run: ollama pull ${{ matrix.modelo }}
       - run: |
           cat > m.py <<'P'
@@ -37,6 +38,6 @@ jobs:
               print('RES',M,'| total s',round(time.time()-t,1),'| lee',r.get('prompt_eval_count'),'a',n('prompt_eval_count','prompt_eval_duration'),'/s | escribe',r.get('eval_count'),'a',n('eval_count','eval_duration'),'/s |',q,'=>',r['message']['content'].replace('\n',' '),flush=True)
           p(hechos,'Hola')
           for q in ['Dame un consejo para vender más hoy','¿Cuánto falta para la meta y cómo llegamos?','¿Quién me debe más y qué le digo?','¿A qué hora sale el despacho?']: p(hechos,q)
-          p('Ficha.\n'+relleno+hechos,'¿Cuánto vendimos ayer?')
+          p(hechos,'Escríbeme un mensaje corto para cobrarle al que más debe')
           P
           python3 m.py; nproc; lscpu | grep 'Model name'
