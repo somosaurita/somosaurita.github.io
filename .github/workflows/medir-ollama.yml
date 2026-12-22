@@ -1,0 +1,42 @@
+name: Medir Ollama
+on:
+  push:
+    branches: [prueba-ollama]
+permissions:
+  contents: read
+jobs:
+  medir:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        modelo: ['gemma3:1b', 'qwen2.5:3b', 'gemma3:4b', 'gemma4:e2b']
+    steps:
+      - run: curl -fsSL https://ollama.com/install.sh | sh
+      - run: ollama pull ${{ matrix.modelo }}
+      - run: |
+          cat > m.py <<'P'
+          import json,time,urllib.request
+          M='${{ matrix.modelo }}'
+          hechos="""Eres Blade, asistente de un equipo que vende perfumes al mayor en Caracas. Contestas en español, en maximo 3 frases, solo con estos datos. Si no esta, di que no lo tienes.
+          - Hoy el equipo lleva $1.500 en 10 notas.
+          - Ayer vendio $9.200 en 21 notas.
+          - Meta del mes $300.000, van $230.000, faltan $70.000, 9 dias habiles, $7.777 por dia.
+          - Les toca reponer: Cliente Uno, Cliente Dos, Cliente Tres.
+          - Mas de 30 dias sin comprar: Cliente Cuatro, Cliente Cinco.
+          - Quien mas debe vencido: Cliente Seis, $12.400.
+          """
+          relleno="".join(f"- Producto de prueba {i}: perfume de 100 ml, precio {i+3} dolares, {i*7} unidades.\n" for i in range(150))
+          def p(sis,q):
+              d=json.dumps(dict(model=M,stream=False,think=False,options=dict(num_thread=2,num_ctx=8192,num_predict=120,temperature=.5),messages=[dict(role='system',content=sis),dict(role='user',content=q)])).encode()
+              t=time.time()
+              try: r=json.load(urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:11434/api/chat',d,{'content-type':'application/json'}),timeout=280))
+              except Exception as e: print('RES',M,'ERROR',e, getattr(e,'read',lambda:b'')()[:200]);return
+              n=lambda a,b:round(r.get(a,0)/max(r.get(b,1),1)*1e9,1)
+              print('RES',M,'| total s',round(time.time()-t,1),'| lee',r.get('prompt_eval_count'),'a',n('prompt_eval_count','prompt_eval_duration'),'/s | escribe',r.get('eval_count'),'a',n('eval_count','eval_duration'),'/s |',q,'=>',r['message']['content'].replace('\n',' '),flush=True)
+          p(hechos,'Hola')
+          for q in ['Dame un consejo para vender más hoy','¿Cuánto falta para la meta y cómo llegamos?','¿Quién me debe más y qué le digo?','¿A qué hora sale el despacho?']: p(hechos,q)
+          p('Ficha.\n'+relleno+hechos,'¿Cuánto vendimos ayer?')
+          P
+          python3 m.py; nproc; lscpu | grep 'Model name'
