@@ -95,7 +95,8 @@ window.Ceniza = (function () {
     'html{color-scheme:light;background:' + PAGINA + '!important;scrollbar-width:thin;scrollbar-color:#a3978a transparent}' +
     'body{background:' + PAGINA + '!important}' +
     // La navegación, los avisos y la salida están en el botón único del hub.
-    '#sxnav,body.sx .mbar,#hxfab,footer.band{display:none!important}' +
+    '#sxnav,body.sx .mbar,footer.band{display:none!important}' +
+    '#hxfab{display:block!important;position:fixed!important;left:-300px!important;top:0!important;right:auto!important;bottom:auto!important;width:66px!important;height:66px!important;transform:none!important;opacity:0!important;pointer-events:none!important}' +
     'body.sx{padding:0!important}' +
     'section.band{padding:2px 14px 48px!important}section.band>.in{max-width:none!important;width:auto!important}' +
     'section.band:not(#gangabeast) svg,.cz-dib{filter:grayscale(1)}' +

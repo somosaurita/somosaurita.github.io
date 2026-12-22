@@ -35,7 +35,7 @@ for (const [u, clave, marcas] of [['vendeaura', 'clave-aura', ['aura']], ['vende
   }
 
 /* ---------- redes de mentira ---------- */
-const pedidos = [], chats = {}, preguntas = [], borradores = [];
+const pedidos = [], chats = {}, preguntas = [], borradores = [], asistidas = [];
 let largo = [];
 // Un audio de verdad (un segundo de tono) y una foto de verdad, para poder verlos en la pantalla.
 const tono = Buffer.alloc(44 + 8000); tono.write('RIFF'); tono.writeUInt32LE(8036, 4); tono.write('WAVEfmt ', 8); tono.writeUInt32LE(16, 16); tono.writeUInt16LE(1, 20); tono.writeUInt16LE(1, 22); tono.writeUInt32LE(8000, 24); tono.writeUInt32LE(8000, 28); tono.writeUInt16LE(1, 32); tono.writeUInt16LE(8, 34); tono.write('data', 36); tono.writeUInt32LE(8000, 40);
@@ -58,6 +58,7 @@ const falso = createServer((q, r) => {
     if (p === '/meta/vComp') return di({ shares: { data: [{ link: 'https://www.facebook.com/x' }] } });
     if (p === '/meta/chat-largo') return di({ messages: { data: largo } });
     if (p === '/ia') {
+      if (c.messages[0].content.includes('VOZ DEL PANEL')) { asistidas.push(c.messages); return di({ response: 'Hola, soy Blade.', usage: { prompt_tokens: 3000, completion_tokens: 40 } }); }
       if (c.messages[0].content.startsWith('Escribes por el asesor')) { borradores.push(c.messages); return di({ response: 'ASESOR: ' + (/caro/.test(c.messages[1].content) ? 'Te lo dejo en $3' : 'Claro, el **Splash Mango** está en $4.50. ¿Cuántos te anoto?'), usage: { prompt_tokens: 2000, completion_tokens: 60 } }); }
       preguntas.push(c.messages);
       const t = c.messages[1].content, e = /ya pagué/.test(t) ? 6 : /ya llegó/.test(t) ? 9 : /vale 10/.test(t) ? 3 : 2;
@@ -440,6 +441,15 @@ try {
   /* asesor de las dos marcas */
   const delDoble = (await entrar('doble', llaves.doble)).j.llave, cuentas = async (q = '') => (await api(q ? delJefe : delDoble, 'GET', 'yo' + q)).j;
   ok((await api(delDoble, 'GET', 'yo')).e === 403, 'el asesor de las dos marcas sin número ni chats todavía no entra');
+  /* asistente de voz de los paneles */
+  {
+    const pide = (k, mensajes) => api(k, 'POST', 'asistente', { sistema: 'Eres Blade. AHORA CONTESTAS DESDE EL BOTÓN DE VOZ DEL PANEL.', mensajes });
+    const antes = (await api(delJefe, 'GET', 'oportunidades')).j.hoy.neuronas, r = await pide(delDoble, [{ rol: 'ia', texto: 'Hola' }, { rol: 'yo', texto: '¿Cuánto vendí?' }, { rol: 'yo', texto: 'hoy' }]);
+    ok(r.e === 200 && r.j.texto === 'Hola, soy Blade.', 'el asistente contesta aunque la persona no tenga chats en el CRM');
+    const m = asistidas.at(-1); ok(m.length === 2 && m[1].role === 'user' && m[1].content === '¿Cuánto vendí?\nhoy', 'empieza por la pregunta y une lo que dijo seguido');
+    ok((await api(delJefe, 'GET', 'oportunidades')).j.hoy.neuronas > antes, 'lo que gasta cuenta para el tope del día');
+    ok((await pide(delDoble, [])).e === 400 && (await fetch(S + '/api/asistente', { method: 'POST', body: '{}' })).status === 401, 'sin pregunta o sin sesión no gasta');
+  }
   await api(delJefe, 'POST', 'ficha', { id: turnos[0].id, asignado: 'doble' });
   const antesD = await cuentas();
   ok(antesD.marcas.join() === 'aura,italiana' && antesD.canales.some((c) => c.tipo !== 'whatsapp'), 'el asesor de las dos marcas sin número propio ve el chat de redes que le asignan');

@@ -119,6 +119,20 @@
   #buscar input::placeholder{color:#615950}
   #b-avisos{position:relative;display:grid;place-items:center;width:44px;height:44px;border-radius:14px}
   #b-avisos:hover{background:#f6f0e6}
+  /* El asistente es el GangaBeast de cada quien: un círculo con un anillo que respira y gira mientras escucha. */
+  #taller #b-blade{position:relative;display:grid;place-items:center;width:48px;height:48px;margin-right:2px;padding:0;border-radius:50%;isolation:isolate;transition:transform .2s var(--curva)}
+  #b-blade::before{content:"";position:absolute;inset:-1px;z-index:-1;border-radius:50%;background:conic-gradient(from var(--giro,0deg),#d98f68,#f3cdb4 30%,#fffdf9 50%,#f3cdb4 70%,#d98f68);animation:respira 3.2s ease-in-out infinite}
+  #b-blade::after{content:"";position:absolute;inset:3px;z-index:-1;border-radius:50%;background:#f6e0d1}
+  #b-blade canvas{width:42px;height:42px;border-radius:50%}
+  #b-blade .mic{display:none;width:20px;height:20px}
+  #b-blade.sin canvas{display:none}#b-blade.sin .mic{display:block}
+  #taller #b-blade:hover{transform:translateY(-2px) scale(1.04)}
+  #taller #b-blade:active{transform:scale(.95)}
+  #b-blade[aria-expanded=true]::before{animation:gira 1.4s linear infinite}
+  @property --giro{syntax:"<angle>";inherits:false;initial-value:0deg}
+  @keyframes respira{50%{opacity:.45;transform:scale(.94)}}
+  @keyframes gira{to{--giro:360deg}}
+  #marcos iframe.detras{display:block!important;visibility:hidden;pointer-events:none}
   #b-avisos small{position:absolute;top:3px;right:2px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:var(--noche);color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center}
   .cara{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#f6e0d1;font-size:13px;font-weight:700;text-transform:uppercase}
   #marcos{grid-area:2/2;position:relative;min-height:0}
@@ -130,6 +144,9 @@
     #arriba>div{min-height:54px;padding:5px;border-radius:18px}
     #buscar,#b-yo span:not(.cara){display:none}
     #b-lugar{gap:6px;padding:0 10px 0 12px;font-size:13px;white-space:nowrap}
+    #arriba>div:last-child{gap:2px}
+    #taller #b-blade{width:44px;height:44px;margin:0}
+    #b-blade canvas{width:38px;height:38px}
     #lado,#lado.abierto{position:relative;grid-area:3/1;flex-direction:row;gap:2px;width:auto;margin:0 10px 10px;padding:5px;overflow:visible;box-shadow:0 4px 24px rgba(28,26,24,.18)}
     #lado>button{flex:1 1 0;min-width:0;flex-direction:column;justify-content:center;gap:2px;min-height:54px;padding:0 2px;font-size:11px}
     #lado>button>span{display:block!important;flex:none;max-width:100%}
@@ -194,6 +211,7 @@
       <label id="buscar" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="q" type="search" placeholder="Buscar cliente, RIF o nota" aria-label="Buscar cliente, RIF o nota" autocomplete="off"></label>
     </div>
     <div>
+      <button id="b-blade" type="button" hidden><canvas width="88" height="88"></canvas><svg class="mic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
       <button id="b-avisos" type="button" aria-label="Avisos" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0"/></svg><small></small></button>
       <div class="desp"><button id="b-yo" type="button" aria-expanded="false" aria-label="Mi cuenta"></button></div>
     </div>
@@ -482,13 +500,48 @@
 
   $('b-lugar').addEventListener('click', function () { var l = lugares(); if (l.length > 1) desplegar(this, l); });
   $('b-yo').addEventListener('click', function () {
-    var w = panel(actual), voz = w && w.document.getElementById('hxfab'), l = [];
-    if (voz) l.push(['Asistente de voz', function () { voz.click(); }]);
+    var l = [];
     if (manda()) l.push(['Ver como…', elegirComo]);
     if (como) l.push(['Volver a mi vista', function () { verComo(null); }]);
     else l.push(['Salir', function () { cerrar(); inicio(); }]);
     desplegar(this, l, true);
   });
+  // ---------- el asistente: el GangaBeast de cada quien ----------
+  // El panel ya anima la criatura en su botón de voz; aquí se copia ese dibujo a la barra.
+  var marcaBlade = '';
+  function fabDe(id) { var w = panel(id); return w && w.document.getElementById('hxfab'); }
+  function fuente() {
+    if (MARCAS[actual] && fabDe(actual)) return actual;
+    if (marcaBlade && fabDe(marcaBlade)) return marcaBlade;
+    return IDS.filter(function (id) { return fabDe(id); }).sort(function (a, b) { return fabDe(b).classList.contains('gb') - fabDe(a).classList.contains('gb'); })[0] || '';
+  }
+  function hojaAbierta(id) { var w = panel(id), h = w && w.document.getElementById('sxsheet'); return !!(h && !h.hidden && h.querySelector('#hxchat')); }
+  function pintarBlade() {
+    var b = $('b-blade'), id = fuente(), f = id && fabDe(id);
+    poner(b, 'hidden', !f || $('taller').hidden);
+    if (!f) return;
+    marcaBlade = id;
+    var gb = f.classList.contains('gb'), c = b.firstChild, o = gb && f.querySelector('canvas');
+    b.classList.toggle('sin', !gb);
+    var nombre = f.getAttribute('aria-label') || 'Pregúntale al panel';
+    if (b.getAttribute('aria-label') !== nombre) { b.setAttribute('aria-label', nombre); b.title = nombre; }
+    b.setAttribute('aria-expanded', MARCAS[actual] ? hojaAbierta(actual) : false);
+    // Sin tamaño el panel no la dibuja: entonces se queda la última imagen.
+    if (o && o.width && o.clientWidth) { var x = c.getContext('2d'); x.clearRect(0, 0, 88, 88); x.drawImage(o, 0, 0, 88, 88); }
+  }
+  (function cuadro() { try { pintarBlade(); } catch (x) { /* el panel se está recargando */ } setTimeout(function () { requestAnimationFrame(cuadro); }, 40); })();
+  $('b-blade').addEventListener('click', function () {
+    var id = MARCAS[actual] ? actual : marcaBlade;
+    if (!id) return;
+    if (id !== actual) abrirPanel(id);
+    var desde = Date.now();
+    (function tocar() {
+      var f = fabDe(id);
+      if (f && !$('marco-' + id).hidden) return f.click();
+      if (Date.now() - desde < 8000) setTimeout(tocar, 150);
+    })();
+  });
+
   $('b-avisos').addEventListener('click', function () { var w = panel(actual), b = w && w.document.getElementById('sxbell'); if (b) b.click(); });
 
   // El buscador usa el del propio panel: los resultados salen en el Resumen.
@@ -537,7 +590,7 @@
     if (actual !== id) { limpiarBusca(); actual = id; firmaLado = ''; grupoAbierto = null; }
     var b = $('b-lugar'), yo = como ? como.n : localStorage.getItem('ita_eq_n') || localStorage.getItem(YO) || '', u = $('b-yo');
     b.innerHTML = '<span></span>' + (lugares().length > 1 ? FL : '');
-    b.firstChild.textContent = MARCAS[id] ? MARCAS[id].nombre : { general: 'General', crm: 'CRM', conciliacion: 'Conciliación', rutas: 'Rutas' }[id];
+    b.firstChild.textContent = MARCAS[id] ? MARCAS[id][telefono.matches ? 'corto' : 'nombre'] : { general: 'General', crm: 'CRM', conciliacion: 'Conciliación', rutas: 'Rutas' }[id];
     u.innerHTML = '<span class="cara"></span><span></span>' + FL;
     u.firstChild.textContent = yo.charAt(0);
     u.children[1].textContent = yo;
@@ -669,7 +722,10 @@
     return f;
   }
   function mostrar(id) {
-    Array.prototype.forEach.call($('marcos').children, function (x) { x.hidden = x.id !== 'marco-' + id; });
+    Array.prototype.forEach.call($('marcos').children, function (x) {
+      x.hidden = x.id !== 'marco-' + id;
+      x.classList.toggle('detras', x.hidden && id === 'general' && /^marco-(aura|italiana)$/.test(x.id));
+    });
     sessionStorage.setItem(AQUI, id);
     ver('taller');
     pintarBarra(id);

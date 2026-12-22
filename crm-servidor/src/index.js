@@ -7,6 +7,7 @@ import * as acceso from './acceso.js';
 import * as tarjetas from './tarjetas.js';
 import * as oportunidades from './oportunidades.js';
 import * as respuestas from './respuestas.js';
+import * as asistente from './asistente.js';
 import * as meta from './meta.js';
 import * as whatsapp from './whatsapp.js';
 import * as tiktok from './tiktok.js';
@@ -210,6 +211,9 @@ const RUTAS = {
     return { ok: true };
   },
 
+  // El asistente de voz de los paneles. Lo usa todo el equipo, tenga o no chats en el CRM.
+  'POST asistente': (env, u, p, b) => asistente.responder(env, b),
+
   // La IA propone; la persona revisa y envía.
   'POST sugerir': async (env, u, p, b) => {
     const c = await buscarConversacion(env, u, b.id);
@@ -323,7 +327,7 @@ async function atender(req, env, ctx) {
   exigir(ruta.startsWith('/api/') && (soloAdmin || Object.hasOwn(RUTAS, clave)), 404, 'No existe.');
   let u = await quien(env, req);
   exigir(!soloAdmin || u.admin, 403, 'Solo un administrador puede hacer eso.');
-  exigir(clave === 'GET toca' || await tieneGestion(env, u), 403, 'Todavía no tienes un número ni chats a tu cargo. Pídeselo a un administrador.');
+  exigir(clave === 'GET toca' || clave === 'POST asistente' || await tieneGestion(env, u), 403, 'Todavía no tienes un número ni chats a tu cargo. Pídeselo a un administrador.');
   const cuerpo = post ? await req.json().catch(() => ({})) : {};
   if (clave.startsWith('POST conectar-')) exigir(u.marcas.includes(cuerpo.marca), 400, 'Elige una de tus marcas.');
   // «Ver como…»: un administrador lee lo mismo que ve esa persona. Solo lectura, y lo que escriba sigue a su propio nombre.

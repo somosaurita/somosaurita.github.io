@@ -41,7 +41,39 @@ function leerUsuarios(js, marca) {
  * Los paneles todavía traen la dirección de Google: aquí se cambia al salir, también en el marco interno de AURA.
  */
 const DATOS = 'https://aurita-datos.bodydear633.workers.dev/api/';
-const PUENTE = '<script>(' + function (base) {
+// El asistente de voz de los paneles piensa con la IA de Cloudflare del CRM (orden de Juan Pablo, 22-dic-2026).
+const CRM = 'https://aurita-crm.bodydear633.workers.dev';
+const PUENTE = '<script>(' + function (base, crm) {
+  // Las llaves reales de esta sesión, aunque «Ver como» disfrace lo que lee el panel.
+  var G = Storage.prototype.getItem, P = Storage.prototype.setItem, Q = Storage.prototype.removeItem, red = window.fetch;
+  function ls(k) { return G.call(localStorage, k); }
+  function llaveCrm() {
+    var k = ls('aurita_crm_llave'), u = ls('hub_usuario') || ls('aura_eq_u') || ls('ita_eq_u'), s = {};
+    if (k) return Promise.resolve(k);
+    if (ls('aura_eq_k')) s.aura = ls('aura_eq_k');
+    if (ls('ita_eq_k')) s.italiana = ls('ita_eq_k');
+    if (!u || !Object.keys(s).length) return Promise.reject(new Error('sin sesión'));
+    return red.call(window, crm + '/api/entrar', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ usuario: u, sesion: s }) })
+      .then(function (r) { return r.ok ? r.json() : Promise.reject(new Error('sin sesión')); })
+      .then(function (j) { P.call(localStorage, 'aurita_crm_llave', j.llave); return j.llave; });
+  }
+  // Recibe la pregunta tal como el panel se la mandaba a Gemini y devuelve la respuesta con la misma forma.
+  function asistente(w, cuerpo) {
+    var b = JSON.parse(cuerpo), texto = function (x) { return ((x && x.parts) || []).map(function (p) { return p.text || ''; }).join(''); };
+    var pide = JSON.stringify({ sistema: texto(b.system_instruction), mensajes: (b.contents || []).map(function (c) { return { rol: c.role === 'model' ? 'ia' : 'yo', texto: texto(c) }; }) });
+    function una(otra) {
+      return llaveCrm().then(function (k) {
+        return red.call(window, crm + '/api/asistente', { method: 'POST', headers: { authorization: 'Bearer ' + k, 'content-type': 'application/json' }, body: pide });
+      }).then(function (r) {
+        if (r.status === 401 && otra) { Q.call(localStorage, 'aurita_crm_llave'); return una(false); }
+        return r.ok ? r.json() : Promise.reject(new Error('IA ' + r.status));
+      });
+    }
+    return una(true).then(function (j) {
+      return new w.Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: j.texto }] } }] }), { headers: { 'content-type': 'application/json' } });
+    });
+  }
+
   // «Ver como»: el panel cree que entró esa persona. Lo que guarde se queda en la memoria y nada de lo que cambia datos sale al servidor.
   var como = null, memoria = Object.create(null);
   try { como = JSON.parse(sessionStorage.getItem('hub_como')); } catch (e) {}
@@ -71,6 +103,11 @@ const PUENTE = '<script>(' + function (base) {
       var pedir = w.fetch;
       if (como) disfrazar(w);
       w.fetch = function (u, o) {
+        // Si Cloudflare no contesta o se acabó su parte del día, la pregunta sigue a Gemini como antes.
+        if (/generativelanguage\.googleapis\.com/.test(String((u && u.url) || u)) && o && typeof o.body === 'string' && o.body.indexOf('VOZ DEL PANEL') >= 0) {
+          var args = arguments;
+          return asistente(w, o.body).catch(function (e) { console.warn('asistente', e.message); return pedir.apply(w, args); });
+        }
         var m = /script\.google\.com\/macros\/s\/(AKfycbyIYV|AKfycbxA6yQ7)/.exec(String((u && u.url) || u)), no = m && como && freno(String(u), o);
         if (no) return Promise.resolve(new w.Response(JSON.stringify(no), { headers: { 'content-type': 'application/json' } }));
         return pedir.call(w, m ? base + (m[1] === 'AKfycbyIYV' ? 'aura' : 'italiana') + (String(u).split('?')[1] ? '?' + String(u).split('?')[1] : '') : u, o);
@@ -86,7 +123,7 @@ const PUENTE = '<script>(' + function (base) {
   });
   new MutationObserver(marcos).observe(document, { childList: true, subtree: true });
   setInterval(marcos, 1000);
-} + ')(' + JSON.stringify(DATOS) + ')</script>';
+} + ')(' + JSON.stringify(DATOS) + ',' + JSON.stringify(CRM) + ')</script>';
 
 function armarAura(html) {
   // Solo los fragmentos del panel (los que se activan con ?equipo), en su orden original.
