@@ -93,24 +93,13 @@
       D = r; pintar(); alDia(f);
     } catch (e) { if (mio === turno) falla(e); }
   }
-  // Los viajes de DI RUTA entran solos en su día. Como mucho una vez por minuto, y solo Juan Pablo.
-  var pasado = {}, yaBuscado = {};
+  // El servidor trae lo de DI RUTA solo, cada 5 minutos. Con Rutas abierto se le pide además una vez por minuto.
+  var pasado = 0;
   async function alDia(f) {
-    if (!D.yo.jefe || f > hoy() || Date.now() - (pasado[f] || 0) < 55000) return;
-    pasado[f] = Date.now();
-    try {
-      if ((await R.pedir('diruta-pasar', { fecha: f })).cambios && f === $('fecha').value) await traer();
-      var faltan = D.pedidos.filter(function (p) { return p.viaje && !p.documento && !yaBuscado[p.viaje]; });
-      if (!faltan.length || f !== $('fecha').value) return;
-      if (!goldYa || Date.now() - goldCuando > 600000) await leerGold();
-      var l = todosGold(), q = [];
-      faltan.forEach(function (p) {
-        var x = cruce({ id: p.viaje, cliente: p.cliente, telefono: p.telefono, notas: p.notas, entregado: p.entregado }, l);
-        if (!goldFallo.length) yaBuscado[p.viaje] = 1;
-        if ((x.tipo === 'uno' || x.tipo === 'varios') && x.pedidos.every(function (y) { return y.m === x.pedidos[0].m; })) q.push({ viaje: p.viaje, marca: x.pedidos[0].m, documento: x.tipo === 'uno' ? x.pedidos.map(function (y) { return y.doc; }).join('+') : '' });
-      });
-      if (q.length && (await R.pedir('diruta-pasar', { fecha: f, quienes: q })).cambios && f === $('fecha').value) await traer();
-    } catch (e) { if (e.estado === 401) falla(e); else avisar(e.message); }
+    if (!D.yo.jefe || Date.now() - pasado < 55000) return;
+    pasado = Date.now();
+    try { if ((await R.pedir('diruta-pasar', {})).cambios && f === $('fecha').value) await traer(); }
+    catch (e) { if (e.estado === 401) falla(e); else avisar(e.message); }
   }
   async function hacer(ruta, cuerpo) {
     try { var r = await R.pedir(ruta, cuerpo); await traer(); return r; }
@@ -429,17 +418,16 @@
 
   /* ---------- DI RUTA ---------- */
   // Los pedidos los trae el servidor; de quién es cada uno se busca aquí, por el nombre del cliente, en lo que ya leen los paneles.
-  var V = null, elegidos2 = {}, puestos = [], gold = {}, goldFallo = [], goldYa = false, goldCuando = 0, turnoDi = 0, tels = {}, buscandoTel = false;
+  var V = null, elegidos2 = {}, puestos = [], nombres = {}, cuenta = null, gold = {}, goldFallo = [], goldYa = false, turnoDi = 0, tels = {}, buscandoTel = false;
   var TIPOS = { OPLC: 135, OPLY: 115, OPYP: 136, OPGR: 85 };
   function diCaracas(ms) { return new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/Caracas' }); }
-  async function leerViajes() {
+  async function leerViajes(forzar) {
     var mio = ++turnoDi, r;
-    // DI RUTA cuenta los días en otra hora: se pide uno más a cada lado y se recorta aquí.
-    var desde = masDias(hoy(), -Number($('di-dias').value));
-    r = await R.pedir('diruta?desde=' + masDias(desde, -1) + '&hasta=' + masDias(hoy(), 1));
+    var dias = $('di-dias').value;
+    r = await R.pedir('diruta?desde=' + (dias === '' ? '2025-01-01' : masDias(hoy(), -Number(dias))) + (forzar ? '&forzar=1' : ''));
     if (mio !== turnoDi) return;
     if (!r.conectado) { V = null; $('di-estado').textContent = ''; $('di-lista').textContent = ''; $('di-lista').appendChild(el('li', 'Falta conectar DI RUTA. Hace falta un usuario administrador de LCDP para el sistema.', 'vacio')); return; }
-    V = r.viajes.filter(function (v) { return diCaracas(v.creado) >= desde || !/delivered|cancelled/.test(v.estado); }); elegidos2 = r.elegidos; puestos = r.puestos || []; pintarDiruta();
+    V = r.viajes; elegidos2 = r.elegidos; puestos = r.puestos; cuenta = r.cuenta; Object.keys(r.asesores).forEach(function (m) { nombres[m] = Object.assign({}, r.asesores[m], nombres[m]); }); pintarDiruta();
   }
   async function leerGold() {
     var tiene = Object.keys(PANELES).filter(function (m) { return localStorage.getItem(PANELES[m].llave); });
@@ -451,6 +439,7 @@
         // En Italiana «ver» solo trae lo que está en Despachos; «seg» trae todos los pedidos.
         var rs = await Promise.all((m === 'italiana' ? ['seg', 'ver'] : ['ver']).map(function (op) { return preguntar(m, { op: op }); })), ya = {}, l = [];
         rs.forEach(function (r) {
+          if (r.asesores && JSON.stringify(nombres[m]) !== JSON.stringify(r.asesores)) { nombres[m] = r.asesores; var a = {}; a[m] = r.asesores; R.pedir('asesores', a).catch(function () { /* se guarda la próxima vez */ }); }
           if (r.aviso) goldFallo.push(MARCAS[m] + ': ' + r.aviso);
           r.ped.forEach(function (p) {
             var doc = String(p.d).toUpperCase().replace(/\s+/g, '').replace(/-0+(?=\d)/, '-');
@@ -460,7 +449,7 @@
         gold[m] = l;
       } catch (e) { goldFallo.push(e.message); }
     }));
-    goldYa = true; goldCuando = Date.now();
+    goldYa = true;
     if (V) { pintarDiruta(); telefonos(); }
   }
   function todosGold() { return [].concat(gold.aura || [], gold.italiana || []).map(function (p) { return Object.assign({ tel: tels[p.m + Cruce.clave(p)] }, p); }); }
@@ -486,34 +475,82 @@
     } finally { buscandoTel = false; }
     if (V) pintarDiruta();
   }
-  function abrirDiruta() {
+  function abrirDiruta(forzar) {
     $('di-estado').textContent = V ? '' : 'Leyendo DI RUTA…';
-    return leerViajes().then(function () { if (V && !goldYa) return leerGold(); }).catch(function (e) { $('di-estado').textContent = ''; falla(e); });
+    return leerViajes(forzar).then(function () { if (V && !goldYa) return leerGold(); }).catch(function (e) { $('di-estado').textContent = ''; falla(e); });
+  }
+  function dolares(n) { return '$' + Number(n || 0).toLocaleString('es-VE', { maximumFractionDigits: 2 }); }
+  function asesor(p) { return (nombres[p.m] || {})[p.v] || p.v || ''; }
+  function abiertoAun(v) { return !/delivered|cancelled/.test(v.estado); }
+  /** De quién es: { suyo } si ya se sabe; si no, lo que proponga el nombre del cliente. */
+  function dueno(v, l) {
+    var suyo = elegidos2[v.id] || puesto(v, l) || v.gold, x = suyo ? { tipo: 'uno', pedidos: suyo } : cruce(v, l);
+    return { suyo: suyo, tipo: x.tipo, pedidos: x.pedidos };
+  }
+  /** Lo que alguien tiene que mirar. */
+  function porRevisar(v) {
+    var l = [];
+    if (v.estado === 'delivered' && v.cobrar - v.cobrado > 1) l.push('Se entregó y en DI RUTA aparecen cobrados ' + dolares(v.cobrado) + ' de ' + dolares(v.cobrar) + '.');
+    if (abiertoAun(v) && diCaracas(v.creado) < hoy()) l.push('Sigue sin entregar desde el ' + corta(diCaracas(v.creado)) + '.');
+    if (!v.fecha) l.push('Todavía no llegó a Pedidos.');
+    return l;
+  }
+  function rellenar(s, primero, l) {
+    var antes = s.value;
+    s.textContent = ''; s.appendChild(opcion('', primero));
+    l.filter(function (x, i, a) { return x && a.indexOf(x) === i; }).sort().forEach(function (x) { s.appendChild(opcion(x, x)); });
+    s.value = antes; if (s.selectedIndex < 0) s.value = '';
   }
   function pintarDiruta() {
-    var u = $('di-lista'), l = todosGold();
-    $('di-estado').textContent = goldYa ? goldFallo.join(' ') : 'Buscando de quién es cada uno en POS Gold…';
+    var u = $('di-lista'), l = todosGold(), c = $('di-cuenta'), t = $('di-totales');
+    var todos = V.map(function (v) { return { v: v, de: dueno(v, l) }; });
+    var bien = cuenta.alla === cuenta.aqui && !cuenta.error;
+    c.className = bien ? '' : 'mal';
+    c.textContent = (cuenta.alla === cuenta.aqui ? 'Los ' + cuenta.alla + ' pedidos de DI RUTA están en Aurita.' : 'En Aurita hay ' + cuenta.aqui + ' de los ' + cuenta.alla + ' pedidos de DI RUTA.') +
+      (cuenta.error ? ' ' + cuenta.error : '') + (cuenta.cuando ? ' Revisado: ' + cuando(cuenta.cuando) + '.' : '');
+    rellenar($('di-f-quien'), 'Todos los repartidores', V.map(function (v) { return v.repartidor; }));
+    rellenar($('di-f-asesor'), 'Todos los asesores', todos.map(function (x) { return x.de.tipo === 'uno' ? asesor(x.de.pedidos[0]) : ''; }));
+    var b = $('di-buscar').value.trim().toLowerCase(), e = $('di-f-estado').value, q = $('di-f-quien').value, m = $('di-f-marca').value, a = $('di-f-asesor').value;
+    var ve = todos.filter(function (x) {
+      var v = x.v, ps = x.de.tipo === 'uno' ? x.de.pedidos : [], marca = (ps[0] || {}).m || 'no';
+      return (!e || (e === 'revisar' ? porRevisar(v).length : v.estado === e)) && (!q || v.repartidor === q) && (!m || marca === m) && (!a || ps.some(function (p) { return asesor(p) === a; })) &&
+        (!b || [v.cliente, v.telefono, v.direccion].concat(ps.map(function (p) { return p.doc + ' ' + p.c; })).join(' ').toLowerCase().indexOf(b) >= 0);
+    });
+    var suma = function (k, f) { return ve.reduce(function (n, x) { return n + (!f || f(x.v) ? x.v[k] || 0 : 0); }, 0); }, vivos = function (v) { return v.estado !== 'cancelled'; };
+    t.textContent = '';
+    [[ve.length, ve.length === 1 ? 'pedido' : 'pedidos'], [ve.filter(function (x) { return abiertoAun(x.v); }).length, 'sin entregar'], [ve.filter(function (x) { return x.v.estado === 'delivered'; }).length, 'entregados'],
+      [dolares(suma('cobrado')), 'cobrado de ' + dolares(suma('cobrar', vivos))], [dolares(suma('envio', vivos)), 'en envíos, ' + km(suma('km', vivos)) + ' km'], [ve.filter(function (x) { return porRevisar(x.v).length; }).length, 'por revisar']]
+      .forEach(function (x) { var li = el('li'); li.append(el('b', x[0]), el('span', x[1], 'suave')); t.appendChild(li); });
+    $('di-estado').textContent = !goldYa ? 'Buscando de quién es cada uno en POS Gold…' : todos.some(function (x) { return !x.de.suyo; }) ? goldFallo.join(' ') : '';
     u.textContent = '';
-    if (!V.length) u.appendChild(el('li', 'No hay pedidos en DI RUTA en estos días.', 'vacio'));
-    V.forEach(function (v) { u.appendChild(viaje(v, l)); });
+    if (!ve.length) u.appendChild(el('li', V.length ? 'Ninguno con esos filtros.' : 'No hay pedidos en DI RUTA en estos días.', 'vacio'));
+    ve.forEach(function (x) { u.appendChild(viaje(x.v, l, x.de)); });
   }
+  Object.keys(ESTADOS).forEach(function (k) { $('di-f-estado').appendChild(opcion(k, ESTADOS[k])); });
+  ['di-buscar', 'di-f-estado', 'di-f-quien', 'di-f-marca', 'di-f-asesor'].forEach(function (id) { $(id).addEventListener('input', function () { if (V) pintarDiruta(); }); });
   function elegir(v, l) {
-    return R.pedir('diruta-elegir', { viaje: v.id, pedidos: l }).then(function () { if (l.length) elegidos2[v.id] = l; else delete elegidos2[v.id]; puestos = puestos.filter(function (p) { return p.viaje !== v.id; }); pintarDiruta(); }, falla);
+    return R.pedir('diruta-elegir', { viaje: v.id, pedidos: l }).then(function () { if (l.length) elegidos2[v.id] = l; else delete elegidos2[v.id]; v.gold = null; puestos = puestos.filter(function (p) { return p.viaje !== v.id; }); pintarDiruta(); }, falla);
   }
   function puesto(v, l) {
     var p = puestos.find(function (x) { return x.viaje === v.id; });
-    return p && p.documento.split('+').map(function (doc) { return l.find(function (g) { return g.m === p.marca && g.doc === doc; }) || { m: p.marca, doc: doc, c: v.cliente, v: goldYa ? '' : 'Buscando asesor…' }; });
+    return p && p.documento.split('+').map(function (doc) { return l.concat(v.gold || []).find(function (g) { return g.m === p.marca && g.doc === doc; }) || { m: p.marca, doc: doc, c: v.cliente, v: '' }; });
   }
-  function viaje(v, l) {
-    var li = el('li'), c = el('div', null, 'cabeza'), d = el('div'), suyo = elegidos2[v.id] || puesto(v, l), x = suyo ? { tipo: 'uno', pedidos: suyo } : cruce(v, l), uno = x.tipo === 'uno';
+  function viaje(v, l, x) {
+    var li = el('li'), c = el('div', null, 'cabeza'), d = el('div'), suyo = x.suyo, uno = x.tipo === 'uno';
     var hora2 = v.entregado ? 'Entregado el ' + cuando(v.entregado) : v.recogido ? 'Salió el ' + cuando(v.recogido) : 'Creado el ' + cuando(v.creado);
     d.append(el('b', v.cliente || 'Sin nombre'), el('small', [ESTADOS[v.estado] || v.estado, v.repartidor || 'Sin repartidor', hora2].join(' · ')));
     c.append(d);
     if (suyo && (elegidos2[v.id] || cruce(v, l).tipo !== 'uno')) c.appendChild(boton('Cambiar', function () { con(this, null, function () { return elegir(v, []); }); }));
+    if (v.fecha) c.appendChild(boton('Ver en el mapa', function () { $('fecha').value = v.fecha; abrir('asignar'); traer(); }));
     li.appendChild(c);
+    var i2 = el('p', null, 'datos');
+    [v.direccion, v.telefono, v.paquetes ? plural(v.paquetes, 'paquete', 'paquetes') + (v.kg ? ', ' + v.kg.toLocaleString('es-VE') + ' kg' : '') : '',
+      v.envio ? 'Envío ' + dolares(v.envio) + (v.envioPagado ? ' pagado' : ' sin pagar') : '', v.cobrar ? 'Cobrado ' + dolares(v.cobrado) + ' de ' + dolares(v.cobrar) : 'Nada por cobrar', v.notas].filter(Boolean).forEach(function (t) { i2.appendChild(el('span', t)); });
+    li.appendChild(i2);
+    porRevisar(v).forEach(function (t) { li.appendChild(el('p', t, 'revisar')); });
     if (uno) x.pedidos.forEach(function (p) {
       var a = el('div', null, 'suyo');
-      a.append(el('b', p.doc), el('span', [MARCAS[p.m], p.v || 'Sin asesor', p.c].join(' · ')));
+      a.append(el('b', p.doc), el('span', [MARCAS[p.m], asesor(p) || 'Sin asesor', p.c].join(' · ')));
       li.appendChild(a);
     });
     else if (x.tipo === 'nada') li.appendChild(el('p', !goldYa ? 'Buscando…' : goldFallo.length ? 'No lo encuentro, pero no pude leer todo POS Gold.' : 'No aparece en POS Gold.', 'suave'));
@@ -535,7 +572,7 @@
     return li;
   }
   $('di-dias').addEventListener('change', function () { abrirDiruta().then(function () { if (V && goldYa) telefonos(); }); });
-  $('b-diruta').addEventListener('click', function () { con(this, 'Actualizando…', function () { goldYa = false; return abrirDiruta(); }); });
+  $('b-diruta').addEventListener('click', function () { con(this, 'Actualizando…', function () { goldYa = false; return abrirDiruta(true); }); });
   // Los estados cambian durante el día. No se toca si hay algo marcado sin guardar.
   setInterval(function () { if (D && V && goldYa && vista === 'diruta' && !document.hidden && !$('app').hidden && !document.querySelector('dialog[open], .cual input:checked')) leerViajes().catch(function () { /* se intenta en el próximo minuto */ }); }, 60000);
 

@@ -65,7 +65,8 @@ for (const [u, clave] of [['juanpablo', 'clave-jp'], ['miller', 'clave-mi']]) {
   mapa.italiana[createHash('sha256').update('italiana-equipo:' + u).digest('hex')] = [sal.toString('base64'), Buffer.concat([iv, c.update(panel), c.final(), c.getAuthTag()]).toString('base64'), u];
   llaves[u] = { italiana: k.toString('base64') };
 }
-let mapaCaido = false, consultas = 0, ingresos = 0, sesion = '';
+let mapaCaido = false, consultas = 0, ingresos = 0, sesion = '', goldCaido = false, deMas = 0;
+const GOLD = [];
 // Un DI RUTA de mentira que responde como el de verdad.
 const plana = (o) => { const a = [], pon = (v) => { if (v === null) return -5; const i = a.push(0) - 1; a[i] = v instanceof Date ? ['D', +v] : Array.isArray(v) ? v.map(pon) : typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => ['_' + pon(k), pon(x)])) : v; return i; }; pon(o); return JSON.stringify(a); };
 const VIAJES = Array.from({ length: 53 }, (_, i) => ({ id: 'v' + i, status: 'picked_up', recipientName: 'Persona ' + i, recipientPhone: '0414', recipientPhone2: null, address: 'Calle', addressNotes: null, courier: i ? { name: 'Jesus' } : null, createdAt: new Date(1766300000000 + i), pickedUpAt: null, deliveredAt: null, declaredValueUsd: '99' }));
@@ -79,22 +80,23 @@ async function diruta(q, r) {
   }
   if (!sesion || q.headers.cookie !== 'sesion=' + sesion) return da(202, { redirect: '/login' });
   const p = Number(u.searchParams.get('page'));
-  da(200, { 'routes/org.admin.deliveries': { data: { deliveries: VIAJES.slice((p - 1) * 50, p * 50), count: VIAJES.length } } });
+  da(200, { 'routes/org.admin.deliveries': { data: { deliveries: VIAJES.slice((p - 1) * 50, p * 50), count: VIAJES.length + deMas } } });
 }
 const falso = createServer((q, r) => {
   const pon = (e, x) => { r.writeHead(e, { 'access-control-allow-origin': '*', 'content-type': 'application/json' }); r.end(JSON.stringify(x)); };
   if (/^\/(login|org\/)/.test(q.url)) return diruta(q, r);
   if (q.url.startsWith('/llaves')) return pon(200, mapa);
   if (q.url.startsWith('/conc')) { const n = { [CONC]: 'Juan Pablo', [DE_MILLER]: 'Miller' }[(q.headers.authorization || '').slice(7)]; return n ? pon(200, { yo: { nombre: n } }) : pon(401, {}); }
+  if (q.url.startsWith('/datos')) return goldCaido ? r.destroy() : pon(200, GOLD);
   consultas++;
   if (mapaCaido) return pon(500, {});
   const l = q.url.split('/').pop().split('?')[0].split(';').map((x) => x.split(',').map(Number));
   pon(200, { code: 'Ok', distances: plano(l).map((f) => f.map((x) => Math.round(x * 170000))) });
 }).listen(8798);
 rmSync(aqui + '.wrangler', { recursive: true, force: true });
-writeFileSync(aqui + '.dev.vars', `ORIGEN=${process.env.ORIGEN || 'http://localhost:8791'}\nLLAVES_URL=http://127.0.0.1:8798/llaves.json\nCONC_URL=http://127.0.0.1:8798/conc\nCALLES=http://127.0.0.1:8798\nDIRUTA=http://127.0.0.1:8798\nDIRUTA_ORG=org\nDIRUTA_ACCESO="sistema clave con espacio"\n`);
+writeFileSync(aqui + '.dev.vars', `ORIGEN=${process.env.ORIGEN || 'http://localhost:8791'}\nLLAVES_URL=http://127.0.0.1:8798/llaves.json\nCONC_URL=http://127.0.0.1:8798/conc\nCALLES=http://127.0.0.1:8798\nDIRUTA=http://127.0.0.1:8798\nDATOS_URL=http://127.0.0.1:8798/datos\nDIRUTA_ORG=org\nDIRUTA_ACCESO="sistema clave con espacio"\n`);
 execSync(`${W} d1 migrations apply aurita-rutas --local`, { cwd: aqui, stdio: 'ignore', env: { ...process.env, CI: '1' } });
-const srv = spawn(`${W} dev --port 8797 --ip 127.0.0.1`, { cwd: aqui, shell: true, stdio: 'ignore' });
+const srv = spawn(`${W} dev --port 8797 --ip 127.0.0.1 --test-scheduled`, { cwd: aqui, shell: true, stdio: 'ignore' });
 const fin = (c) => { falso.close(); if (process.platform === 'win32') { try { execSync(`taskkill /pid ${srv.pid} /t /f`, { stdio: 'ignore' }); } catch {} } else srv.kill(); rmSync(aqui + '.dev.vars', { force: true }); process.exit(c); };
 for (let i = 0; i < 120; i++) { try { await fetch(S); break; } catch { await new Promise((r) => setTimeout(r, 500)); } }
 const api = async (ruta, llave, cuerpo) => {
@@ -164,9 +166,12 @@ try {
   ok((await api('datos?fecha=' + HOY, jp)).atrasados.length === 1, 'avisa de lo que quedó sin entregar');
 
   /* ---------- DI RUTA ---------- */
-  const di = () => api('diruta?desde=2026-12-14&hasta=' + HOY, jp);
+  const di = () => api('diruta?forzar=1&desde=2026-12-14', jp);
   let dr = await di();
-  ok(dr.conectado && dr.viajes.length === 53 && ingresos === 1 && dr.viajes.some((x) => x.repartidor === 'Jesus') && !JSON.stringify(dr).includes('99'), 'entra a DI RUTA y trae todas las páginas, sin montos');
+  ok(dr.conectado && dr.viajes.length === 53 && ingresos === 1 && dr.viajes.some((x) => x.repartidor === 'Jesus'), 'entra a DI RUTA y trae todas las páginas');
+  ok(dr.cuenta.alla === 53 && dr.cuenta.aqui === 53 && !dr.cuenta.error && dr.viajes.every((x) => x.fecha), 'los 53 quedan en Rutas y lo dice');
+  deMas = 1; dr = await di(); ok(/54/.test(dr.cuenta.error) && dr.viajes.length === 53, 'si DI RUTA entrega la lista incompleta, avisa y muestra lo guardado'); deMas = 0;
+  ok(!(await di()).cuenta.error, 'y al completarse quita el aviso');
   await di(); ok(ingresos === 1, 'no vuelve a entrar si la sesión sigue abierta');
   sesion = 'vencida'; dr = await di(); ok(dr.viajes?.length === 53 && ingresos === 2, 'si la sesión venció, entra otra vez');
   await api('diruta-elegir', jp, { viaje: 'v1', pedidos: [{ m: 'italiana', doc: 'OPLC-3', c: 'Inventada', v: 'Luis', f: HOY }] });
@@ -177,11 +182,11 @@ try {
   // Los viajes entran solos en su día y se quedan al corriente.
   VIAJES.length = 0;
   const viaje = (id, o) => ({ id, status: 'picked_up', recipientName: 'Viaje ' + id, recipientPhone: '', recipientPhone2: null, address: 'Calle', addressNotes: null, timeSlot: 'morning', latitude: 10.5, longitude: -66.85, courier: { name: 'Jesus' }, createdAt: new Date('2026-12-19T13:00Z'), pickedUpAt: new Date('2026-12-19T13:05Z'), deliveredAt: null, ...o });
-  VIAJES.push(viaje('a'), viaje('b', { recipientName: 'Inventada', latitude: 10.47, longitude: -66.8 }), viaje('c', { status: 'pending', courier: null, pickedUpAt: null }), viaje('d', { courier: { name: 'Otro' }, status: 'delivered', deliveredAt: new Date('2026-12-19T15:00Z') }), viaje('e', { createdAt: new Date('2026-12-18T13:00Z') }));
+  VIAJES.push(viaje('a', { recipientName: 'Andrés Viajero' }), viaje('b', { recipientName: 'Inventada', latitude: 10.47, longitude: -66.8 }), viaje('c', { status: 'pending', courier: null, pickedUpAt: null }), viaje('d', { courier: { name: 'Otro' }, status: 'delivered', deliveredAt: new Date('2026-12-19T15:00Z') }), viaje('e', { createdAt: new Date('2026-12-18T13:00Z') }));
   await api('pedidos', jp, { pedidos: [{ marca: 'italiana', documento: '', fecha: '2026-12-19', cliente: 'IMPORTADORA INVENTADA, C.A.', lat: null, lng: null }] });
-  const pasar = (o) => api('diruta-pasar', jp, { fecha: '2026-12-19', ...o }), ver = async () => { const x = await api('datos?fecha=2026-12-19', jp); return { ...x, v: Object.fromEntries(x.pedidos.map((p) => [p.viaje, p])) }; };
+  const pasar = () => api('diruta-pasar', jp, { forzar: true }), ver = async () => { const x = await api('datos?fecha=2026-12-19', jp); return { ...x, v: Object.fromEntries(x.pedidos.map((p) => [p.viaje, p])) }; };
   await pasar(); let z = await ver();
-  ok(z.pedidos.length === 4 && z.v.b.cliente.startsWith('IMPORTADORA') && z.v.b.lat === 10.47, 'los viajes del día entran solos, sin repetir el que ya estaba');
+  ok(z.pedidos.length === 4 && (await api('datos?fecha=2026-12-18', jp)).pedidos.some((x) => x.viaje === 'e') && z.v.b.cliente.startsWith('IMPORTADORA') && z.v.b.lat === 10.47, 'cada viaje entra en su día, sin repetir el que ya estaba');
   ok(z.v.a.repartidor === 1 && z.v.a.estado === 'picked_up' && z.v.a.recogido === Date.parse('2026-12-19T13:05Z') && z.rutas.some((x) => x.repartidor === 1 && x.km > 0), 'con su repartidor, su hora real y su ruta');
   ok(z.repartidores.some((x) => x.nombre === 'Otro' && !x.activo) && z.v.c.repartidor === null, 'quien no estaba en Equipo se agrega sin entrar al reparto');
   ok((await pasar()).cambios === 0, 'si nada cambió, no toca nada');
@@ -189,12 +194,32 @@ try {
   await api('asignar', jp, { id: z.v.c.id, repartidor: 2 }); await pasar();
   ok((await ver()).v.c.repartidor === 2, 'lo que DI RUTA no ha asignado sí se puede asignar aquí');
   VIAJES[0].status = 'delivered'; VIAJES[0].deliveredAt = new Date('2026-12-19T16:00Z');
-  await pasar({ quienes: [{ viaje: 'a', marca: 'aura', documento: 'OPRD-77' }, { viaje: 'b', marca: 'italiana', documento: '' }] }); z = await ver();
+  const g = (m, doc, cl) => ({ m, doc, c: cl, f: '2026-12-18', e: 'FACTURADO', v: 'XX', $: 5 });
+  goldCaido = true; ok((await pasar()).cambios === 1, 'si POS Gold no contesta, los viajes entran igual'); goldCaido = false;
+  GOLD.push(g('aura', 'OPRD-77', 'ANDRES VIAJERO'), g('italiana', 'OPLC-3', 'IMPORTADORA INVENTADA, C.A.'), g('italiana', 'OPLC-4', 'IMPORTADORA INVENTADA, C.A.'));
+  await pasar(); z = await ver();
+  ok(z.v.b.marca === 'italiana' && !z.v.b.documento, 'con dos pedidos del mismo cliente no adivina cuál');
   ok(z.v.a.estado === 'delivered' && z.v.a.entregado && z.v.a.documento === 'OPRD-77' && z.v.a.marca === 'aura', 'cuando se entrega allá, aquí también, con su número');
   await api('diruta-elegir', jp, { viaje: 'b', pedidos: [{ m: 'italiana', doc: 'OPLC-3' }, { m: 'italiana', doc: 'OPLC-4' }] });
   ok((await ver()).v.b.documento === 'OPLC-3+OPLC-4', 'al decir cuál salió, queda en su ficha');
   await api('editar', jp, { id: z.v.a.id, documento: 'OPRD-78' }); await pasar();
-  ok((await api('diruta?desde=2026-12-18&hasta=2026-12-20', jp)).puestos.find((x) => x.viaje === 'a').documento === 'OPRD-78' && (await ver()).v.a.documento === 'OPRD-78', 'y lo que se escribe en la ficha vale en las dos pestañas');
+  ok((await di()).puestos.find((x) => x.viaje === 'a').documento === 'OPRD-78' && (await ver()).v.a.documento === 'OPRD-78', 'y lo que se escribe en la ficha vale en las dos pestañas');
+  // Lo que pidió Juan Pablo el 22-dic: que lleguen todos, sin tener la pantalla abierta.
+  await api('asesores', jp, { aura: { XX: 'Asesora' } });
+  VIAJES.push(viaje('f', { recipientName: 'Luisa Nueva', declaredValueUsd: '80.00', cashOnDelivery: true, collectedUsd: 30, packageCount: 2, totalWeightKg: 4, distanceKm: '7.5', deliveryPriceUsd: '3.00', paymentStatus: 'unpaid' }), viaje('g', { status: 'cancelled', courier: null }), viaje('h', { createdAt: new Date(Date.now()), latitude: null, longitude: null }));
+  GOLD.push(g('aura', 'OPRD-90', 'LUISA NUEVA')); await new Promise((x) => setTimeout(x, 100));
+  await api('diruta-pasar', jp, {}); ok(!(await ver()).v.f, 'no le pregunta a DI RUTA más de una vez por minuto');
+  await di(); z = await ver();
+  ok(z.v.f.documento === 'OPRD-90' && z.v.f.marca === 'aura' && z.v.f.cobrar === 8000 && z.v.f.paquetes === 2 && z.v.g.estado === 'cancelled', 'entra con su número, marca, paquetes y cobro; los cancelados también');
+  GOLD.length = 0; dr = await di(); const vf = dr.viajes.find((x) => x.id === 'f');
+  ok(vf.gold[0].v === 'XX' && dr.asesores.aura.XX === 'Asesora' && vf.cobrado === 30 && vf.envio === 3 && !vf.envioPagado, 'recuerda de quién era aunque POS Gold ya no lo muestre');
+  await api('diruta-elegir', jp, { viaje: 'f', pedidos: [] }); await di(); ok(!(await ver()).v.f.documento, 'si se quita, queda por elegir');
+  VIAJES.push(viaje('malo', { createdAt: new Date('2026-12-19T10:00Z'), latitude: { roto: 1 } }), viaje('k', { createdAt: new Date('2026-12-19T18:00Z') }));
+  dr = await di(); ok(/no se pudo pasar/.test(dr.cuenta.error) && (await ver()).v.k?.repartidor === 1, 'uno dañado no frena a los demás, y se avisa');
+  VIAJES.splice(VIAJES.findIndex((x) => x.id === 'malo'), 1);
+  // Reloj del servidor: se borra la marca del último intento para no esperar un minuto.
+  VIAJES.push(viaje('solo')); execSync(`${W} d1 execute aurita-rutas --local --command "DELETE FROM ajustes WHERE clave='diruta'"`, { cwd: aqui, stdio: 'ignore', env: { ...process.env, CI: '1' } });
+  await fetch(S + '/__scheduled?cron=*/5+*+*+*+*'); ok((await ver()).v.solo, 'entran solos con el reloj del servidor, sin nadie en la pantalla');
 
   /* ---------- comentarios y acceso ---------- */
   const foto = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/yQALCAABAAEBAREA/8wABgAQEAX/2gAIAQEAAD8A0s8g/9k='.split(',')[1];
@@ -204,7 +229,7 @@ try {
   ok(ma && (await api('aceptar', '', { codigo })).e === 404, 'el enlace sirve una sola vez');
   const suyo = await api('datos?fecha=' + HOY, ma);
   ok(!suyo.yo.jefe && suyo.pedidos.length && !JSON.stringify(suyo).match(/telefono|cobrar|"km"|personas|bodega/), 'quien comenta no ve teléfonos, montos ni kilómetros');
-  const cerradas = ['repartir', 'asignar', 'estado', 'editar', 'pedidos', 'mover', 'libre', 'repartidor', 'bodega', 'acceso', 'enlace', 'quitar', 'diruta-elegir', 'diruta-pasar'];
+  const cerradas = ['repartir', 'asignar', 'estado', 'editar', 'pedidos', 'mover', 'libre', 'repartidor', 'bodega', 'acceso', 'enlace', 'quitar', 'diruta-elegir', 'diruta-pasar', 'asesores'];
   ok((await Promise.all(cerradas.map((x) => api(x, ma, { fecha: HOY })))).every((x) => x.e === 403) && (await api('mes?mes=2026-12', ma)).e === 403 && (await api('documentos', ma)).e === 403 && (await api('diruta?desde=' + HOY + '&hasta=' + HOY, ma)).e === 403, 'ni puede cambiar nada');
   ok((await api('comentar', ma, { pedido: uno.id, texto: 'Llegó una caja abierta', fotos: [foto, foto] })).id, 'deja una nota con dos fotos');
   ok((await api('comentar', ma, { texto: '' })).e === 400 && (await api('comentar', ma, { fotos: [Buffer.from('<script>').toString('base64')] })).e === 400 && (await api('comentar', ma, { texto: 'x', pedido: 9999 })).e === 404, 'rechaza comentarios vacíos y archivos que no son fotos');

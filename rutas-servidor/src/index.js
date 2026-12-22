@@ -59,57 +59,113 @@ const enCaracas = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: '
 const masDias = (f, n) => new Date(Date.parse(f + 'T12:00Z') + n * 86400000).toISOString().slice(0, 10);
 const juntos = (l) => ({ marca: l[0].m, documento: l.map((p) => p.doc).join('+').slice(0, 60) });
 
-/** Pone en Rutas los viajes de DI RUTA de ese día y deja al corriente los de la semana que ya estaban. «quienes» trae la marca y el número que halló la pantalla. */
-async function pasarViajes(env, fecha, quienes) {
-  const vs = (await viajes(env, masDias(fecha, -8), masDias(fecha, 1))).reverse();
-  const [filas, gente, dichos] = (await env.DB.batch([
-    env.DB.prepare('SELECT * FROM pedidos WHERE fecha=?1 OR viaje IS NOT NULL AND viaje IN (SELECT value FROM json_each(?2))').bind(fecha, JSON.stringify(vs.map((v) => v.id))),
+const ajuste = async (env, clave) => JSON.parse((await env.DB.prepare('SELECT valor FROM ajustes WHERE clave=?').bind(clave).first())?.valor || '{}');
+const ajustar = (env, clave, v) => env.DB.prepare('INSERT INTO ajustes (clave, valor) VALUES (?,?) ON CONFLICT (clave) DO UPDATE SET valor=excluded.valor').bind(clave, JSON.stringify(v)).run();
+const cuandoFue = (v) => enCaracas(v.creado || Date.now());
+
+/** Los pedidos que ya guarda el servidor de datos. Si no contesta, los viajes entran igual y se les busca dueño en la próxima. */
+async function pedidosGold(env) {
+  try { return await (env.DATOS_URL ? (await fetch(env.DATOS_URL)).json() : env.DATOS.pedidos()); } catch (e) { console.error('pedidos de POS Gold: ' + e.message); return []; }
+}
+
+/** Trae los pedidos de DI RUTA de esos días y los deja todos en Rutas, cada uno en su día. */
+async function pasarViajes(env, desde, hasta) {
+  const vs = (await viajes(env, desde, hasta)).reverse(), ids = JSON.stringify(vs.map((v) => v.id));
+  if (!vs.length) return 0;
+  const suyos = vs.map(cuandoFue).sort();
+  const [filas, gente, dichos, guardados] = (await env.DB.batch([
+    env.DB.prepare('SELECT * FROM pedidos WHERE fecha BETWEEN ?1 AND ?2 OR viaje IS NOT NULL AND viaje IN (SELECT value FROM json_each(?3))').bind(suyos[0], suyos.at(-1), ids),
     env.DB.prepare('SELECT id, nombre FROM repartidores ORDER BY id'),
-    env.DB.prepare('SELECT viaje, pedidos FROM diruta WHERE viaje IN (SELECT value FROM json_each(?))').bind(JSON.stringify(vs.map((v) => v.id))),
+    env.DB.prepare('SELECT viaje, pedidos FROM diruta WHERE viaje IN (SELECT value FROM json_each(?))').bind(ids),
+    env.DB.prepare('SELECT id, datos, gold FROM viajes WHERE id IN (SELECT value FROM json_each(?))').bind(ids),
   ])).map((x) => x.results);
-  const dias = new Set();
-  let cambios = 0;
+  const copia = [];
   for (const v of vs) {
-    const dicho = dichos.find((x) => x.viaje === v.id), q = dicho ? juntos(JSON.parse(dicho.pedidos)) : quienes.find((x) => x.viaje === v.id) || { marca: '', documento: '' };
-    // El mismo pedido pudo entrar antes desde Logística o a mano: se completa ese, no se repite.
-    const libre = (p) => !p.viaje && p.fecha === fecha && enCaracas(v.creado) === fecha;
-    let p = filas.find((x) => x.viaje === v.id) || (q.documento && filas.find((x) => libre(x) && x.marca === q.marca && x.documento === q.documento))
-      || filas.find((x) => libre(x) && globalThis.Cruce.igual(x.cliente, v.cliente) === 2 && (x.lat == null || (Math.abs(x.lat - v.lat) < 0.001 && Math.abs(x.lng - v.lng) < 0.001)));
-    if (!p && enCaracas(v.creado) !== fecha) continue;
-    // Asignado allá, manda DI RUTA. Sin asignar allá, se respeta lo que se decida aquí.
-    const externo = v.estado !== 'pending' && ESTADOS.includes(v.estado) && (v.repartidor || v.estado === 'cancelled') ? 1 : 0;
-    let quien = null;
-    if (externo && v.repartidor) {
-      quien = gente.find((r) => acceso.limpio(r.nombre) === acceso.limpio(v.repartidor))?.id;
-      if (!quien) {
-        // Alguien que reparte en DI RUTA y no estaba aquí. Queda sin recibir pedidos del reparto automático.
-        quien = (await env.DB.prepare("INSERT INTO repartidores (nombre, vehiculo, activo) VALUES (?, 'moto', 0) RETURNING id").bind(texto(v.repartidor, 40)).first()).id;
-        gente.push({ id: quien, nombre: v.repartidor });
-      }
-    }
-    if (!p) {
-      const enPais = v.lat > 0.5 && v.lat < 13 && v.lng > -74 && v.lng < -59;
-      p = await env.DB.prepare(`INSERT INTO pedidos (marca, documento, fecha, franja, cliente, telefono, direccion, notas, lat, lng, creado, viaje) VALUES ('','',?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING *`)
-        .bind(fecha, v.franja === 'afternoon' ? 'afternoon' : 'morning', texto(v.cliente, 120) || 'Sin nombre', texto(v.telefono, 60), texto(v.direccion, 400), texto(v.notas, 500), enPais ? v.lat : null, enPais ? v.lng : null, Date.now(), v.id).first();
-      if (!p) continue;
-      filas.push(p); dias.add(p.fecha); cambios++;
-    }
-    const n = { viaje: v.id, externo, lat: p.lat ?? v.lat, lng: p.lng ?? v.lng };
-    if (externo) Object.assign(n, { estado: v.estado, repartidor: quien, fijo: 1, asignado: p.asignado || Date.now(), recogido: v.recogido, entregado: v.entregado });
-    else if (p.externo) Object.assign(n, { estado: 'pending', repartidor: null, fijo: 0, orden: null, asignado: null, recogido: null, entregado: null });
-    if (q.marca && (dicho || !p.documento)) {
-      const otro = q.documento && await env.DB.prepare('SELECT 1 FROM pedidos WHERE marca=? AND documento=? AND id<>?').bind(q.marca, q.documento, p.id).first();
-      n.marca = q.marca; if (q.documento && !otro) n.documento = q.documento;
-    }
-    const k = Object.keys(n).filter((x) => n[x] !== p[x]);
-    if (!k.length) continue;
-    cambios++;
-    if (k.some((x) => ['estado', 'repartidor', 'lat', 'lng'].includes(x))) dias.add(p.fecha);
-    await env.DB.prepare(`UPDATE pedidos SET ${k.map((x) => x + '=?')} WHERE id=?`).bind(...k.map((x) => n[x]), p.id).run();
-    Object.assign(p, n);
+    v.guardado = guardados.find((x) => x.id === v.id);
+    const { guardado, ...solo } = v, datos = JSON.stringify(solo);
+    if (guardado?.datos !== datos) copia.push(env.DB.prepare('INSERT INTO viajes (id, creado, estado, datos) VALUES (?,?,?,?) ON CONFLICT (id) DO UPDATE SET creado=excluded.creado, estado=excluded.estado, datos=excluded.datos').bind(v.id, v.creado || Date.now(), v.estado, datos));
+  }
+  if (copia.length) await env.DB.batch(copia);
+  const gold = vs.some((v) => !v.guardado?.gold) ? await pedidosGold(env) : [];
+  const dias = new Set();
+  let cambios = 0, fallas = 0;
+  for (const v of vs) {
+    try { if (await pasarUno(env, v, { filas, gente, dichos, gold, dias })) cambios++; } catch (e) { fallas++; console.error('viaje ' + v.id + ': ' + e.message); }
   }
   for (const f of dias) await recalcular(env, f);
+  // Uno malo no frena a los demás, pero tampoco se calla.
+  exigir(!fallas, 500, fallas === 1 ? 'Un pedido de DI RUTA no se pudo pasar.' : fallas + ' pedidos de DI RUTA no se pudieron pasar.');
   return cambios;
+}
+
+async function pasarUno(env, v, { filas, gente, dichos, gold, dias }) {
+  const fecha = cuandoFue(v), dicho = dichos.find((x) => x.viaje === v.id);
+  let p = filas.find((x) => x.viaje === v.id), suyos = null, q = { marca: '', documento: '' };
+  // De quién es: lo que dijo una persona, lo que está escrito en la ficha o el nombre del cliente, en ese orden.
+  if (dicho) q = juntos(suyos = JSON.parse(dicho.pedidos));
+  else if (p?.documento) {
+    suyos = JSON.parse(v.guardado?.gold || '[]');
+    if (suyos.map((g) => g.doc).join('+') !== p.documento) suyos = p.documento.split('+').map((doc) => gold.find((g) => g.m === p.marca && g.doc === doc)).filter(Boolean);
+  } else {
+    const x = globalThis.Cruce.cruzar({ cliente: v.cliente, telefono: v.telefono, notas: v.notas, fin: v.entregado ? enCaracas(v.entregado) : '' }, gold);
+    if (x.tipo === 'uno') q = juntos(suyos = x.pedidos);
+    else if (x.tipo === 'varios' && x.pedidos.every((y) => y.m === x.pedidos[0].m)) q = { marca: x.pedidos[0].m, documento: '' };
+  }
+  const nota = suyos?.length ? JSON.stringify(suyos.map(({ m, doc, c, f, v: quien, $ }) => ({ m, doc, c, f, v: quien, $ }))) : null;
+  if (nota !== (v.guardado?.gold ?? null)) await env.DB.prepare('UPDATE viajes SET gold=? WHERE id=?').bind(nota, v.id).run();
+  // El mismo pedido pudo entrar antes desde Logística o a mano: se completa ese, no se repite.
+  const libre = (x) => !x.viaje && x.fecha === fecha;
+  p ||= (q.documento && filas.find((x) => libre(x) && x.marca === q.marca && x.documento === q.documento))
+    || filas.find((x) => libre(x) && globalThis.Cruce.igual(x.cliente, v.cliente) === 2 && (x.lat == null || (Math.abs(x.lat - v.lat) < 0.001 && Math.abs(x.lng - v.lng) < 0.001)));
+  // Asignado allá, manda DI RUTA. Sin asignar allá, se respeta lo que se decida aquí.
+  const externo = v.estado !== 'pending' && ESTADOS.includes(v.estado) && (v.repartidor || v.estado === 'cancelled') ? 1 : 0;
+  let quien = null, nuevo = false;
+  if (externo && v.repartidor) {
+    quien = gente.find((r) => acceso.limpio(r.nombre) === acceso.limpio(v.repartidor))?.id;
+    if (!quien) {
+      // Alguien que reparte en DI RUTA y no estaba aquí. Queda sin recibir pedidos del reparto automático.
+      quien = (await env.DB.prepare("INSERT INTO repartidores (nombre, vehiculo, activo) VALUES (?, 'moto', 0) RETURNING id").bind(texto(v.repartidor, 40)).first()).id;
+      gente.push({ id: quien, nombre: v.repartidor });
+    }
+  }
+  if (!p) {
+    const enPais = v.lat > 0.5 && v.lat < 13 && v.lng > -74 && v.lng < -59;
+    p = await env.DB.prepare(`INSERT INTO pedidos (marca, documento, fecha, franja, cliente, telefono, direccion, notas, lat, lng, creado, viaje) VALUES ('','',?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING *`)
+      .bind(fecha, v.franja === 'afternoon' ? 'afternoon' : 'morning', texto(v.cliente, 120) || 'Sin nombre', texto(v.telefono, 60), texto(v.direccion, 400), texto(v.notas, 500), enPais ? v.lat : null, enPais ? v.lng : null, Date.now(), v.id).first();
+    if (!p) return false;
+    filas.push(p); dias.add(p.fecha); nuevo = true;
+  }
+  const n = { viaje: v.id, externo, lat: p.lat ?? v.lat, lng: p.lng ?? v.lng, paquetes: p.paquetes ?? v.paquetes, kg: p.kg ?? v.kg, cobrar: p.cobrar ?? (v.cobrar ? Math.round(v.cobrar * 100) : null) };
+  if (externo) Object.assign(n, { estado: v.estado, repartidor: quien, fijo: 1, asignado: p.asignado || Date.now(), recogido: v.recogido, entregado: v.entregado });
+  else if (p.externo) Object.assign(n, { estado: 'pending', repartidor: null, fijo: 0, orden: null, asignado: null, recogido: null, entregado: null });
+  if (q.marca && (dicho || !p.documento)) {
+    const otro = q.documento && await env.DB.prepare('SELECT 1 FROM pedidos WHERE marca=? AND documento=? AND id<>?').bind(q.marca, q.documento, p.id).first();
+    n.marca = q.marca; if (q.documento && !otro) n.documento = q.documento;
+  }
+  const k = Object.keys(n).filter((x) => n[x] !== p[x]);
+  if (!k.length) return nuevo;
+  if (k.some((x) => ['estado', 'repartidor', 'lat', 'lng'].includes(x))) dias.add(p.fecha);
+  await env.DB.prepare(`UPDATE pedidos SET ${k.map((x) => x + '=?')} WHERE id=?`).bind(...k.map((x) => n[x]), p.id).run();
+  Object.assign(p, n);
+  return true;
+}
+
+/** Deja Rutas igual que DI RUTA. Una vez al día repasa todo desde el principio; el resto, los últimos días y lo que siga abierto. */
+async function alCorriente(env, forzar) {
+  if (!env.DIRUTA_ACCESO) return 0;
+  const e = await ajuste(env, 'diruta'), ahora = Date.now(), hoy = enCaracas(ahora);
+  // Con la clave rechazada se espera una hora: insistir podría bloquear al usuario allá.
+  if (!forzar && (e.espera > ahora || ahora - (e.intento || 0) < 50000)) return 0;
+  const viejo = (await env.DB.prepare("SELECT MIN(creado) c FROM viajes WHERE estado NOT IN ('delivered', 'cancelled')").first()).c;
+  const todo = e.entera !== hoy, inicio = todo ? '2025-01-01' : [masDias(hoy, -10), masDias(enCaracas(viejo || ahora), -1)].sort()[0];
+  try {
+    const cambios = await pasarViajes(env, inicio, masDias(hoy, 1));
+    await ajustar(env, 'diruta', { cuando: ahora, intento: ahora, entera: hoy });
+    return cambios;
+  } catch (x) {
+    await ajustar(env, 'diruta', { ...e, intento: ahora, error: x instanceof Falla ? x.message : 'Algo falló al traer los pedidos.', espera: x.estado === 409 ? ahora + 3600000 : 0 });
+    throw x;
+  }
 }
 const deAlla = (p) => exigir(!p.externo, 409, 'Ese pedido lo maneja DI RUTA: cámbialo allá y aquí se actualiza solo.');
 
@@ -194,19 +250,27 @@ const JEFE = {
     return { rutas: rutas.results, cuenta: cuenta.results };
   },
   'GET diruta': async (env, u, q) => {
-    const desde = dia(q.get('desde')), hasta = dia(q.get('hasta'));
+    const desde = dia(q.get('desde'));
     if (!env.DIRUTA_ACCESO) return { conectado: false };
-    const l = await viajes(env, desde, hasta);
-    const { results } = await env.DB.prepare('SELECT viaje, pedidos FROM diruta WHERE viaje IN (SELECT value FROM json_each(?))').bind(JSON.stringify(l.map((x) => x.id))).all();
-    // Un número escrito en la ficha del pedido vale igual que uno elegido aquí.
-    const puestos = (await env.DB.prepare("SELECT viaje, marca, documento FROM pedidos WHERE documento<>'' AND viaje IN (SELECT value FROM json_each(?))").bind(JSON.stringify(l.map((x) => x.id))).all()).results;
-    return { conectado: true, puestos, viajes: l, elegidos: Object.fromEntries(results.map((x) => [x.viaje, JSON.parse(x.pedidos)])) };
+    // El servidor ya los trae solo cada 5 minutos. Con la pantalla abierta, cada minuto.
+    await alCorriente(env, !!q.get('forzar')).catch((e) => { if (!(e instanceof Falla)) console.error(e.stack); });
+    const [vs, dichos, puestos, [cuenta]] = (await env.DB.batch([
+      env.DB.prepare("SELECT datos, gold FROM viajes WHERE creado>=? OR estado NOT IN ('delivered', 'cancelled') ORDER BY creado DESC LIMIT 1000").bind(Date.parse(desde + 'T04:00Z')),
+      env.DB.prepare('SELECT viaje, pedidos FROM diruta'),
+      env.DB.prepare("SELECT viaje, marca, documento, fecha FROM pedidos WHERE viaje IS NOT NULL"),
+      env.DB.prepare('SELECT COUNT(*) alla, SUM(id IN (SELECT viaje FROM pedidos WHERE viaje IS NOT NULL)) aqui FROM viajes'),
+    ])).map((x) => x.results), e = await ajuste(env, 'diruta');
+    const l = vs.map((x) => { const v = JSON.parse(x.datos); return { ...v, gold: JSON.parse(x.gold || 'null'), fecha: puestos.find((p) => p.viaje === v.id)?.fecha }; });
+    return { conectado: true, viajes: l, puestos: puestos.filter((p) => p.documento), elegidos: Object.fromEntries(dichos.map((x) => [x.viaje, JSON.parse(x.pedidos)])), asesores: await ajuste(env, 'asesores'),
+      cuenta: { alla: cuenta.alla, aqui: cuenta.aqui || 0, cuando: e.cuando || null, error: e.error || '' } };
   },
-  'POST diruta-pasar': async (env, u, q, b) => {
-    const fecha = dia(b.fecha);
-    if (!env.DIRUTA_ACCESO) return { cambios: 0 };
-    const quienes = (Array.isArray(b.quienes) ? b.quienes.slice(0, 200) : []).filter((x) => x && MARCAS.includes(x.marca)).map((x) => ({ viaje: String(x.viaje), marca: x.marca, documento: texto(x.documento, 60) }));
-    return { cambios: await pasarViajes(env, fecha, quienes) };
+  'POST diruta-pasar': async (env, u, q, b) => ({ cambios: await alCorriente(env, !!b.forzar) }),
+  // Cómo se llama cada código de asesor. Lo saben los paneles; se guarda para que se vea en cualquier aparato.
+  'POST asesores': async (env, u, q, b) => {
+    const a = await ajuste(env, 'asesores');
+    for (const m of MARCAS) if (b[m] && typeof b[m] === 'object') a[m] = Object.fromEntries(Object.entries(b[m]).slice(0, 60).map(([k, v]) => [texto(k, 10), texto(v, 40)]));
+    await ajustar(env, 'asesores', a);
+    return { ok: true };
   },
   // Cuál pedido salió, dicho por una persona. Sin ninguno, vuelve a quedar por elegir.
   'POST diruta-elegir': async (env, u, q, b) => {
@@ -215,6 +279,7 @@ const JEFE = {
     const l = lista.map((p) => { exigir(p && MARCAS.includes(p.m) && p.doc, 400, 'Elige el pedido.'); return { m: p.m, doc: texto(p.doc, 30), c: texto(p.c, 120), v: texto(p.v, 40), f: texto(p.f, 10) }; });
     if (l.length) await env.DB.prepare('INSERT INTO diruta (viaje, pedidos, cuando) VALUES (?,?,?) ON CONFLICT (viaje) DO UPDATE SET pedidos=excluded.pedidos, cuando=excluded.cuando').bind(viaje, JSON.stringify(l), Date.now()).run();
     else await env.DB.prepare('DELETE FROM diruta WHERE viaje=?').bind(viaje).run();
+    await env.DB.prepare('UPDATE viajes SET gold=? WHERE id=?').bind(l.length ? JSON.stringify(l) : null, viaje).run();
     const x = l.length ? juntos(l) : { documento: '' };
     await env.DB.prepare('UPDATE OR IGNORE pedidos SET documento=?1, marca=COALESCE(?2, marca) WHERE viaje=?3').bind(x.documento, x.marca ?? null, viaje).run();
     return { ok: true };
@@ -350,6 +415,8 @@ async function atender(req, env) {
 }
 
 export default {
+  /** Cada 5 minutos, aunque nadie tenga Rutas abierto. */
+  async scheduled(c, env) { await alCorriente(env); },
   async fetch(req, env) {
     const headers = {
       'access-control-allow-origin': env.ORIGEN, 'access-control-allow-headers': 'authorization,content-type',

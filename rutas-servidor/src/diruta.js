@@ -62,15 +62,23 @@ async function pagina(env, filtros, otraVez = true) {
 }
 
 export async function viajes(env, desde, hasta) {
-  const l = [];
-  for (let page = 1; page <= 20; page++) {
+  const l = new Map();
+  let hay = 0;
+  for (let page = 1; page <= 200; page++) {
     const d = await pagina(env, { from: desde, to: hasta, page });
-    l.push(...d.deliveries);
-    if (!d.deliveries.length || l.length >= d.count) break;
+    d.deliveries.forEach((p) => l.set(p.id, p));
+    hay = d.count;
+    if (!d.deliveries.length || l.size >= hay) break;
   }
-  return l.map((p) => ({
+  // Mejor avisar que dar por completa una lista a medias.
+  exigir(l.size >= hay, 503, `DI RUTA dice que hay ${hay} pedidos y solo entregó ${l.size}. Se intenta de nuevo en unos minutos.`);
+  const n = (x) => (x == null || x === '' ? null : Number(x));
+  return [...l.values()].map((p) => ({
     id: p.id, estado: p.status, franja: p.timeSlot || '', cliente: p.recipientName || '', telefono: [p.recipientPhone, p.recipientPhone2].filter(Boolean).join(' / '), direccion: p.address || '', lat: p.latitude ?? null, lng: p.longitude ?? null,
     notas: [p.addressNotes, p.pickupAddressNotes, p.pickupNote, p.deliveryNote].filter(Boolean).join(' '), repartidor: p.courier ? p.courier.name || p.courier.email || '' : '',
+    paquetes: n(p.packageCount), kg: n(p.totalWeightKg), km: n(p.distanceKm), envio: n(p.deliveryPriceUsd), envioPagado: p.paymentStatus === 'paid',
+    // Lo que el repartidor tiene que cobrarle al cliente, y lo que lleva cobrado.
+    cobrar: p.cashOnDelivery ? n(p.declaredValueUsd) || 0 : 0, cobrado: Math.round((n(p.collectedUsd) || 0) * 100) / 100,
     creado: Date.parse(p.createdAt) || null, recogido: Date.parse(p.pickedUpAt) || null, entregado: Date.parse(p.deliveredAt) || null,
   })).sort((a, b) => b.creado - a.creado);
 }
