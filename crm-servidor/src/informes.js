@@ -11,12 +11,13 @@ const DIA = 86400000;
 /** desde y hasta en milisegundos; «hasta» no entra. */
 export async function atencion(env, marca, desde, hasta) {
   const Q = 'c.activo=1 AND c.marca=?', C = 'CROSS JOIN canales c ON c.id=v.canal_id';
-  const [leads, resp, cierres, esperan, gente] = (await env.DB.batch([
+  const [leads, resp, cierres, esperan, gente, inicio] = (await env.DB.batch([
     env.DB.prepare(`SELECT v.asignado, c.tipo, COUNT(*) n FROM conversaciones v ${C} WHERE v.creado>=? AND v.creado<? AND ${Q} GROUP BY 1,2`).bind(desde, hasta, marca),
     env.DB.prepare(`SELECT v.asignado, r.tardo FROM respuestas r CROSS JOIN conversaciones v ON v.id=r.conv_id ${C} WHERE r.fecha>=? AND r.fecha<? AND ${Q} LIMIT 40000`).bind(desde, hasta, marca),
     env.DB.prepare(`SELECT v.asignado, v.estado, v.motivo, COUNT(*) n, SUM(v.valor) valor FROM conversaciones v ${C} WHERE v.cerrado>0 AND v.cerrado>=? AND v.cerrado<? AND v.estado<>'abierto' AND ${Q} GROUP BY 1,2,3`).bind(desde, hasta, marca),
     env.DB.prepare(`SELECT v.asignado, COUNT(*) n FROM conversaciones v ${C} WHERE v.espera>0 AND v.espera>? AND v.espera<? AND ${Q} GROUP BY 1`).bind(Date.now() - 7 * DIA, Date.now() - TARDE, marca),
     env.DB.prepare('SELECT usuario, nombre FROM personas'),
+    env.DB.prepare('SELECT MIN(creado) t FROM canales WHERE activo=1 AND marca=?').bind(marca),
   ])).map((x) => x.results);
   const nombre = Object.fromEntries(gente.map((x) => [x.usuario, x.nombre])), suma = (l) => l.reduce((t, x) => t + x.n, 0);
   const cifras = (quien) => {
@@ -25,7 +26,8 @@ export async function atencion(env, marca, desde, hasta) {
   };
   const junta = (l, k) => Object.entries(l.reduce((o, x) => ({ ...o, [x[k] || '']: (o[x[k] || ''] || 0) + x.n }), {})).sort((a, b) => b[1] - a[1]);
   return {
-    total: cifras(), redes: junta(leads, 'tipo'), motivos: junta(cierres.filter((x) => x.estado !== 'ganado'), 'motivo'),
+    // Desde aquí el CRM mide. Lo de antes entró con el historial, sin tiempos de respuesta completos.
+    inicio: inicio[0]?.t || 0, total: cifras(), redes: junta(leads, 'tipo'), motivos: junta(cierres.filter((x) => x.estado !== 'ganado'), 'motivo'),
     personas: [...new Set([...leads, ...resp, ...cierres, ...esperan].map((x) => x.asignado))].map((q) => ({ quien: q ? nombre[q] || q : 'Sin asignar', ...cifras(q) })).sort((a, b) => b.leads - a.leads || b.respuestas - a.respuestas),
   };
 }

@@ -101,10 +101,11 @@ export function productos(D) {
 }
 
 const REDES = { whatsapp: 'WhatsApp', instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok' };
-export function atencion(x, y) {
-  const t = x.total, p = y?.total.respuestas ? y.total : null; // el CRM no guarda respuestas de antes de encenderse
+export function atencion(x, y, antes) {
+  const t = x.total, p = y && x.inicio && x.inicio <= antes ? y.total : null; // antes de encenderse el CRM no hay con qué comparar
+  const dia = x.inicio ? new Date(x.inicio - 4 * 3600000).toISOString().slice(0, 10) : '';
   return {
-    id: 'atencion', t: 'Atención a clientes', n: 'Del CRM. Tiempo de respuesta: la mitad de las veces se contestó más rápido que eso.',
+    id: 'atencion', t: 'Atención a clientes', n: (dia ? `El CRM empezó a medir el ${corta(dia)}; los chats de antes vienen del historial. ` : '') + 'Tiempo de respuesta: la mitad de las veces se contestó más rápido que eso.',
     k: [['Chats nuevos', t.leads, p?.leads, 'n'], ['Respuestas', t.respuestas, p?.respuestas, 'n'], ['Tiempo de respuesta', t.mediana, p?.respuestas ? p.mediana : null, 'm', 'baja'], ['Contestadas en 15 min', pct(t.rapidas, t.respuestas), p?.respuestas ? pct(p.rapidas, p.respuestas) : null, '%'], ['Ganadas', t.ganados, p?.ganados, 'n'], ['Perdidas', t.perdidos, p?.perdidos, 'n', 'baja'], ['Esperando ahora', t.esperan, null, 'n']],
     tb: [{ t: 'Por persona', c: ['Persona', 'Chats nuevos', 'Respuestas', 'Tarda', 'Ganadas', 'Perdidas', 'Esperan ahora'], x: ['t', 'n', 'n', 'm', 'n', 'n', 'n'], f: x.personas.map((q) => [q.quien, q.leads, q.respuestas, q.respuestas ? q.mediana : null, q.ganados, q.perdidos, q.esperan]) }],
     l: [{ t: 'Por dónde escriben', tipo: 'n', f: x.redes.map(([r, n]) => [REDES[r] || r, n]) }, { t: 'Por qué se pierden', tipo: 'n', f: x.motivos.map(([m, n]) => [m || 'Sin motivo anotado', n]) }],

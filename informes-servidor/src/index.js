@@ -30,7 +30,7 @@ async function cobros(env, req, a, b) {
 const ms = (f) => Date.parse(f + 'T04:00:00Z');
 /** Una marca. Lo que no se pudo leer se dice; nunca sale en cero. */
 async function parte(env, req, marca, temas, a, b) {
-  const antes = anterior(a, b), quiere = (t) => temas.includes(t), falla = [], bien = (t, p) => p.catch((e) => { console.error(marca, t, e.message); falla.push(TITULOS[t] || t); return null; });
+  const antes = anterior(a, b), quiere = (t) => temas.includes(t), falla = [], bien = (t, p) => p.catch((e) => { console.error(marca, t, e.message); falla.push((TITULOS[t] || t) + ' (' + String(e.message).slice(0, 160) + ')'); return null; });
   const gold = ['ventas', 'clientes', 'cartera', 'productos'].some(quiere), par = (f) => Promise.all([f(a, b), f(...antes)]);
   const [D, crm, web, rutas, pos] = await Promise.all([
     gold && bien('POS Gold', env.DATOS.marca(marca, a, b)),
@@ -40,7 +40,7 @@ async function parte(env, req, marca, temas, a, b) {
     quiere('caja') && bien('caja', cobros(env, req, a, b)),
   ]);
   const l = [], notas = [];
-  if (gold && !D && !falla.includes('POS Gold')) falla.push('POS Gold');
+  if (gold && !D && !falla.some((x) => x.startsWith('POS Gold'))) falla.push('POS Gold (el panel de la marca todavía no guardó su copia)');
   if (D) {
     if (a < D.desde && ['ventas', 'clientes', 'productos'].some(quiere)) notas.push(`El detalle de ventas empieza el ${nombrar(D.desde, D.desde)}: lo de antes no entra en este informe.`);
     if (quiere('ventas')) l.push(C.ventas(D, a, b, antes), C.meta(D, b));
@@ -48,7 +48,7 @@ async function parte(env, req, marca, temas, a, b) {
     if (quiere('cartera')) l.push(C.cartera(D));
     if (quiere('productos')) l.push(C.productos(D));
   }
-  if (crm) l.push(C.atencion(...crm));
+  if (crm) l.push(C.atencion(...crm, ms(antes[0])));
   if (web) l.push(C.web(...web, antes[0]));
   if (quiere('web') && marca === 'italiana') notas.push('La página de Italiana no tiene contador propio conectado aquí: sus visitas están en Shopify.');
   if (rutas) l.push(C.entregas(rutas));
