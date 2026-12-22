@@ -11,11 +11,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        modelo: ['gemma3:4b', 'gemma4:e2b', 'gemma4:e4b', 'qwen3.5:2b', 'qwen3.5:4b']
+        modelo: ['gemma4:e2b', 'gemma4:e4b']
     steps:
-      - run: curl -fsSL https://ollama.com/install.sh | sh
-      - run: for i in $(seq 30); do curl -sf http://127.0.0.1:11434/api/version && break; sleep 1; done
-      - run: ollama pull ${{ matrix.modelo }}
+      - uses: actions/checkout@v4
+      - run: |
+          K=$(openssl rand -hex 24); echo "::add-mask::$K"
+          sudo CLAVE=$K MODELO=${{ matrix.modelo }} SITIO=http://localhost:8088 bash ollama-servidor/instalar.sh > i.log 2>&1 || { tail -40 i.log; exit 1; }
+          tail -1 i.log
+          c() { curl -s -o /dev/null -w "RES puerta $1 %{http_code}\n" "${@:2}"; }
+          D='{"model":"${{ matrix.modelo }}","stream":false,"think":false,"options":{"num_predict":5},"messages":[{"role":"user","content":"hola"}]}'
+          c 'con clave' -d "$D" -H "Authorization: Bearer $K" http://localhost:8088/api/chat
+          c 'sin clave' -d "$D" http://localhost:8088/api/chat
+          c 'borrar modelo' -X DELETE -H "Authorization: Bearer $K" http://localhost:8088/api/delete
+          curl -s http://127.0.0.1:11434/api/ps; echo; free -m | sed 's/^/RES /'; systemctl is-active ollama caddy aurita-modelo | tr '\n' ' ' | sed 's/^/RES /'; echo
       - run: |
           cat > m.py <<'P'
           import json,time,urllib.request
