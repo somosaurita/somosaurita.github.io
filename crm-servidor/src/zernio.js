@@ -25,30 +25,44 @@ const secreto = (env) => hmac(env.CRM_SECRETO, 'zernio:avisos');
 const sellar = (env, base) => hmac(env.CRM_SECRETO, 'zernio:' + base);
 
 /** Deja listos los avisos y devuelve la dirección donde se inicia sesión con TikTok. */
-export async function enlace(env, marca, origen, clave) {
+export async function enlace(env, marca, origen, clave, elegida) {
   clave = clave || (await guardada(env, marca));
   if (!clave) throw new Error('Falta la clave de Zernio.');
   const perfiles = (await pedir(env, clave, 'GET', '/profiles?limit=100')).data, propio = 'somos-aurita-' + marca;
   await env.DB.prepare('INSERT INTO ajustes (clave, valor) VALUES (?,?) ON CONFLICT (clave) DO UPDATE SET valor=excluded.valor')
     .bind('zernio_' + marca, await cifrar(env.CRM_SECRETO, { zernio: clave })).run();
+  // Cuentas de TikTok que ya se conectaron dentro de Zernio. Las que usa la otra marca no se ofrecen.
+  const cuentas = [];
+  for (const c of (await pedir(env, clave, 'GET', '/accounts?limit=100&platform=tiktok')).data) {
+    const canal = await canalPor(env, 'tiktok', c.id);
+    if (!canal || canal.marca === marca) cuentas.push({ ...c, sana: c.status === 'connected' && !c.needsReconnection, mia: !!canal });
+  }
+  const sanas = cuentas.filter((c) => c.sana), toca = sanas.find((c) => c.id === elegida), rota = cuentas.find((c) => !c.sana && c.mia);
+  if (!toca && elegida !== 'otra' && !rota && sanas.length) return { elegir: sanas.map((c) => ({ id: c.id, nombre: arroba(c) })) };
   // Un perfil por marca, para que AURA e Italiana nunca se mezclen aunque usen la misma cuenta de Zernio.
-  const perfil = perfiles.find((p) => p.externalId === propio)
+  const perfil = (toca || rota ? { id: (toca || rota).profileId } : perfiles.find((p) => p.externalId === propio))
     || (await pedir(env, clave, 'POST', '/profiles', { name: marca === 'aura' ? 'AURA MARKET' : 'Italiana de Fragancias', externalId: propio }));
   const url = origen + '/entrada/zernio', aviso = { name: 'CRM Somos Aurita', url, events: EVENTOS, secret: await secreto(env) };
   const ya = (await pedir(env, clave, 'GET', '/webhooks?limit=100')).data.find((w) => w.url === url && w.payloadVersion === 2);
   await (ya ? pedir(env, clave, 'PATCH', '/webhooks/' + ya.id, { events: EVENTOS, secret: aviso.secret, isActive: true }) : pedir(env, clave, 'POST', '/webhooks', aviso));
+  if (toca) { await guardarCuenta(env, marca, clave, toca); return { conectado: arroba(toca) }; }
   // El inicio de sesión de Zernio dura 3 horas.
-  const base = marca + '.' + (Date.now() + 3 * 3600000);
-  const c = await pedir(env, clave, 'POST', '/connections', { platform: 'tiktok', profileId: perfil.id, redirectUrl: origen + '/zernio/vuelta?estado=' + base + '.' + (await sellar(env, base)) });
+  const base = [marca, Date.now() + 3 * 3600000, perfil.id].join('.');
+  const c = await pedir(env, clave, 'POST', '/connections', { platform: 'tiktok', profileId: perfil.id, ...(rota ? { reconnectAccountId: rota.id } : {}), redirectUrl: origen + '/zernio/vuelta?estado=' + base + '.' + (await sellar(env, base)) });
   if (c.status === 'connected') { await guardar(env, marca, clave, c, perfil.id); return { url: env.ORIGEN + '/' }; }
   if (!/^https:/.test(c.authUrl || '')) throw new Error('TikTok: Zernio no abrió el inicio de sesión. Prueba otra vez.');
   return { url: c.authUrl };
 }
 
+const arroba = (c) => '@' + String(c.username || c.displayName).replace(/^@/, '');
+
 async function guardar(env, marca, clave, c, perfil) {
-  if (c.platform !== 'tiktok' || c.status !== 'connected' || !c.accountIds?.length || (perfil && c.profileId !== perfil)) throw new Error('TikTok: la cuenta no quedó conectada. Prueba otra vez.');
-  const cuenta = await pedir(env, clave, 'GET', '/accounts/' + encodeURIComponent(c.accountIds[0]));
-  await guardarCanal(env, marca, 'tiktok', '@' + String(cuenta.username || cuenta.displayName).replace(/^@/, ''), cuenta.id, await cifrar(env.CRM_SECRETO, { zernio: clave }));
+  if (c.platform !== 'tiktok' || c.status !== 'connected' || !c.accountIds?.length || c.profileId !== perfil) throw new Error('TikTok: la cuenta no quedó conectada. Prueba otra vez.');
+  await guardarCuenta(env, marca, clave, await pedir(env, clave, 'GET', '/accounts/' + encodeURIComponent(c.accountIds[0])));
+}
+
+async function guardarCuenta(env, marca, clave, cuenta) {
+  await guardarCanal(env, marca, 'tiktok', arroba(cuenta), cuenta.id, await cifrar(env.CRM_SECRETO, { zernio: clave }));
   const canal = await canalPor(env, 'tiktok', cuenta.id);
   await repasar(env, canal).catch((e) => console.error('zernio', e.message)); // los chats anteriores, si TikTok los entrega
 }
@@ -56,15 +70,13 @@ async function guardar(env, marca, clave, c, perfil) {
 const texto = (t, status) => new Response(t, { status, headers: { 'content-type': 'text/plain; charset=utf-8' } });
 
 export async function vuelta(env, url) {
-  const p = url.searchParams, [marca, vence, sello] = (p.get('estado') || '').split('.');
-  if (!iguales(sello, await sellar(env, marca + '.' + vence)) || Number(vence) < Date.now()) return texto('El enlace venció. Vuelve al CRM y toca Conectar TikTok otra vez.', 400);
+  const p = url.searchParams, [marca, vence, perfil, sello] = (p.get('estado') || '').split('.');
+  if (!iguales(sello, await sellar(env, [marca, vence, perfil].join('.'))) || Number(vence) < Date.now()) return texto('El enlace venció. Vuelve al CRM y toca Conectar TikTok otra vez.', 400);
   if (p.get('error') || !p.get('connectionId')) return texto('TikTok no dio el permiso. Vuelve al CRM y toca Conectar TikTok otra vez, aceptando todos los permisos.', 400);
   const clave = await guardada(env, marca);
   const c = await pedir(env, clave, 'GET', '/connections/' + encodeURIComponent(p.get('connectionId')));
-  // La conexión tiene que ser del perfil de esta marca: así un enlace cambiado no mete la cuenta en la otra.
-  const perfil = (await pedir(env, clave, 'GET', '/profiles?limit=100')).data.find((x) => x.externalId === 'somos-aurita-' + marca);
-  if (!perfil) return texto('Falta empezar desde el CRM.', 400);
-  await guardar(env, marca, clave, c, perfil.id);
+  // La conexión tiene que ser del perfil con que empezó esta marca: así un enlace cambiado no mete la cuenta en la otra.
+  await guardar(env, marca, clave, c, perfil);
   return new Response(null, { status: 302, headers: { location: env.ORIGEN + '/' } });
 }
 

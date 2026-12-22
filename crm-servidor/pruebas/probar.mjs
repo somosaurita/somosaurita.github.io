@@ -35,7 +35,7 @@ for (const [u, clave, marcas] of [['vendeaura', 'clave-aura', ['aura']], ['vende
   }
 
 /* ---------- redes de mentira ---------- */
-const pedidos = [], chats = {}, preguntas = [], borradores = [], asistidas = [], zPerfiles = [{ id: 'pf-base', isDefault: true }], zAvisos = [];
+const pedidos = [], chats = {}, preguntas = [], borradores = [], asistidas = [], zPerfiles = [{ id: 'pf-base', isDefault: true }], zAvisos = [], zCuentas = [];
 let largo = [];
 // Un audio de verdad (un segundo de tono) y una foto de verdad, para poder verlos en la pantalla.
 const tono = Buffer.alloc(44 + 8000); tono.write('RIFF'); tono.writeUInt32LE(8036, 4); tono.write('WAVEfmt ', 8); tono.writeUInt32LE(16, 16); tono.writeUInt16LE(1, 20); tono.writeUInt16LE(1, 22); tono.writeUInt32LE(8000, 24); tono.writeUInt32LE(8000, 28); tono.writeUInt16LE(1, 32); tono.writeUInt16LE(8, 34); tono.write('data', 36); tono.writeUInt32LE(8000, 40);
@@ -70,6 +70,7 @@ const falso = createServer((q, r) => {
     if (p.startsWith('/zernio/')) {
       const z = p.slice(7), k = q.method + ' ' + z;
       if (q.headers.authorization !== 'Bearer clave-zernio') return di({ error: { code: 'invalid_credentials', message: 'no' } }, 401);
+      if (k === 'GET /accounts') return di({ data: zCuentas });
       if (k === 'GET /profiles') return di({ data: zPerfiles });
       if (k === 'POST /profiles') { const x = { id: 'pf-' + c.externalId, ...c }; zPerfiles.push(x); return di(x, 201); }
       if (k === 'GET /webhooks') return di({ data: zAvisos });
@@ -412,6 +413,15 @@ try {
   await zAviso('message.sent', zM(zId, 'Hola Ana', { direction: 'outgoing' }));
   ok((await zDe()).filter((m) => m.texto === 'Hola Ana').length === 1, 'Zernio: la respuesta no sale dos veces');
   ok((await enviar(zc, 'tarde')).j.error.includes('48 horas'), 'Zernio: explica el límite de 48 horas');
+  zCuentas.push({ id: 'ZB', username: 'ya.conectada', profileId: 'pf-base', status: 'connected', needsReconnection: false }, { id: 'ZA', username: 'marca.z', profileId: 'pf-somos-aurita-aura', status: 'connected' });
+  const zEl = async (m, cuenta) => (await api(A, 'POST', 'conectar-tiktok', { marca: m, clave: 'clave-zernio', cuenta })).j;
+  ok((await zEl('italiana')).elegir.map((c) => c.nombre).join() === '@ya.conectada', 'Zernio: ofrece la cuenta ya conectada, y no la de la otra marca');
+  ok((await zEl('italiana', 'otra')).url === 'https://tiktok.invalid/entrar', 'Zernio: también deja entrar con otra cuenta');
+  ok(!!(await zEl('italiana', 'ZA')).elegir, 'Zernio: nadie pasa la cuenta de una marca a la otra');
+  ok((await zEl('italiana', 'ZB')).conectado === '@ya.conectada' && (await api(A, 'GET', 'yo')).j.canales.find((c) => c.nombre === '@ya.conectada').marca === 'italiana', 'Zernio: la conecta con un toque, sin entrar otra vez a TikTok');
+  await api(A, 'POST', 'quitar-canal', { id: (await api(A, 'GET', 'yo')).j.canales.find((c) => c.nombre === '@ya.conectada').id });
+  zCuentas[1].status = 'disconnected'; await zEl('aura');
+  ok(pedidos.at(-1).c.reconnectAccountId === 'ZA', 'Zernio: si se cayó, vuelve a conectar la misma cuenta');
   await zAviso('account.disconnected', { id: 'ZA', type: 'account' });
   ok((await api(A, 'GET', 'yo')).j.canales.find((c) => c.nombre === '@marca.z').falla.includes('Vuelve a conectarlo'), 'Zernio: avisa si TikTok cierra la conexión');
   await api(A, 'POST', 'quitar-canal', { id: (await api(A, 'GET', 'yo')).j.canales.find((c) => c.nombre === '@marca.z').id });

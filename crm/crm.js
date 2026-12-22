@@ -925,7 +925,7 @@
     et.className = 'estado' + (sana ? ' bien' : suyas.length ? ' mal' : '');
     et.textContent = sana ? 'Conectado: ' + suyas.map(function (c) { return c.nombre; }).join(', ') : suyas.length ? 'Se cerró la conexión. Toca Conectar TikTok otra vez.' : 'Sin conectar';
     tt.querySelector('.pide-clave').hidden = $('n-tiktok').hidden = !!sana;
-    $('n-zernio').value = tt.querySelector('.error').textContent = '';
+    $('n-zernio').value = tt.querySelector('.error').textContent = tt.querySelector('.paginas').textContent = '';
     document.querySelectorAll('.f-meta').forEach(function (f) {
       var red = f.dataset.red, mias = de(red);
       var bien = mias.length && !mias.some(function (c) { return c.falla; });
@@ -955,10 +955,20 @@
     });
   }
   document.querySelectorAll('.f-meta').forEach(function (f) { f.onsubmit = function (ev) { ev.preventDefault(); conectarMeta(f, ev.submitter); }; });
-  $('f-tiktok').onsubmit = function (ev) {
-    ev.preventDefault();
-    trabajar($('n-tiktok'), this.querySelector('.error'), function () { return pedir('POST', 'conectar-tiktok', { marca: marca, clave: $('n-zernio').value.trim() }).then(function (r) { window.top.location.href = r.url; }); });
-  };
+  function conectarTiktok(b, cuenta) {
+    var f = $('f-tiktok'), caja = f.querySelector('.paginas');
+    return trabajar(b, f.querySelector('.error'), function () {
+      return pedir('POST', 'conectar-tiktok', { marca: marca, clave: $('n-zernio').value.trim(), cuenta: cuenta }).then(function (r) {
+        caja.textContent = '';
+        if (r.url) { window.top.location.href = r.url; return; }
+        if (!r.elegir) return cargarAjustes();
+        caja.appendChild(crear('strong', '', 'Falta un paso: toca la cuenta de ' + MARCAS[marca]));
+        r.elegir.forEach(function (c) { var x = boton(caja, c.nombre, function () { conectarTiktok(x, c.id); }); });
+        var otra = boton(caja, 'Entrar con otra cuenta', function () { conectarTiktok(otra, 'otra'); });
+      });
+    });
+  }
+  $('f-tiktok').onsubmit = function (ev) { ev.preventDefault(); conectarTiktok($('n-tiktok')); };
 
   /* ---------- al día ---------- */
   function alDia() {

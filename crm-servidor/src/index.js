@@ -327,7 +327,7 @@ const ADMIN = {
     return meta.conectar(env, b.marca, String(b.token || '').trim(), b.pagina, b.red);
   },
   // Con la app propia aprobada por TikTok va directo; mientras tanto, por Zernio.
-  'POST conectar-tiktok': (env, u, p, b, origen) => (env.TIKTOK_APP && !b.clave ? tiktok.enlace(env, b.marca, origen) : zernio.enlace(env, b.marca, origen, String(b.clave || '').trim())),
+  'POST conectar-tiktok': (env, u, p, b, origen) => (env.TIKTOK_APP && !b.clave ? tiktok.enlace(env, b.marca, origen) : zernio.enlace(env, b.marca, origen, String(b.clave || '').trim(), String(b.cuenta || ''))),
 };
 
 async function atender(req, env, ctx) {
