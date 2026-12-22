@@ -1,5 +1,6 @@
 // Rutas: reparte los pedidos del día entre los repartidores para que recorran kilómetros parecidos. Módulo de prueba.
 // De DI RUTA solo lee, y no escribe en POS Gold: todo lo que pasa aquí se queda aquí.
+import { WorkerEntrypoint } from 'cloudflare:workers';
 import * as acceso from './acceso.js';
 import { distancias } from './calles.js';
 import { repartir, jornada, cabe } from './reparto.js';
@@ -7,6 +8,7 @@ import { viajes } from './diruta.js';
 import '../../rutas/cruce.js';
 import { u8 } from './cripto.js';
 import { Falla, exigir } from './falla.js';
+import { entregas } from './informes.js';
 
 const ESTADOS = ['pending', 'assigned', 'in_route', 'picked_up', 'delivered', 'cancelled'], MARCAS = ['aura', 'italiana'];
 const texto = (x, n) => String(x ?? '').trim().slice(0, n);
@@ -412,6 +414,11 @@ async function atender(req, env) {
   exigir(Object.hasOwn(JEFE, clave), 404, 'No existe.');
   exigir(u.rol === 'jefe', 403, 'Eso solo lo puede hacer Juan Pablo.');
   return JEFE[clave](env, u, url.searchParams, cuerpo);
+}
+
+/** Puerta de Informes (Juan Pablo y Miller): cuántas entregas y de quién, entre dos fechas. Sin dirección pública. */
+export class ParaInformes extends WorkerEntrypoint {
+  entregas(marca, desde, hasta) { return entregas(this.env, marca, desde, hasta); }
 }
 
 export default {

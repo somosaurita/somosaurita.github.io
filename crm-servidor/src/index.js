@@ -1,4 +1,5 @@
 // CRM de Somos Aurita: recibe los mensajes de las redes, los guarda y los entrega a la pantalla del equipo.
+import { WorkerEntrypoint } from 'cloudflare:workers';
 import { sha256, iguales, descifrar, aleatoria } from './cripto.js';
 import { Falla, exigir } from './falla.js';
 import { guardarMensaje, anotar, notasDe } from './datos.js';
@@ -10,6 +11,7 @@ import * as respuestas from './respuestas.js';
 import * as asistente from './asistente.js';
 import * as seguimiento from './seguimiento.js';
 import * as avisos from './avisos.js';
+import * as informes from './informes.js';
 import * as meta from './meta.js';
 import * as whatsapp from './whatsapp.js';
 import * as tiktok from './tiktok.js';
@@ -363,6 +365,12 @@ async function atender(req, env, ctx) {
     u = await acotar(env, { usuario: x.usuario, nombre: x.nombre, marcas: x.marcas.split(',').filter((m) => u.marcas.includes(m)), admin: !!x.admin });
   }
   return Response.json(await (soloAdmin ? ADMIN : RUTAS)[clave](env, u, url.searchParams, cuerpo, url.origin));
+}
+
+/** Puerta de Informes. Sin dirección pública: solo la usa aurita-informes, que ya comprobó quién pregunta. */
+export class ParaInformes extends WorkerEntrypoint {
+  atencion(marca, desde, hasta) { return informes.atencion(this.env, marca, desde, hasta); }
+  redactar(sistema, texto) { return informes.redactar(this.env, sistema, texto); }
 }
 
 export default {

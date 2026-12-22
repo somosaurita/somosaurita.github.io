@@ -5,6 +5,7 @@ import { google, formatDate } from '../src/google.js';
 import almacen from '../src/almacen.js';
 import { catalogo } from '../src/catalogo.js';
 import { pedidos as paraRutas } from '../src/pedidos.js';
+import { informes } from '../src/informes.js';
 import aura from '../marcas/aura.js';
 import italiana from '../marcas/italiana.js';
 let n = 0, mal = 0;
@@ -53,6 +54,19 @@ for (const [m, crear, llaves] of [['aura', aura, { HH_PANEL: 'clave2', HH_EQUIPO
   const C = G.CacheService.getScriptCache(), vacia = paraRutas(m, google(base()));
   C.put('lg_lista', JSON.stringify({ t: 1, L: [{ d: 'OPMM - 0012', c: 'INVENTADO', f: '2026-12-20', e: 'Facturado', v: 'RR', $: 9 }] }), 60); C.put('ds_fac', JSON.stringify([[1, 135, 12, 'OPLC - 12', '2026-12-20', 'INVENTADO', '', 'LC', 9, 'Facturado']]), 60);
   ok(!vacia.length && JSON.stringify(paraRutas(m, G)) === JSON.stringify([{ m, doc: m === 'aura' ? 'OPMM-12' : 'OPLC-12', c: 'INVENTADO', f: '2026-12-20', e: 'FACTURADO', v: m === 'aura' ? 'RR' : 'LC', $: 9 }]), m + ': Rutas recibe los pedidos guardados');
+  // Informes, con una copia guardada como la guarda cada marca y el detalle de productos por nota.
+  const gi = google(base()), ci = gi.CacheService.getScriptCache(), ui = gi.PropertiesService.getUserProperties(), Z = (o) => gi.Utilities.base64Encode(gi.Utilities.gzip(gi.Utilities.newBlob(JSON.stringify(o), 'application/json')).getBytes());
+  const nota = (num, dia, v, $) => [dia, num, v, 'INVENTADO', 'CARACAS', $, 'V-12345678', 40];
+  const pan = { hoy: '2026-12-20', actualizado: 'x', meta_mes: 500, asesores: { RR: 'Raúl' }, notas: [nota(1, '2026-12-01', 'RR', 100)], dev: [['2026-12-19', 1, 10, 'INVENTADO'], ['2026-12-19', 77, 5, 'OTRO']], cartera: [{ c: 'INVENTADO', nit: 'V-12345678', tel: '0414-1234567', tid: 5, s: 40, v: 10, dias: 35, ven: 'RR' }], saf: [{ s: 7, tel: '0414-1234567' }], anio: { hasta: '2026-07-01', m: {}, de: { 77: 'RM' } } };
+  const inv = { productos: [['P1', 'SPLASH', 'EBC', 5, 0, 2, 1, 1, 1]] };
+  if (m === 'aura') ci.putAll({ panel: Z(pan), inv: Z(inv) }, 60); else { const s = Z({ inv, panel: pan }); ci.putAll({ d_n: '2', d0: s.slice(0, 90), d1: s.slice(90) }, 60); }
+  ci.put('vivo', Z({ hoy: '2026-12-20', hora: '10:00', notas: [nota(1, '2026-12-01', 'RR', 100), nota(2, '2026-12-20', 'RR', 60)] }), 60);
+  for (const [k, o] of [['pz_c_', [['P1', 'SPLASH', 'UND', 'CUIDADO', 'EBC', '-']]], ['pz_m_2026-12_', { 1: [[0, 3, 10000]], 999: [[0, 50, 900000]] }]]) ui.setProperties({ [k + '0']: Z(o), [k + 'n']: '1' });
+  const inf = informes(m, gi, '2026-12-01', '2026-12-31'), it = JSON.stringify(inf);
+  ok(inf.notas.length === 2 && inf.notas[1][5] === 60 && inf.meta === 500 && inf.desde === '2026-07-01' && inf.favor === 7 && inf.dev.map((d) => d[4]).join() === 'RR,RM' && inf.cartera[0].v === 10 && inf.existencias[0].join() === 'SPLASH,EBC,7', m + ': Informes recibe las ventas con lo de hoy, la cartera y las existencias');
+  ok(inf.vendido.notas === 2 && inf.vendido.con === 1 && inf.vendido.lista.length === 1 && inf.vendido.lista[0].slice(4).join() === '3,100', m + ': Informes cuenta solo los productos de sus propias notas');
+  ok(!/0414|12345678|"nit"|"tel"/.test(it), m + ': Informes no recibe cédulas ni teléfonos');
+  ok(informes(m, google(base()), '2026-12-01', '2026-12-31') === null, m + ': sin copia guardada, Informes no inventa ceros');
   const w = []; const cw = console.warn, ce = console.error; console.warn = console.error = (...a) => w.push(a.join(' '));
   for (const [t] of x.tareas.filter((t) => t[0] !== 'concLeer')) await x[t](); console.warn = cw; console.error = ce;
   ok(!w.some((z) => /TypeError|ReferenceError|is not/.test(z)), m + ': las tareas automáticas corren' + (w.length ? ' · ' + w.join(' / ').slice(0, 300) : ''));

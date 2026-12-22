@@ -95,7 +95,7 @@ export async function atendido(env, u, c) {
   return { ok: true };
 }
 
-const mediana = (l) => { if (!l.length) return 0; const o = [...l].sort((a, b) => a - b), m = o.length >> 1; return o.length % 2 ? o[m] : (o[m - 1] + o[m]) / 2; };
+export const mediana = (l) => { if (!l.length) return 0; const o = [...l].sort((a, b) => a - b), m = o.length >> 1; return o.length % 2 ? o[m] : (o[m - 1] + o[m]) / 2; };
 
 /** Semana de lunes a domingo, hora de Venezuela, junto a la anterior para comparar. */
 export async function reporte(env, alcance, p) {

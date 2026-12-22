@@ -34,6 +34,9 @@ async function tienda(g, pedir) {
   } catch (e) { console.warn('tienda de AURA:', String(e)); return v ? v.l : []; }
 }
 
+/** [nombre, línea, existencia en las tres bodegas] */
+export const existencias = (g) => (copia(g)?.productos || []).map((x) => [x[1], x[2], x.slice(3, 6).reduce((a, b) => a + Math.max(0, Number(b) || 0), 0)]);
+
 /** productos: [nombre, línea, existencia, precios]. En AURA los precios de POS Gold son internos: no salen de aquí. */
 export async function catalogo(marca, g, pedir = fetch) {
   const inv = copia(g);

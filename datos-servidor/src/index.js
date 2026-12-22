@@ -7,6 +7,7 @@ import { google } from './google.js';
 import almacen from './almacen.js';
 import { catalogo } from './catalogo.js';
 import { pedidos } from './pedidos.js';
+import { informes } from './informes.js';
 import aura from '../marcas/aura.js';
 import italiana from '../marcas/italiana.js';
 
@@ -42,6 +43,7 @@ export class Marca extends DurableObject {
 
   catalogo() { return catalogo(this.nombre, this.g); }
   pedidos() { return pedidos(this.nombre, this.g); }
+  informes(desde, hasta) { return informes(this.nombre, this.g, desde, hasta); }
 
   gangabeast(f, a) { return this.almacen[f](...a); }
 
@@ -100,6 +102,14 @@ export class ParaElCrm extends WorkerEntrypoint {
 export class ParaRutas extends WorkerEntrypoint {
   async pedidos() {
     return (await Promise.all(Object.keys(MARCAS).map((m) => this.env.MARCA.get(this.env.MARCA.idFromName(m), { locationHint: 'enam' }).pedidos()))).flat();
+  }
+}
+
+/** Puerta de Informes (solo Juan Pablo y Miller): lee ventas, cartera y productos de una marca. Tampoco tiene dirección pública. */
+export class ParaInformes extends WorkerEntrypoint {
+  async marca(marca, desde, hasta) {
+    if (!Object.hasOwn(MARCAS, marca)) throw new Error('Esa marca no existe');
+    return this.env.MARCA.get(this.env.MARCA.idFromName(marca), { locationHint: 'enam' }).informes(desde, hasta);
   }
 }
 

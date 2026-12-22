@@ -1,4 +1,5 @@
 // Contador propio de auramarketve.com. La tienda manda lotes chicos; aquí se suman por visita.
+import { WorkerEntrypoint } from 'cloudflare:workers';
 import { canal } from './canal.js';
 
 const TIPOS = { pagina: 'paginas', producto: 'productos', carrito: 'carritos', toca: 'toques', busca: '', pedido: 'pedido', whatsapp: 'whatsapp', cotiza: 'cotizo' };
@@ -65,6 +66,11 @@ async function resumen(env, q) {
     'SELECT min(dia) dia FROM visitas WHERE ?1<=?2',
   ].map((s) => env.DB.prepare(s).bind(desde, hasta)));
   return Object.fromEntries(nombres.map((n, i) => [n, ['total', 'equipo', 'desde'].includes(n) ? r[i].results[0] : r[i].results]));
+}
+
+/** Puerta de Informes (Juan Pablo y Miller). Sin dirección pública. */
+export class ParaInformes extends WorkerEntrypoint {
+  resumen(desde, hasta) { return resumen(this.env, new URLSearchParams({ desde, hasta })); }
 }
 
 export default {
