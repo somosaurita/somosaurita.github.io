@@ -8,16 +8,17 @@
   var ESTADOS = { abierto: 'Abierto', ganado: 'Ganado', perdido: 'Perdido', abandonado: 'Abandonado' };
   var VISTAS = [['', 'Todo'], ['sinleer', 'No leído'], ['espera', 'Por responder'], ['mias', 'Míos']];
   var SECCIONES = [
+    ['hoy', 'Hoy', 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3.500 2', 'Hoy'],
     ['tablero', 'Tablero', 'M4 4h7v7H4zM13 4h7v4h-7zM13 11h7v9h-7zM4 14h7v6H4z', 'Tablero'],
     ['chats', 'Conversaciones', 'M4 5h16v11H9l-5 4z', 'Chats'],
     ['contactos', 'Contactos', 'M5 3h14v18H5zM9 17c0-4 6-4 6 0M12 11.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4z', 'Clientes'],
-    ['embudos', 'Oportunidades', 'M3 5h18l-7 8v7l-4-2v-5z', 'Embudos'],
+    ['embudos', 'Oportunidades', 'M3 5h18l-7 8v7l-4-2v-5z', 'Ventas'],
     ['equipo', 'Equipo', 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20c0-6 12-6 12 0M16 5.5a3 3 0 0 1 0 5.5M18 14c2 .7 3 2.500 3 5', 'Equipo'],
     ['ajustes', 'Configuración', 'M4 7h9M17 7h3M4 17h3M11 17h9M15 9.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM9 19.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z', 'Ajustes']
   ];
   var LLAVE = AccesoCrm.LLAVE, MARCA = 'aurita_crm_marca';
   var servidor = '', yo = null, marca = '', seccion = '', vista = '', embudo = 'ventas', abierta = null, tarjeta = null;
-  var cambio = -1, como = '', comoN = '', lista = [], fichas = [], relojQr = 0, turno = 0, ocupado = false;
+  var cambio = -1, como = '', comoN = '', lista = [], fichas = [], urgente = 0, relojQr = 0, turno = 0, ocupado = false;
 
   // «Ver como» se elige en la barra de Somos Aurita y vale para toda la plataforma. El servidor solo se lo permite a quien administra.
   try { var visto = JSON.parse(sessionStorage.getItem('hub_como')); if (visto && visto.u) { como = visto.u; comoN = visto.n; } } catch (e) { /* sin nadie elegido */ }
@@ -143,21 +144,104 @@
       svg.setAttribute('aria-hidden', 'true');
       p.setAttribute('d', s[2]);
       svg.appendChild(p);
-      con(b, svg, crear('span', 'largo', s[1]), crear('span', 'corto', s[3]));
+      con(b, svg, crear('span', 'largo', s[1]), crear('span', 'corto', s[3]), s[0] === 'hoy' && urgente ? crear('span', 'globo', urgente > 99 ? '99+' : urgente) : null);
       b.title = s[1];
       b.setAttribute('aria-current', s[0] === seccion);
       b.onclick = function () { ir(s[0]); };
       $('secciones').appendChild(b);
     });
   }
-  var CARGAR = { tablero: cargarTablero, chats: function () { return cargarLista(); }, contactos: cargarContactos, embudos: cargarEmbudo, equipo: cargarEquipo, ajustes: function () { cargarSaber(); return cargarAjustes(); } };
+  var CARGAR = { hoy: cargarHoy, tablero: function () { return modo ? cargarSemana() : cargarTablero(); }, chats: function () { return cargarLista(); }, contactos: cargarContactos, embudos: cargarEmbudo, equipo: cargarEquipo, ajustes: function () { cargarSaber(); return cargarAjustes(); } };
   function ir(s) {
     seccion = s;
     SECCIONES.forEach(function (x) { $('s-' + x[0]).hidden = x[0] !== s; });
     pintarMenu();
     relojQr++;
     $('qr').hidden = true;
+    contarUrgente();
     return CARGAR[s]().catch(avisar);
+  }
+  // Clientes con más de 15 minutos esperando y tareas de hoy o vencidas.
+  function contarUrgente() {
+    var de = marca;
+    return pedir('GET', 'pendientes?marca=' + marca).then(function (r) {
+      if (de !== marca || urgente === r.esperan + r.tareas) return;
+      urgente = r.esperan + r.tareas;
+      pintarMenu();
+    }).catch(function () {});
+  }
+
+  /* ---------- hoy ---------- */
+  function dia(n) { return new Date(Date.now() - 14400000 + (n || 0) * 86400000).toISOString().slice(0, 10); } // en Venezuela
+  function cuando(vence) {
+    var d = new Date(vence - 14400000).toISOString().slice(0, 10), hoy = dia();
+    var texto = d < hoy ? 'Vencida: ' + hora(vence) : d === hoy ? 'Hoy' : d === dia(1) ? 'Mañana' : hora(vence);
+    return crear('span', 'reloj' + (d < hoy ? ' tarde' : d === hoy ? ' pronto' : ''), texto);
+  }
+  function renglon(c, senal, detalle, acciones) {
+    var caja = crear('div', 'renglon'), n = crear('button', 'enlace', c.nombre || 'Cliente sin nombre'), pie = crear('div', 'acciones');
+    n.onclick = function () { irAlChat(c.id); };
+    con(caja, con(crear('div', 'fila'), n, senal), crear('p', '', detalle), crear('small', '', [origen(c), c.etapa, c.asignado ? nombreDe(c.asignado) : 'Sin asignar'].join(' · ')));
+    if (!como) acciones.forEach(function (a) { var b = boton(pie, a[0], function () { b.disabled = true; a[1]().then(function () { return Promise.all([cargarHoy(), contarUrgente()]); }).catch(function (e) { b.disabled = false; avisar(e); }); }); });
+    return pie.children.length ? con(caja, pie) : caja;
+  }
+  function llenar(caja, filas, vacio) {
+    caja.textContent = '';
+    if (!filas.length) caja.appendChild(crear('p', 'nada', vacio));
+    filas.forEach(function (f) { caja.appendChild(f); });
+  }
+  function cargarHoy() {
+    var de = marca, elegida = $('h-persona').value;
+    $('h-persona').hidden = !yo.admin;
+    opciones($('h-persona'), [['', 'Todo el equipo']].concat(companeros().map(function (p) { return [p.usuario, p.nombre]; })), elegida);
+    if ($('h-persona').selectedIndex < 0) $('h-persona').value = '';
+    pintarAvisos();
+    return pedir('GET', 'hoy?' + new URLSearchParams({ marca: marca, asignado: yo.admin ? $('h-persona').value : '' })).then(function (r) {
+      if (de !== marca) return;
+      $('h-n-espera').textContent = r.espera.length + (r.espera.length === 100 ? '+' : '');
+      $('h-n-tareas').textContent = r.tareas.length;
+      $('h-n-retomar').textContent = r.porRetomar;
+      llenar($('h-espera'), r.espera.map(function (c) {
+        return renglon(c, reloj(c.espera), c.ultimo_texto, [['No necesita respuesta', function () { return pedir('POST', 'atendido', { id: c.id }); }]]);
+      }), 'Nadie está esperando.');
+      if (r.viejas) $('h-espera').appendChild(crear('p', 'suave', 'Además hay ' + r.viejas + ' sin contestar desde hace más de una semana. Están en Conversaciones, en «Por responder».'));
+      llenar($('h-tareas'), r.tareas.map(function (t) {
+        return renglon(t, cuando(t.vence), t.texto, [['Hecha', function () { return pedir('POST', 'tarea-hecha', { id: t.id, tarea: t.tarea }); }]]);
+      }), 'No hay tareas para esta semana.');
+      llenar($('h-retomar'), r.retomar.map(function (c) {
+        return renglon(c, crear('span', 'reloj', 'Hace ' + duracion(Date.now() - c.ultimo)), c.consejo + (c.valor ? ' Vale ' + dinero(c.valor) + '.' : ''), [['Recordar en 3 días', function () { return pedir('POST', 'tarea', { id: c.id, texto: c.consejo, dia: dia(3) }); }]]);
+      }), 'Ninguna venta se está enfriando.');
+      if (r.porRetomar > r.retomar.length) $('h-retomar').appendChild(crear('p', 'suave', 'Se muestran ' + r.retomar.length + ' de ' + r.porRetomar + ', primero las de más valor.'));
+    });
+  }
+  $('h-persona').onchange = function () { cargarHoy().catch(avisar); };
+
+  /* Avisos en el teléfono o la computadora, aunque Somos Aurita esté cerrado. */
+  var puedeAvisar = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  function notaAvisos(t) { $('h-nota').textContent = t; $('h-nota').hidden = !t; }
+  function suscribir() {
+    return Promise.all([navigator.serviceWorker.register('sw.js').then(function () { return navigator.serviceWorker.ready; }), pedir('GET', 'avisos')]).then(function (r) {
+      var b = atob(r[1].llave.replace(/-/g, '+').replace(/_/g, '/')), llave = Uint8Array.from(b, function (c) { return c.charCodeAt(0); });
+      return r[0].pushManager.getSubscription().then(function (s) { return s || r[0].pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: llave }); });
+    }).then(function (s) { return pedir('POST', 'avisos', { punto: s.endpoint }); });
+  }
+  function pintarAvisos() {
+    var b = $('h-avisos'), si = localStorage.getItem('aurita_crm_avisos') === yo.usuario && puedeAvisar && Notification.permission === 'granted';
+    b.hidden = !!como || !yo.usuario;
+    b.textContent = si ? 'Quitar avisos de este equipo' : 'Avisarme en este equipo';
+    b.onclick = function () {
+      notaAvisos('');
+      if (!puedeAvisar) return notaAvisos(/iPhone|iPad/.test(navigator.userAgent) ? 'En el iPhone, primero toca Compartir y «Agregar a inicio». Abre Somos Aurita desde ese ícono y activa los avisos ahí.' : 'Este navegador no puede recibir avisos. Prueba con Chrome.');
+      b.disabled = true;
+      (si ? navigator.serviceWorker.ready.then(function (r) { return r.pushManager.getSubscription(); }).then(function (s) {
+        if (s) return pedir('POST', 'quitar-avisos', { punto: s.endpoint }).then(function () { return s.unsubscribe(); });
+      }).then(function () { localStorage.removeItem('aurita_crm_avisos'); notaAvisos('Listo: este equipo ya no recibe avisos.'); })
+        : Notification.requestPermission().then(function (p) {
+          if (p !== 'granted') throw new Error('El navegador no dio permiso. Actívalo en el candado de la barra de direcciones.');
+          return suscribir();
+        }).then(function () { localStorage.setItem('aurita_crm_avisos', yo.usuario); notaAvisos('Listo. De 8 a. m. a 8 p. m. te aviso cuando un cliente tuyo lleve más de 15 minutos esperando o te toque una tarea.'); }))
+        .catch(function (e) { notaAvisos(e.message); }).then(function () { b.disabled = false; pintarAvisos(); });
+    };
   }
 
   /* ---------- tablero ---------- */
@@ -176,10 +260,61 @@
     });
     return Object.keys(g).map(function (k) { return g[k]; }).sort(function (a, b) { return b.n - a.n; });
   }
+  // El resumen es de todos; el reporte de la semana, de quien administra.
+  var modo = '', semana = null;
+  function cabezaTablero() {
+    if (!yo.admin) modo = '';
+    $('t-modos').hidden = !yo.admin;
+    pastillas($('t-modos'), [['', 'Resumen'], ['semana', 'Semana']], modo, function (m) { modo = m; CARGAR.tablero().catch(avisar); });
+    $('t-resumen').hidden = $('t-dias').hidden = !!modo;
+    $('t-semana').hidden = $('r-atras').hidden = $('r-copiar').hidden = !modo;
+  }
+  function corta(n) { return new Date(n - 14400000).toLocaleDateString('es-VE', { day: 'numeric', month: 'short', timeZone: 'UTC' }); }
+  function barras(caja, pares, vacio) {
+    var tope = Math.max.apply(null, [1].concat(pares.map(function (x) { return x[1]; })));
+    caja.textContent = '';
+    if (!pares.length) caja.appendChild(crear('p', 'nada', vacio));
+    pares.forEach(function (x) { var i = crear('i'); i.style.width = x[1] / tope * 100 + '%'; con(caja, con(crear('div', 'barra'), crear('span', '', x[0]), con(crear('span'), x[1] ? i : null), crear('span', '', x[1]))); });
+  }
+  var CIFRAS = [
+    ['leads', 'Clientes nuevos', String], ['respuestas', 'Respuestas dadas', String], ['mediana', 'Tardan en responder', function (n, x) { return x.respuestas ? duracion(n) : '—'; }, -1],
+    ['rapidas', 'Respondidas en 15 min', function (n, x) { return x.respuestas ? Math.round(n / x.respuestas * 100) + '%' : '—'; }],
+    ['ganados', 'Ventas ganadas', String], ['vendido', 'Vendido en el CRM', dinero], ['perdidos', 'Ventas perdidas', String, -1], ['hechas', 'Tareas hechas', String]
+  ];
+  function cargarSemana() {
+    var de = marca, atras = $('r-atras').value || '0';
+    cabezaTablero();
+    if (!$('r-atras').options.length) opciones($('r-atras'), [['0', 'Esta semana'], ['1', 'Semana pasada'], ['2', 'Hace 2 semanas'], ['3', 'Hace 3 semanas']], '0');
+    return pedir('GET', 'reporte?marca=' + marca + '&atras=' + atras).then(function (r) {
+      if (de !== marca || !modo || atras !== $('r-atras').value) return;
+      semana = r;
+      $('r-cifras').textContent = '';
+      CIFRAS.forEach(function (c) { con($('r-cifras'), con(crear('div'), crear('b', '', c[2](r.esta[c[0]], r.esta)), crear('span', '', c[1]), crear('small', '', 'Antes: ' + c[2](r.antes[c[0]], r.antes)))); });
+      tabla($('r-personas'), ['Persona', 'Respuestas', 'Tardan', 'En 15 min', 'Esperan ahora', 'Ganadas', 'Perdidas', 'Tareas hechas', 'Vencidas'], r.personas.map(function (x) {
+        return [x.quien ? nombreDe(x.quien) : 'Sin asignar', x.respuestas, x.respuestas ? duracion(x.mediana) : '—', x.respuestas ? Math.round(x.rapidas / x.respuestas * 100) + '%' : '—', x.esperan, x.ganados, x.perdidos, x.hechas, x.vencidas];
+      }));
+      barras($('r-motivos'), r.motivos, 'Ninguna venta se marcó como perdida.');
+      var h = {}; r.horas.forEach(function (x) { h[x.hora] = x.n; });
+      var usadas = Object.keys(h).map(Number), lista = [];
+      if (usadas.length) for (var i = Math.min.apply(null, usadas); i <= Math.max.apply(null, usadas); i++) lista.push([(i % 12 || 12) + (i < 12 ? ' a. m.' : ' p. m.'), h[i] || 0]);
+      barras($('r-horas'), lista, 'Todavía no hay mensajes.');
+    });
+  }
+  $('r-atras').onchange = function () { cargarSemana().catch(avisar); };
+  $('r-copiar').onclick = function () {
+    if (!semana) return;
+    var r = semana, b = this, l = ['*' + MARCAS[marca] + ' · semana del ' + corta(r.desde) + ' al ' + corta(r.hasta - 1) + '*', ''];
+    CIFRAS.forEach(function (c) { l.push(c[1] + ': ' + c[2](r.esta[c[0]], r.esta) + ' (antes ' + c[2](r.antes[c[0]], r.antes) + ')'); });
+    l.push('', '*Cada persona*');
+    r.personas.forEach(function (x) { l.push((x.quien ? nombreDe(x.quien) : 'Sin asignar') + ': ' + x.respuestas + ' respuestas' + (x.respuestas ? ', tarda ' + duracion(x.mediana) : '') + ', ' + x.esperan + ' esperando ahora, ' + x.ganados + ' ganadas'); });
+    if (r.motivos.length) l.push('', '*Por qué se perdieron*', r.motivos.map(function (x) { return x[0] + ': ' + x[1]; }).join(', '));
+    navigator.clipboard.writeText(l.join('\n')).then(function () { b.textContent = 'Copiado'; setTimeout(function () { b.textContent = 'Copiar reporte'; }, 2000); }, function () { avisar({ message: 'El navegador no dejó copiar.' }); });
+  };
   function cargarTablero() {
+    cabezaTablero();
     var de = marca;
     return pedir('GET', 'tablero?marca=' + marca + '&dias=' + $('t-dias').value).then(function (r) {
-      if (de !== marca) return;
+      if (de !== marca || modo) return;
       var t = juntar(r, function () { return 'todo'; })[0] || juntar([{ n: 0, estado: 'abierto', valor: 0, esperan: 0, atrasados: 0, respuesta: 0, respondidos: 0 }], function () { return ''; })[0];
       var cerrados = t.ganado + t.perdido + t.abandonado;
       $('t-cifras').textContent = '';
@@ -248,6 +383,7 @@
       abierta = c;
       if (otra) { $('texto').value = borrador = ''; $('e-enviar').textContent = $('n-ia').textContent = ''; ponerFoto(null); $('b-foto').hidden = c.tipo === 'tiktok'; pintarFicha(); if (innerWidth > 1180) $('ficha').hidden = false; }
       pintarNotas($('p-notas'), c.notas);
+      pintarTareas(c.tareas);
       pintarChat(otra);
       traerArchivos(c);
       document.body.classList.add('con-chat');
@@ -322,6 +458,7 @@
     $('c-canal').textContent = origen(abierta);
     $('c-espera').textContent = '';
     if (r) $('c-espera').appendChild(r);
+    $('c-atendido').hidden = !r || !!como;
     // Solo se cambia lo que cambió: volver a dibujar todo cortaría el audio o el video que se esté reproduciendo.
     if (caja.dataset.chat !== String(abierta.id)) { caja.textContent = ''; caja.dataset.chat = abierta.id; }
     var hay = {};
@@ -346,12 +483,40 @@
     $('p-valor').value = abierta.valor || '';
     opciones($('p-etapa'), iguales(yo.embudos.ventas), abierta.etapa);
     opciones($('p-estado'), yo.estados.map(function (e) { return [e, ESTADOS[e]]; }), abierta.estado);
+    opciones($('p-motivo'), [['', 'Elegir']].concat(iguales(yo.motivos)), abierta.motivo);
+    verMotivo();
+    $('p-tarea').value = $('e-tarea').textContent = '';
     var gente = companeros().map(function (p) { return [p.usuario, p.nombre]; });
     if (abierta.asignado && !gente.some(function (g) { return g[0] === abierta.asignado; })) gente.push([abierta.asignado, abierta.asignado]);
     opciones($('p-asignado'), [['', 'Sin asignar']].concat(gente), abierta.asignado);
     $('e-ficha').textContent = '';
     $('p-nota').value = '';
   }
+  function perdida() { return /perdido|abandonado/.test($('p-estado').value); }
+  function verMotivo() { $('p-perdido').hidden = !perdida(); }
+  $('p-estado').onchange = verMotivo;
+  $('c-atendido').onclick = function () {
+    var id = abierta.id;
+    trabajar(this, $('e-enviar'), function () { return pedir('POST', 'atendido', { id: id }).then(function () { contarUrgente(); return Promise.all([abierta && abierta.id === id && abrir(id), cargarLista()]); }); });
+  };
+  function pintarTareas(l) {
+    var id = abierta.id;
+    $('p-tareas').textContent = '';
+    l.forEach(function (t) {
+      var li = crear('li', 'tarea', t.texto), f = con(crear('div', 'fila'), cuando(t.vence));
+      if (!como) var b = boton(f, 'Hecha', function () { trabajar(b, $('e-tarea'), function () { return pedir('POST', 'tarea-hecha', { id: id, tarea: t.id }).then(function () { contarUrgente(); if (abierta && abierta.id === id) return abrir(id); }); }); });
+      $('p-tareas').appendChild(con(li, f));
+    });
+  }
+  opciones($('p-cuando'), [['0', 'Hoy'], ['1', 'Mañana'], ['3', 'En 3 días'], ['7', 'En una semana'], ['30', 'En un mes'], ['otro', 'Elegir día']], '1');
+  $('p-cuando').onchange = function () { $('p-dia').hidden = this.value !== 'otro'; $('p-dia').min = dia(); if (!$('p-dia').hidden && !$('p-dia').value) $('p-dia').value = dia(1); };
+  $('f-tarea').onsubmit = function (ev) {
+    ev.preventDefault();
+    var id = abierta.id, c = $('p-cuando').value;
+    trabajar(ev.submitter, $('e-tarea'), function () {
+      return pedir('POST', 'tarea', { id: id, texto: $('p-tarea').value, dia: c === 'otro' ? $('p-dia').value : dia(Number(c)) }).then(function () { $('p-tarea').value = ''; contarUrgente(); if (abierta && abierta.id === id) return abrir(id); });
+    });
+  };
   function pintarNotas(ul, notas) {
     ul.textContent = '';
     notas.forEach(function (n) { ul.appendChild(con(crear('li', n.auto ? 'auto' : '', n.texto), crear('small', '', n.autor + ' · ' + fecha(n.fecha)))); });
@@ -431,7 +596,9 @@
     ev.preventDefault();
     var id = abierta.id, n = { id: id, valor: Number($('p-valor').value) };
     ['nombre', 'telefono', 'correo', 'etapa', 'estado', 'asignado'].forEach(function (k) { n[k] = $('p-' + k).value; });
+    n.motivo = perdida() ? $('p-motivo').value : '';
     trabajar(ev.submitter, $('e-ficha'), function () {
+      if (perdida() && !n.motivo) return Promise.reject(new Error('Elige por qué se perdió.'));
       return pedir('POST', 'ficha', n).then(function (r) {
         $('e-ficha').textContent = 'Guardado.' + (r.creada ? ' Se creó su tarjeta en ' + EMBUDOS[r.creada] + '.' : '');
         // Un vendedor que pasa el lead a otra persona deja de verlo.
@@ -509,6 +676,8 @@
       pedir('POST', 'oportunidades', { encendida: !r.encendida }).then(function () { return pedir('GET', 'oportunidades'); }).then(pintarIa).catch(avisar).then(function () { b.disabled = false; });
     };
   }
+  // Se enfría cuando pasan los días de su etapa sin que nadie le escriba.
+  function fria(c) { var d = yo.enfria[c.etapa]; return c.estado === 'abierto' && !c.espera && d && Date.now() - c.ultimo > d * 86400000; }
   function dato(a, b) { return b ? con(crear('p'), crear('span', '', a), crear('span', '', b)) : null; }
   function pintarEmbudo() {
     var caja = $('columnas'), x = caja.scrollLeft, ventas = embudo === 'ventas', q = $('o-buscar').value.trim().toLowerCase();
@@ -516,14 +685,15 @@
     caja.textContent = '';
     yo.embudos[embudo].forEach(function (etapa) {
       var suyas = ver.filter(function (c) { return c.etapa === etapa; }), col = crear('section', 'columna'), cuerpo = crear('div');
-      con(col, con(crear('header'), crear('b', '', etapa), crear('span', '', suyas.length + ' · ' + dinero(suyas.reduce(function (a, c) { return a + c.valor; }, 0)))), cuerpo);
+      var frias = ventas ? suyas.filter(fria).length : 0;
+      con(col, con(crear('header'), crear('b', '', etapa), frias ? crear('span', 'frias', frias + (frias === 1 ? ' fría' : ' frías')) : null, crear('span', '', suyas.length + ' · ' + dinero(suyas.reduce(function (a, c) { return a + c.valor; }, 0)))), cuerpo);
       suyas.forEach(function (c) {
         var b = crear('button', 'op'), quien = ventas ? c.asignado && nombreDe(c.asignado) : c.asesor;
         b.draggable = true;
         b.ondragstart = function (ev) { ev.dataTransfer.setData('text/plain', String(c.id)); };
         b.onclick = function () { if (ventas) irAlChat(c.id); else abrirTarjeta(c.id); };
         con(b, con(crear('span', 'fila'), crear('b', '', c.nombre || 'Cliente sin nombre'), quien ? cara(quien, true) : null));
-        if (ventas) con(b, etiquetas(c.etiquetas), dato('Llegó por', origen(c)), dato('Valor', dinero(c.valor)), c.espera ? con(crear('p'), crear('span', '', 'Espera respuesta'), reloj(c.espera)) : null);
+        if (ventas) con(b, etiquetas(c.etiquetas), dato('Llegó por', origen(c)), dato('Valor', dinero(c.valor)), c.espera ? con(crear('p'), crear('span', '', 'Espera respuesta'), reloj(c.espera)) : null, fria(c) ? con(crear('p'), crear('span', '', 'Sin hablar'), crear('span', 'reloj tarde', duracion(Date.now() - c.ultimo))) : null, dato('Motivo', c.motivo));
         else con(b, dato('N° de OP', c.op), dato('Tipo de pago', c.tipo_pago), dato('Método', c.metodo), dato('Monto USD', dinero(c.valor)), dato('Monto Bs', c.monto_bs ? bolivares(c.monto_bs) : ''), dato('Recibo', c.recibo), dato('Notas', c.notas ? String(c.notas) : ''));
         cuerpo.appendChild(b);
       });
@@ -790,12 +960,14 @@
     return pedir('GET', 'cambio').then(function (r) {
       if (r.cambio === cambio) return;
       cambio = r.cambio;
+      contarUrgente();
       if (seccion === 'chats') return Promise.all([cargarLista(), abierta && abrir(abierta.id)]);
       if (seccion !== 'equipo' && seccion !== 'ajustes') return CARGAR[seccion]();
     }).catch(avisar);
   }
   // Cada 10 s y solo con la pantalla a la vista: así cabe de sobra en el plan gratis.
   setInterval(alDia, 10000);
+  setInterval(function () { if (yo && !document.hidden) { contarUrgente(); if (seccion === 'hoy') cargarHoy().catch(function () {}); } }, 60000);
   setInterval(function () { if (yo && seccion === 'chats') pintarLista(); }, 60000);
   document.addEventListener('visibilitychange', alDia);
   $('zona').addEventListener('click', function () { $('aviso').hidden = true; }, true);
@@ -812,6 +984,8 @@
       var m = localStorage.getItem(MARCA);
       seccion = 'chats';
       elegirMarca(yo.marcas.indexOf(m) >= 0 ? m : yo.marcas[0]);
+      // La dirección de los avisos puede cambiar sola: se confirma cada vez que se abre.
+      if (!como && puedeAvisar && localStorage.getItem('aurita_crm_avisos') === yo.usuario && Notification.permission === 'granted') suscribir().catch(function () {});
       return ir('chats').then(alDia);
     }).catch(function (e) {
       // La llave guardada ya no sirve: se pide otra con la sesión de Somos Aurita.

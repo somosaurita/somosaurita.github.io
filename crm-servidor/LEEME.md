@@ -42,3 +42,10 @@ WhatsApp por QR no es una conexión oficial y WhatsApp puede bloquear un número
 ## Probar
 
 `node pruebas/probar.mjs` corre todo con redes de mentira. Con `--dejar` queda encendido, con datos inventados, en http://localhost:8788/crm/.
+
+## Seguimiento (22-dic-2026, tomado de Kommo, Odoo y Bitrix24)
+- `src/seguimiento.js`: sección «Hoy» (esperan respuesta, tareas, por retomar), motivos de pérdida y reporte de la semana. Los días en que se enfría cada etapa están en `ENFRIA`; los motivos, en `MOTIVOS`. Nada de esto le escribe a un cliente.
+- `respuestas`: una fila por cada vez que se contesta a quien esperaba. De ahí sale cuánto tarda cada persona (mediana). «No necesita respuesta» quita la espera sin contar como respuesta.
+- Los índices de `espera`, `cerrado` y `hecha` son parciales: la consulta debe decir `espera>0` tal cual, además del parámetro, o la base recorre todos los chats.
+- `src/avisos.js`: avisos al teléfono con la página cerrada (Web Push), vacíos a propósito para que ningún dato del cliente salga. De 8 a. m. a 8 p. m., máximo uno cada media hora por equipo. Las llaves se crean solas y quedan cifradas en `ajustes`. En iPhone hay que agregar la página a inicio.
+- Copias: la base de Cloudflare guarda 30 días de historia (Time Travel). Para volver atrás: `wrangler d1 time-travel restore aurita-crm --timestamp=...`. Reescribe toda la base: solo con orden de Juan Pablo.

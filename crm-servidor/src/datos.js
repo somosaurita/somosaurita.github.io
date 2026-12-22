@@ -17,6 +17,8 @@ export async function guardarMensaje(env, canal, m) {
   const r = await env.DB.prepare('INSERT OR IGNORE INTO mensajes (conv_id, ext_id, entrante, texto, adjunto, autor, fecha) VALUES (?,?,?,?,?,?,?)')
     .bind(conv.id, m.id, m.entrante ? 1 : 0, m.texto || '', m.adjunto || '', m.autor || '', fecha).run();
   if (r.meta.changes) {
+    // Antes de borrar la espera, queda cuánto esperó el cliente por esta respuesta.
+    if (!m.entrante) await env.DB.prepare('INSERT INTO respuestas (conv_id, fecha, tardo) SELECT id, ?1, ?1-espera FROM conversaciones WHERE id=?2 AND espera>0 AND espera<?1').bind(fecha, conv.id).run();
     const resumen = (m.texto || queEs(m.adjunto)).slice(0, 140);
     await env.DB.prepare(`UPDATE conversaciones SET
         ultimo_texto = CASE WHEN ?1 >= ultimo THEN ?2 ELSE ultimo_texto END, ultimo = MAX(ultimo, ?1),

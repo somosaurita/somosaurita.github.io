@@ -14,7 +14,7 @@ const V = {
   CRM_SECRETO: 'prueba-secreto', CRM_ADMIN: 'prueba-admin-0123456789-0123456789-abc', META_APP: '1', META_SECRETO: 'prueba-meta', META_VERIFICACION: 'prueba-ver',
   META_API: FALSO + '/meta', WAHA_URL: FALSO + '/waha', WAHA_CLAVE: 'prueba-waha', TIKTOK_APP: 'app', TIKTOK_SECRETO: 'prueba-tiktok', TIKTOK_API: FALSO + '/tiktok',
   LLAVES_URL: FALSO + '/llaves.json', CANDADOS_URL: FALSO + '/candados/', ORIGEN: process.env.ORIGEN || 'http://localhost:8788',
-  ADMINS: 'x,' + createHash('sha256').update('aura-equipo:jefe').digest('hex'), AMBAS: createHash('sha256').update('aura-equipo:doble').digest('hex'), IA_URL: FALSO + '/ia', DATOS_URL: FALSO + '/datos/', ESPERA_MS: '-1000', REVISAR_MS: '1500',
+  ADMINS: 'x,' + createHash('sha256').update('aura-equipo:jefe').digest('hex'), AMBAS: createHash('sha256').update('aura-equipo:doble').digest('hex'), IA_URL: FALSO + '/ia', DATOS_URL: FALSO + '/datos/', AVISOS_PRUEBA: FALSO + '/aviso/', ESPERA_MS: '-1000', REVISAR_MS: '1500',
 };
 let fallas = 0, hechas = 0;
 const ok = (c, t) => { hechas++; if (!c) fallas++; console.log((c ? 'bien  ' : 'FALLA ') + t); };
@@ -50,6 +50,7 @@ const falso = createServer((q, r) => {
     if (p !== '/llaves.json') pedidos.push({ m: q.method, p, c, h: q.headers });
     if (p === '/llaves.json') { r.writeHead(200); return r.end(JSON.stringify(mapa)); }
     const di = (j, e = 200) => { r.writeHead(e, { 'content-type': 'application/json' }); r.end(JSON.stringify(j)); };
+    if (p.startsWith('/aviso/')) { r.writeHead(p.endsWith('muerto') ? 410 : 201); return r.end(); }
     if (p === '/meta/cdn/vence.jpg') { r.writeHead(403); return r.end(); }
     if (p === '/meta/cdn/nueva.jpg') { r.writeHead(200, { 'content-type': 'image/jpeg' }); return r.end('foto-meta'); }
     if (p === '/meta/cdn/nota.mp4') { r.writeHead(200, { 'content-type': 'audio/mp4' }); return r.end('audio-meta'); }
@@ -550,6 +551,51 @@ try {
   /* el día que se acaba el cupo gratis: la base lee, pero no guarda nada */
   const sql = (t) => { writeFileSync(aqui + '.prueba/orden.sql', t); execSync(W + 'd1 execute aurita-crm --local --file .prueba/orden.sql' + comun, { ...opc, stdio: 'pipe' }); };
   const lleno = ['sesiones', 'personas', 'conversaciones', 'mensajes', 'canales'].flatMap((t) => ['INSERT', 'UPDATE'].map((o) => [`lleno_${t}_${o}`, o, t]));
+
+  /* seguimiento: lo que espera, tareas, por retomar, motivos, reporte y avisos */
+  {
+    const D = 86400000, dia = (n) => new Date(Date.now() - 14400000 + n * D).toISOString().slice(0, 10), hoy = async (k, q = '') => (await api(k, 'GET', 'hoy?marca=aura' + q)).j;
+    const minuto = () => fetch(S + '/cdn-cgi/handler/scheduled').then(() => new Promise((r) => setTimeout(r, 300)));
+    const uno = async (k = deAura) => (await api(k, 'GET', 'conversacion?id=' + ig.id)).j, avisosA = (x) => pedidos.filter((y) => y.p === '/aviso/' + x);
+    await api(delJefe, 'POST', 'ficha', { id: ig.id, etapa: 'Cotización entregada', estado: 'abierto', asignado: 'vendeaura' });
+    await porMeta(aviso('instagram', 'IG_A', 'ig-1', 'seg1', '¿Sigue en pie?'));
+    ok((await hoy(deAura)).espera.some((c) => c.id === ig.id) && !(await hoy(de2)).espera.some((c) => c.id === ig.id), 'hoy muestra a quién espera cada quien, y solo lo suyo');
+    ok((await hoy(delJefe)).espera.length > (await hoy(delJefe, '&asignado=vendeaura')).espera.length && (await hoy(deIta)).espera.length === 0 && (await api(delJefe, 'GET', 'hoy?marca=aura&como=vende2')).j.espera.every((c) => c.id !== ig.id), 'quien administra ve a todos, a una persona, o como ella');
+    const antesU = (await api(deAura, 'GET', 'pendientes?marca=aura')).j.esperan;
+    sql(`UPDATE conversaciones SET espera=${Date.now() - 20 * 60000} WHERE id=${ig.id}`);
+    const toca = (await api(deAura, 'GET', 'toca')).j;
+    ok((await api(deAura, 'GET', 'pendientes?marca=aura')).j.esperan === antesU + 1 && toca.toca && toca.esperan >= 1, 'pasados 15 minutos cuenta como urgente, también en el menú');
+
+    ok((await api(deAura, 'GET', 'avisos')).j.llave.length === 87 && (await api(deAura, 'POST', 'avisos', { punto: 'https://ejemplo.com/x' })).e === 400, 'los avisos solo van a las direcciones de los navegadores');
+    for (const [k, x] of [[deAura, 'aura'], [deAura, 'muerto'], [de2, 'dos'], [deIta, 'ita']]) await api(k, 'POST', 'avisos', { punto: V.AVISOS_PRUEBA + x });
+    await minuto(); await minuto();
+    const av = avisosA('aura'), [, jwt, k] = /^vapid t=(.+), k=(.+)$/.exec(av[0]?.h.authorization || '') || [];
+    const firmaBien = jwt && await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, await crypto.subtle.importKey('raw', Buffer.from(k, 'base64url'), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']), Buffer.from(jwt.split('.')[2], 'base64url'), Buffer.from(jwt.split('.').slice(0, 2).join('.')));
+    ok(av.length === 1 && firmaBien && !av[0].c, 'avisa una sola vez a su dueño, firmado y sin datos del cliente');
+    ok(!avisosA('ita').length && avisosA('muerto').length === 1, 'no avisa a quien no le toca, y olvida el equipo que ya no existe');
+
+    ok((await api(de2, 'POST', 'atendido', { id: ig.id })).e === 404 && (await api(deAura, 'POST', 'atendido', { id: ig.id })).e === 200 && (await uno()).espera === 0, 'un «gracias» se marca como atendido, y solo su dueño');
+    ok((await api(deAura, 'POST', 'tarea', { id: ig.id, texto: 'Llamar', dia: dia(-1) })).e === 400 && (await api(deAura, 'POST', 'tarea', { id: ig.id, texto: ' ', dia: dia(0) })).e === 400 && (await api(de2, 'POST', 'tarea', { id: ig.id, texto: 'x', dia: dia(0) })).e === 404, 'una tarea pide texto, un día que venga y un cliente propio');
+    sql(`UPDATE conversaciones SET ultimo=${Date.now() - 3 * D} WHERE id=${ig.id}`);
+    const retoma = async (k) => (await hoy(k)).retomar.find((c) => c.id === ig.id);
+    ok((await retoma(deAura))?.consejo.includes('cotización') && !(await retoma(de2)), 'una cotización quieta sale por retomar, con qué hacer');
+    await api(deAura, 'POST', 'tarea', { id: ig.id, texto: 'Llamar', dia: dia(0) }); await api(deAura, 'POST', 'tarea', { id: ig.id, texto: 'Otro mes', dia: dia(30) });
+    const h1 = await hoy(deAura), t1 = h1.tareas.find((t) => t.id === ig.id);
+    ok(t1?.texto === 'Llamar' && t1.creo === 'Vendedor Aura' && h1.tareas.length === 1 && !(await retoma(deAura)) && (await uno()).tareas.length === 2 && !(await hoy(de2)).tareas.length, 'con tarea puesta ya no sale por retomar, y la lejana no estorba');
+    ok((await api(de2, 'POST', 'tarea-hecha', { id: ig.id, tarea: t1.tarea })).e === 404 && (await api(deAura, 'POST', 'tarea-hecha', { id: ig.id, tarea: t1.tarea })).e === 200 && (await api(deAura, 'POST', 'tarea-hecha', { id: ig.id, tarea: t1.tarea })).e === 404 && !(await hoy(deAura)).tareas.length, 'una tarea se termina una vez, y solo por quien atiende');
+
+    ok((await api(deAura, 'POST', 'ficha', { id: ig.id, estado: 'perdido', motivo: 'inventado' })).e === 400, 'no acepta un motivo que no existe');
+    await api(deAura, 'POST', 'ficha', { id: ig.id, estado: 'perdido', motivo: 'Precio' });
+    const rep = (await api(delJefe, 'GET', 'reporte?marca=aura')).j, suyoR = rep.personas.find((x) => x.quien === 'vendeaura');
+    ok((await uno()).motivo === 'Precio' && (await uno()).cerrado > 0 && rep.motivos.some((x) => x[0] === 'Precio') && rep.etapas.some((x) => x[0] === 'Cotización entregada'), 'queda por qué se perdió y en qué etapa');
+    ok(rep.esta.respuestas > 0 && rep.esta.mediana > 0 && rep.esta.hechas === 1 && suyoR.hechas === 1 && suyoR.perdidos === 1 && rep.esta.respuestas === rep.personas.reduce((t, x) => t + x.respuestas, 0) && rep.horas.length > 0, 'el reporte de la semana suma el equipo y cada persona');
+    ok(rep.desde < Date.now() && rep.hasta - rep.desde === 7 * D && new Date(rep.desde - 14400000).getUTCDay() === 1 && (await api(delJefe, 'GET', 'reporte?marca=aura&atras=1')).j.hasta === rep.desde, 'la semana va de lunes a domingo, en hora de Venezuela');
+    ok((await api(deAura, 'GET', 'reporte?marca=aura')).e === 403, 'el reporte es solo de quien administra');
+    await api(deAura, 'POST', 'ficha', { id: ig.id, estado: 'abierto' });
+    ok((await uno()).motivo === '' && (await uno()).cerrado === 0, 'al reabrir una venta se borra el motivo');
+    ok(!pedidos.some((x) => /send|messages$/i.test(x.p) && /Llamar|cotización\.$/.test(JSON.stringify(x.c))), 'nada de esto le escribe a un cliente');
+  }
+
   const igV = (await api(deAura, 'GET', 'conversaciones?tipo=instagram')).j[0];
   sql(lleno.map(([k, o, t]) => `CREATE TRIGGER ${k} BEFORE ${o} ON ${t} BEGIN SELECT RAISE(ABORT, 'exceeded daily row write limit'); END;`).join('\n'));
   await new Promise((r) => setTimeout(r, 1700));
@@ -579,7 +625,7 @@ if (dejar && !fallas) {
     if (p.startsWith('/candados/')) return r.end(candado[p.slice(10, -4)]);
     if (p === '/crm/config.json') return r.end(JSON.stringify({ servidor: S }));
     try {
-      if (!/^\/(index\.html|tema\.js|img\/[\w.-]+|crm\/[\w.]+)$/.test(p)) throw 0;
+      if (!/^\/(index\.html|manifest\.json|tema\.js|(?:conciliacion|rutas)\/acceso\.js|img\/[\w.-]+|crm\/[\w.]+)$/.test(p)) throw 0;
       const t = readFileSync(aqui + '..' + p);
       r.writeHead(200, { 'content-type': TIPO[p.split('.').pop()] + ';charset=utf-8', 'cache-control': 'no-store' });
       r.end(t);

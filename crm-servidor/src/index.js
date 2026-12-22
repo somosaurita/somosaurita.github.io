@@ -8,6 +8,8 @@ import * as tarjetas from './tarjetas.js';
 import * as oportunidades from './oportunidades.js';
 import * as respuestas from './respuestas.js';
 import * as asistente from './asistente.js';
+import * as seguimiento from './seguimiento.js';
+import * as avisos from './avisos.js';
 import * as meta from './meta.js';
 import * as whatsapp from './whatsapp.js';
 import * as tiktok from './tiktok.js';
@@ -82,12 +84,28 @@ async function atiendeMarca(env, usuario, marca) {
 
 const RUTAS = {
   // La portada pregunta esto para mostrar o no el CRM.
-  'GET toca': async (env, u) => ({ toca: await tieneGestion(env, u), usuario: u.usuario, desde: u.desde }),
+  'GET toca': async (env, u, p) => {
+    const toca = await tieneGestion(env, u);
+    return { toca, usuario: u.usuario, desde: u.desde, ...(toca && await seguimiento.pendientes(env, alcance(u), p)) };
+  },
+
+  // Lo de hoy: quién espera, qué tareas tocan y a quién conviene retomar.
+  'GET hoy': (env, u, p) => seguimiento.hoy(env, alcance(u), p),
+  'GET pendientes': (env, u, p) => seguimiento.pendientes(env, alcance(u), p),
+  'POST tarea': async (env, u, p, b) => seguimiento.crear(env, u, await buscarConversacion(env, u, b.id), b),
+  'POST tarea-hecha': async (env, u, p, b) => seguimiento.terminar(env, u, await buscarConversacion(env, u, b.id), b.tarea),
+  'POST atendido': async (env, u, p, b) => seguimiento.atendido(env, u, await buscarConversacion(env, u, b.id)),
+
+  'GET avisos': (env) => avisos.publica(env),
+  'POST avisos': (env, u, p, b) => avisos.activar(env, u, b),
+  'POST quitar-avisos': (env, u, p, b) => avisos.apagar(env, u, b),
 
   'GET yo': async (env, u) => ({
     ...u,
     embudos: { ventas: ETAPAS, ...tarjetas.EMBUDOS },
     estados: ESTADOS,
+    motivos: seguimiento.MOTIVOS,
+    enfria: Object.fromEntries(Object.entries(seguimiento.ENFRIA).map(([e, [dias]]) => [e, dias])),
     tiposPago: tarjetas.TIPOS,
     metodos: tarjetas.METODOS,
     canales: (await env.DB.prepare(`SELECT id, marca, tipo, nombre, abrio, atiende, falla, etiquetas FROM canales c WHERE activo=1 AND marca IN (${huecos(u.marcas)})${u.admin ? '' : ' AND ' + suyo(u)} ORDER BY marca, tipo, nombre`).bind(...u.marcas, ...(u.admin ? [] : [u.usuario])).all()).results
@@ -110,7 +128,7 @@ const RUTAS = {
     const b = (p.get('buscar') || '').toLowerCase();
     if (b) { filtros.push('(instr(lower(v.nombre),?)>0 OR instr(lower(v.ultimo_texto),?)>0)'); v.push(b, b); }
     if (Number(p.get('antes'))) { filtros.push('v.ultimo<?'); v.push(Number(p.get('antes'))); }
-    const filas = (await env.DB.prepare(`SELECT v.id, v.nombre, v.etiquetas, v.etapa, v.asignado, v.sin_leer, v.ultimo, v.ultimo_texto, v.creado, v.valor, v.anuncio, v.estado, v.telefono, v.espera, c.tipo, c.marca, c.nombre AS canal
+    const filas = (await env.DB.prepare(`SELECT v.id, v.nombre, v.etiquetas, v.etapa, v.asignado, v.sin_leer, v.ultimo, v.ultimo_texto, v.creado, v.valor, v.anuncio, v.estado, v.telefono, v.espera, v.motivo, c.tipo, c.marca, c.nombre AS canal
       FROM conversaciones v JOIN canales c ON c.id=v.canal_id WHERE ${filtros.join(' AND ')} ORDER BY v.ultimo DESC LIMIT ${p.get('muchas') ? 300 : 50}`).bind(...v).all()).results;
     return filas.map((c) => ({ ...c, etiquetas: JSON.parse(c.etiquetas) }));
   },
@@ -127,7 +145,7 @@ const RUTAS = {
 
   'GET conversacion': async (env, u, p, b, origen) => {
     const { datos, canal_ext, ext_id, atiende, ...c } = await buscarConversacion(env, u, p.get('id'));
-    return { ...c, etiquetas: JSON.parse(c.etiquetas), mensajes: await conArchivos(env, origen, c.tipo, await ultimos(env, c.id, 80)), notas: await notasDe(env, 'lead', c.id) };
+    return { ...c, etiquetas: JSON.parse(c.etiquetas), mensajes: await conArchivos(env, origen, c.tipo, await ultimos(env, c.id, 80)), notas: await notasDe(env, 'lead', c.id), tareas: await seguimiento.tareasDe(env, c.id) };
   },
 
   // Archivos que entraron antes de que el CRM supiera abrirlos.
@@ -145,17 +163,21 @@ const RUTAS = {
 
   'POST ficha': async (env, u, p, b) => {
     const c = await buscarConversacion(env, u, b.id);
-    const n = { etapa: c.etapa, estado: c.estado, asignado: c.asignado, nombre: c.nombre, telefono: c.telefono, correo: c.correo };
+    const n = { etapa: c.etapa, estado: c.estado, asignado: c.asignado, nombre: c.nombre, telefono: c.telefono, correo: c.correo, motivo: c.motivo };
     for (const k in n) if (typeof b[k] === 'string') n[k] = b[k].trim().slice(0, 120);
     exigir(ESTADOS.includes(n.estado), 400, 'Ese estado no existe.');
     exigir(ETAPAS.includes(n.etapa), 400, 'Esa etapa no existe.');
+    // Una venta abierta o ganada no tiene motivo de pérdida.
+    if (!['perdido', 'abandonado'].includes(n.estado)) n.motivo = '';
+    exigir(!n.motivo || seguimiento.MOTIVOS.includes(n.motivo), 400, 'Ese motivo no existe.');
+    const cerrado = n.estado === c.estado ? c.cerrado : n.estado === 'abierto' ? 0 : Date.now();
     const valor = b.valor === undefined ? c.valor : Number(b.valor);
     exigir(valor >= 0 && valor < 1e7, 400, 'Revisa el monto.');
     if (n.asignado && n.asignado !== c.asignado && c.tipo === 'whatsapp') exigir(c.atiende.split(',').includes(n.asignado), 400, 'Ese chat es de un WhatsApp que esa persona no atiende. Primero agrégala en «Quién atiende».');
     if (n.asignado && n.asignado !== c.asignado) exigir(await atiendeMarca(env, n.asignado, c.marca), 400, 'Esa persona no atiende esta marca.');
-    await env.DB.prepare('UPDATE conversaciones SET etapa=?, estado=?, asignado=?, nombre=?, telefono=?, correo=?, valor=?, cambio=?, fijo=? WHERE id=?')
-      .bind(n.etapa, n.estado, n.asignado, n.nombre, n.telefono, n.correo, valor, Date.now(), n.etapa !== c.etapa ? Date.now() : c.fijo, c.id).run();
-    const cambios = [n.etapa !== c.etapa && `Etapa: ${n.etapa}`, n.estado !== c.estado && `Estado: ${n.estado}`, n.asignado !== c.asignado && `Lo atiende: ${n.asignado || 'nadie'}`].filter(Boolean);
+    await env.DB.prepare('UPDATE conversaciones SET etapa=?, estado=?, asignado=?, nombre=?, telefono=?, correo=?, valor=?, motivo=?, cerrado=?, cambio=?, fijo=? WHERE id=?')
+      .bind(n.etapa, n.estado, n.asignado, n.nombre, n.telefono, n.correo, valor, n.motivo, cerrado, Date.now(), n.etapa !== c.etapa ? Date.now() : c.fijo, c.id).run();
+    const cambios = [n.etapa !== c.etapa && `Etapa: ${n.etapa}`, n.estado !== c.estado && `Estado: ${n.estado}`, n.motivo && n.motivo !== c.motivo && `Motivo: ${n.motivo}`, n.asignado !== c.asignado && `Lo atiende: ${n.asignado || 'nadie'}`].filter(Boolean);
     if (cambios.length) await anotar(env, 'lead', c.id, u.nombre, cambios.join(' · '), 1);
     // Como en Next: al reportar el pago nace su cruce, y al preparar el pedido nace su logística.
     const nace = n.etapa !== c.etapa && { 'Pago reportado': 'pagos', 'Preparación y logística': 'logistica' }[n.etapa];
@@ -244,6 +266,8 @@ const RUTAS = {
 };
 
 const ADMIN = {
+  'GET reporte': (env, u, p) => seguimiento.reporte(env, alcance(u), p),
+
   // Quién entra, desde qué equipo y cuándo.
   'GET personas': async (env) => {
     const s = (await env.DB.prepare(`SELECT usuario, equipo, creado, visto FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY usuario ORDER BY creado DESC) AS n FROM sesiones) WHERE n<=5`).all()).results;
@@ -365,5 +389,5 @@ export default {
     return r;
   },
 
-  scheduled: (evento, env) => Promise.all([meta.revisar(env), oportunidades.mover(env).catch((e) => console.error('oportunidades', e.message))]),
+  scheduled: (evento, env) => Promise.all([meta.revisar(env), oportunidades.mover(env).catch((e) => console.error('oportunidades', e.message)), avisos.avisar(env).catch((e) => console.error('avisos', e.message))]),
 };

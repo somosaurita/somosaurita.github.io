@@ -6,6 +6,9 @@
 <meta name="robots" content="noindex,nofollow">
 <title>Somos Aurita</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2317181b'/%3E%3Cpath d='M0 8a8 8 0 0 1 8-8h11L11 32H8a8 8 0 0 1-8-8z' fill='%23d3d4d7'/%3E%3C/svg%3E">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="img/icono-192.png">
+<meta name="theme-color" content="#efe7da">
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
   :root{--hoja:#efe7da;--noche:#1c1a18;--curva:cubic-bezier(.22,1,.36,1)}
@@ -261,6 +264,7 @@
   var IDS = Object.keys(MARCAS), YO = 'hub_usuario', TOCA = 'hub_crm', FALTAN = 'hub_faltan', AQUI = 'hub_aqui';
   var porEnlazar = null;
   var servidorCrm = fetch('crm/config.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (c) { return c.servidor; }).catch(function () { return ''; });
+  var urgente = 0; // clientes esperando más de 15 minutos y tareas de hoy, según el CRM
   var hayCrm = false, hayConc = false, Conc = window.Conciliacion, hayRutas = false, Rutas = window.Rutas;
 
   // El usuario «auramarket» pasó a ser «raul», solo en AURA. Quien lo tenía abierto sigue adentro sin volver a entrar.
@@ -362,7 +366,12 @@
     sessionStorage.removeItem(COMO);
     como = null;
     pintarViendo();
-    hayCrm = false;
+    hayCrm = false; urgente = 0;
+    // Otra persona puede entrar en este equipo: los avisos de quien sale no se quedan.
+    if (localStorage.getItem('aurita_crm_avisos')) {
+      localStorage.removeItem('aurita_crm_avisos');
+      navigator.serviceWorker.getRegistration('crm/').then(function (x) { return x && x.pushManager.getSubscription(); }).then(function (x) { return x && x.unsubscribe(); }).catch(function () {});
+    }
     localStorage.removeItem(Conc.LLAVE);
     localStorage.removeItem(Rutas.LLAVE);
     $('marcos').textContent = '';
@@ -399,7 +408,7 @@
   // Las secciones salen del menú del propio panel: cada quien ve solo las suyas.
   function secciones() {
     if (actual === 'general') return lugares().map(function (l) {
-      return { clave: l[3], nombre: MARCAS[l[3]] && (telefono.matches || l[0].length > 16) ? MARCAS[l[3]].corto : l[0], aqui: l[3] === 'general', cuenta: '', ir: l[1] };
+      return { clave: l[3], nombre: MARCAS[l[3]] && (telefono.matches || l[0].length > 16) ? MARCAS[l[3]].corto : l[0], aqui: l[3] === 'general', cuenta: l[2].cuenta || '', ir: l[1] };
     });
     var w = panel(actual);
     if (!w || !w.document.body) return [];
@@ -492,7 +501,7 @@
       else if (pendientes.indexOf(id) >= 0) r.push([MARCAS[id].nombre, function () { pedirClave(id); }, {}, id]);
     });
     if (r.length === IDS.length) r.unshift(['General', abrirGeneral, { aqui: actual === 'general' }, 'general']);
-    if (hayCrm && IDS.some(tiene)) r.push(['CRM', abrirCrm, { aqui: actual === 'crm' }, 'crm']);
+    if (hayCrm && IDS.some(tiene)) r.push(['CRM', abrirCrm, { aqui: actual === 'crm', cuenta: urgente ? (urgente > 99 ? '99+' : String(urgente)) : '' }, 'crm']);
     if (veConc()) r.push(['Conciliación', abrirConc, { aqui: actual === 'conciliacion' }, 'conciliacion']);
     if (veRutas()) r.push(['Rutas', abrirRutas, { aqui: actual === 'rutas' }, 'rutas']);
     return r;
@@ -777,8 +786,9 @@
     var con = IDS.filter(tiene);
     // Kelwin y Gabriela solo tienen Conciliación.
     if (!con.length) return abrirConc();
-    // Al recargar se vuelve a donde se estaba.
-    var antes = sessionStorage.getItem(AQUI);
+    // Quien toca un aviso del teléfono va directo al CRM. Al recargar se vuelve a donde se estaba.
+    var antes = location.search === '?crm' ? 'crm' : sessionStorage.getItem(AQUI);
+    if (location.search === '?crm') history.replaceState(null, '', location.pathname);
     if (con.indexOf(antes) >= 0) return abrirPanel(antes);
     if (antes === 'crm' && hayCrm) return abrirCrm();
     if (antes === 'conciliacion' && puedeConc()) return abrirConc();
@@ -825,11 +835,13 @@
         return fetch(s + '/api/toca' + (visto ? '?como=' + encodeURIComponent(visto.u) : ''), { headers: { authorization: 'Bearer ' + localStorage.getItem(CRM.LLAVE) } });
       }).then(function (r) {
         if (r.status === 401 && tenia && !repetida) { localStorage.removeItem(CRM.LLAVE); return preguntarCrm(true); }
-        return r.ok && r.json().then(function (j) { if (localStorage.getItem(YO) === yo && como === visto) ponerCrm(j.toca === true); });
+        return r.ok && r.json().then(function (j) { if (localStorage.getItem(YO) === yo && como === visto) { urgente = (j.esperan || 0) + (j.tareas || 0); ponerCrm(j.toca === true); } });
       });
     }).catch(function (e) { if (/incorrectos/.test(e.message)) ponerCrm(false); }); // sin conexión queda como estaba
   }
   document.addEventListener('visibilitychange', function () { if (!document.hidden && Date.now() - preguntado > 60000) preguntarCrm(); });
+  // El contador del CRM se pone al día cada dos minutos, solo con la página a la vista.
+  setInterval(function () { if (!document.hidden && hayCrm && IDS.some(tiene) && Date.now() - preguntado > 110000) preguntarCrm(); }, 30000);
   pintarViendo();
   if (IDS.some(tiene)) { hayCrm = !como && !!localStorage.getItem(TOCA); preguntarCrm(); }
   Conc.servidor.then(function (s) { if (s) { hayConc = true; repintar(); } });

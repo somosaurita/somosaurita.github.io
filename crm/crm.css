@@ -194,11 +194,32 @@ dialog .principal{margin-left:auto}
 #d-foto img{display:block;max-width:100%;max-height:260px;border-radius:8px}
 .sin-pago .de-pago{display:none}
 
-@media(max-width:1180px){#ficha{position:absolute;inset:0 0 0 auto;width:min(320px,100%);z-index:3;box-shadow:0 0 30px #1b233033}.dos{grid-template-columns:minmax(0,1fr)}}
+.tres{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:14px}
+.tres h2 .cuenta{margin-left:2px}
+.tres .tarjeta>.suave{margin:4px 0 6px;font-size:12.5px}
+#h-nota{margin:0 0 14px}
+.renglon{padding:12px 0;border-top:1px solid var(--linea)}
+.renglon p{margin:3px 0 2px;font-size:13px;overflow-wrap:anywhere}
+.renglon small{display:block;font-size:12px;color:var(--suave)}
+.renglon .enlace{min-height:0;padding:0;overflow-wrap:anywhere;text-align:left}
+.renglon .enlace:hover{text-decoration:underline}
+.acciones{margin-top:8px}
+.acciones .plano,#p-tareas .plano{min-height:32px;font-size:12.5px}
+.nada{margin:0;padding:14px 0;border-top:1px solid var(--linea);color:var(--suave)}
+.renglon~.suave{font-size:12.5px}
+.cifras small{display:block;margin-top:2px;font-size:12px;color:var(--suave)}
+.suelta{margin-bottom:14px}
+#t-semana td{white-space:nowrap}
+.columna>header .frias{float:right;padding:0 8px;border-radius:9px;background:#fbd9d6;color:#8f1d16;font-weight:600}
+#f-tarea .fila{margin-top:6px}
+#f-tarea .fila .plano{margin-top:0}
+#p-dia{margin-top:6px}
+
+@media(max-width:1180px){.tres{grid-template-columns:minmax(0,1fr)}#ficha{position:absolute;inset:0 0 0 auto;width:min(320px,100%);z-index:3;box-shadow:0 0 30px #1b233033}.dos{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:760px){
   #app{flex-direction:column-reverse}
   #menu{flex:none;flex-direction:row;padding:4px}
-  #cuenta{position:static;margin:0;flex:0 0 62px}
+  #cuenta{position:static;margin:0;flex:0 0 56px}
   #secciones .largo,#b-marca .largo{display:none}
   #secciones .corto,#b-marca .corto{display:inline}
   #b-marca{min-height:50px;padding:4px 6px;font-size:11.5px;text-align:center}
@@ -206,7 +227,7 @@ dialog .principal{margin-left:auto}
   #b-marca:not(:disabled) b::after{margin-left:3px;border-width:3px}
   #marcas{position:fixed;inset:auto auto 66px 6px}
   #secciones{flex-direction:row;gap:0;min-width:0}
-  #secciones button{position:relative;flex:1;flex-direction:column;justify-content:center;gap:2px;min-width:0;min-height:50px;padding:0 2px;font-size:10.5px}
+  #secciones button{position:relative;flex:1;flex-direction:column;justify-content:center;gap:2px;min-width:0;min-height:50px;padding:0 1px;font-size:10px}
   #secciones button:last-child{margin:0}
   #secciones .globo{position:absolute;top:1px;right:4px;margin:0}
   .pagina{padding:12px}
@@ -218,6 +239,8 @@ dialog .principal{margin-left:auto}
   #volver{display:block}
   input,select,textarea{font-size:16px}
   .barra{grid-template-columns:110px 1fr 78px}
+  #abierto>header{flex-wrap:wrap}
+  .quien{flex-basis:45%}
   .columna{flex-basis:82vw}
 }
 #o-ia{padding:.55rem .9rem;border-radius:999px;border:1px solid currentColor;background:transparent;color:inherit;font:inherit;font-weight:600;white-space:nowrap;cursor:pointer;opacity:.7}

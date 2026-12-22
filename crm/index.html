@@ -38,16 +38,42 @@
   <div id="zona">
     <p id="aviso" role="status" hidden></p>
 
+    <section id="s-hoy" class="pagina" hidden>
+      <header class="cabeza"><h1>Hoy</h1>
+        <select id="h-persona" aria-label="De quién" hidden></select>
+        <button id="h-avisos" class="plano" hidden>Avisarme en este equipo</button>
+      </header>
+      <p id="h-nota" class="suave" role="status" hidden></p>
+      <div class="tres">
+        <div class="tarjeta"><h2>Esperan respuesta <span id="h-n-espera" class="cuenta"></span></h2><p class="suave">Primero quien lleva más tiempo.</p><div id="h-espera"></div></div>
+        <div class="tarjeta"><h2>Tareas <span id="h-n-tareas" class="cuenta"></span></h2><p class="suave">Las creas en la ficha de cada cliente.</p><div id="h-tareas"></div></div>
+        <div class="tarjeta"><h2>Por retomar <span id="h-n-retomar" class="cuenta"></span></h2><p class="suave">Ventas abiertas que se están enfriando. Al escribirles salen de aquí.</p><div id="h-retomar"></div></div>
+      </div>
+    </section>
+
     <section id="s-tablero" class="pagina" hidden>
       <header class="cabeza"><h1>Tablero</h1>
+        <div id="t-modos" class="pastillas" role="group" aria-label="Qué ver"></div>
+        <select id="r-atras" aria-label="Semana" hidden></select>
+        <button id="r-copiar" class="plano" hidden>Copiar reporte</button>
         <select id="t-dias" aria-label="Período"><option value="7">Últimos 7 días</option><option value="30" selected>Últimos 30 días</option><option value="90">Últimos 90 días</option><option value="">Todo</option></select>
       </header>
+      <div id="t-resumen">
       <div id="t-cifras" class="cifras"></div>
       <div class="dos">
         <div class="tarjeta"><h2>Embudo de ventas</h2><div id="t-embudo"></div></div>
         <div class="tarjeta"><h2>De dónde llegan los leads</h2><div class="rueda"><table id="t-origen"></table></div></div>
       </div>
       <div class="tarjeta"><h2>Leads de cada persona</h2><div class="rueda"><table id="t-personas"></table></div></div>
+      </div>
+      <div id="t-semana" hidden>
+        <div id="r-cifras" class="cifras"></div>
+        <div class="tarjeta suelta"><h2>Cada persona</h2><div class="rueda"><table id="r-personas"></table></div></div>
+        <div class="dos">
+          <div class="tarjeta"><h2>Por qué se perdieron ventas</h2><div id="r-motivos"></div></div>
+          <div class="tarjeta"><h2>A qué hora escriben los clientes</h2><div id="r-horas"></div></div>
+        </div>
+      </div>
     </section>
 
     <section id="s-chats" hidden>
@@ -68,6 +94,7 @@
           <header>
             <button id="volver" class="plano" aria-label="Volver a la lista">←</button>
             <div class="quien"><b id="c-nombre"></b><span id="c-canal"></span></div>
+            <button id="c-atendido" class="plano" hidden>No necesita respuesta</button>
             <span id="c-espera"></span>
             <button id="ver-ficha" class="plano">Ficha</button>
           </header>
@@ -92,10 +119,19 @@
           <label for="p-correo">Correo</label><input id="p-correo" maxlength="120" inputmode="email">
           <label for="p-etapa">Etapa</label><select id="p-etapa"></select>
           <label for="p-estado">Estado</label><select id="p-estado"></select>
+          <div id="p-perdido" hidden><label for="p-motivo">¿Por qué se perdió?</label><select id="p-motivo"></select></div>
           <label for="p-valor">Valor en USD</label><input id="p-valor" type="number" min="0" step="0.01" inputmode="decimal">
           <label for="p-asignado">Lo atiende</label><select id="p-asignado"></select>
           <p id="e-ficha" class="error" role="status"></p>
           <button class="principal">Guardar</button>
+        </form>
+        <h3>Tareas</h3>
+        <ul id="p-tareas" class="notas"></ul>
+        <form id="f-tarea" class="nota-nueva">
+          <input id="p-tarea" maxlength="200" placeholder="Qué hay que hacer" aria-label="Tarea nueva" required>
+          <div class="fila"><select id="p-cuando" aria-label="Para cuándo"></select><button class="plano">Añadir</button></div>
+          <input id="p-dia" type="date" aria-label="Día" hidden>
+          <p id="e-tarea" class="error" role="alert"></p>
         </form>
         <h3>Notas</h3>
         <form id="f-nota" class="nota-nueva"><textarea id="p-nota" rows="2" maxlength="2000" aria-label="Nota nueva" required></textarea><button class="plano">Añadir nota</button></form>
