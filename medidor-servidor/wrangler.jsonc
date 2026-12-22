@@ -1,0 +1,13 @@
+{
+  "name": "aurita-medidor",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  // Base propia. El flujo de GitHub la crea la primera vez y pone aquí su número.
+  "d1_databases": [{ "binding": "DB", "database_name": "aurita-medidor", "database_id": "PENDIENTE", "migrations_dir": "migraciones" }],
+  // Para ver los números se pregunta a Conciliación de quién es la sesión: aquí no se guardan claves.
+  "services": [{ "binding": "CONC", "service": "aurita-conciliacion" }],
+  "triggers": { "crons": ["15 8 * * *"] },
+  "vars": { "ORIGEN": "https://somosaurita.github.io", "TIENDA": "https://www.auramarketve.com,https://auramarketve.com" }
+}
