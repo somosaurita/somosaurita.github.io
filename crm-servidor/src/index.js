@@ -327,6 +327,12 @@ const ADMIN = {
     return meta.conectar(env, b.marca, String(b.token || '').trim(), b.pagina, b.red);
   },
   // Con la app propia aprobada por TikTok va directo; mientras tanto, por Zernio.
+  // Los chats de antes de conectar, sacados de la copia de datos que entrega TikTok. No escribe a ningún cliente.
+  'POST historia-tiktok': async (env, u, p, b) => {
+    const c = await buscarCanal(env, u, 'id', Number(b.id));
+    exigir(c.tipo === 'tiktok' && Array.isArray(b.mensajes) && b.mensajes.length <= 500, 400, 'Ese archivo no sirve.');
+    return zernio.subirHistoria(env, c, b.mensajes);
+  },
   'POST conectar-tiktok': (env, u, p, b, origen) => (env.TIKTOK_APP && !b.clave ? tiktok.enlace(env, b.marca, origen) : zernio.enlace(env, b.marca, origen, String(b.clave || '').trim(), String(b.cuenta || ''))),
 };
 

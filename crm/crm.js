@@ -925,6 +925,7 @@
     et.className = 'estado' + (sana ? ' bien' : suyas.length ? ' mal' : '');
     et.textContent = sana ? 'Conectado: ' + suyas.map(function (c) { return c.nombre; }).join(', ') : suyas.length ? 'Se cerró la conexión. Toca Conectar TikTok otra vez.' : 'Sin conectar';
     tt.querySelector('.pide-clave').hidden = $('n-tiktok').hidden = !!sana;
+    $('tt-antes').hidden = !sana;
     $('n-zernio').value = tt.querySelector('.error').textContent = tt.querySelector('.paginas').textContent = '';
     document.querySelectorAll('.f-meta').forEach(function (f) {
       var red = f.dataset.red, mias = de(red);
@@ -968,6 +969,27 @@
       });
     });
   }
+  $('tt-subir').onclick = function () { $('tt-archivo').click(); };
+  $('tt-archivo').onchange = function () {
+    var archivo = this.files[0], canal = yo.canales.filter(function (c) { return c.marca === marca && c.tipo === 'tiktok'; })[0], total = 0, van = 0;
+    this.value = '';
+    if (!archivo || !canal) return;
+    $('tt-avance').textContent = 'Leyendo el archivo…';
+    trabajar($('tt-subir'), $('f-tiktok').querySelector('.error'), function () {
+      return HistoriaTiktok.leer(archivo, canal.nombre).then(function (l) {
+        total = l.length;
+        var tanda = function () {
+          if (van >= total) return;
+          return pedir('POST', 'historia-tiktok', { id: canal.id, mensajes: l.slice(van, van + 400) }).then(function () {
+            van = Math.min(total, van + 400);
+            $('tt-avance').textContent = 'Subiendo: ' + Math.floor(van / total * 100) + ' %';
+            return tanda();
+          });
+        };
+        return tanda();
+      }).then(function () { $('tt-avance').textContent = 'Listo: ' + total.toLocaleString('es-VE') + ' mensajes revisados. Ya están en Conversaciones.'; }, function (e) { $('tt-avance').textContent = ''; throw e; });
+    });
+  };
   $('f-tiktok').onsubmit = function (ev) { ev.preventDefault(); conectarTiktok($('n-tiktok')); };
 
   /* ---------- al día ---------- */

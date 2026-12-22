@@ -4,6 +4,7 @@ import { hmac, iguales, cifrar, descifrar } from './cripto.js';
 import { guardarMensaje, guardarHistoria, contarFaltan, guardarCanal, canalPor } from './datos.js';
 
 const api = (env) => env.ZERNIO_API || 'https://api.zernio.com/v2';
+const ANTES = 'tt:'; // chat que solo está en la copia: Zernio todavía no lo conoce
 const EVENTOS = ['message.received', 'message.sent', 'account.disconnected'];
 
 async function pedir(env, clave, metodo, ruta, cuerpo) {
@@ -113,7 +114,17 @@ export async function recibir(env, req) {
     m = (await pedir(env, zernio, 'GET', '/conversations/' + encodeURIComponent(o.conversationId) + '/messages?limit=50&sort=sent-desc')).data.find((x) => x.id === o.id);
     if (!m) return new Response('todavía no', { status: 503 }); // Zernio lo vuelve a mandar
   }
-  await guardarMensaje(env, canal, traducir(m, o.conversationId));
+  const sabe = await env.DB.prepare('SELECT nombre FROM conversaciones WHERE canal_id=? AND ext_id=?').bind(canal.id, o.conversationId).first();
+  let nombre = sabe?.nombre;
+  if (!nombre) {
+    const { zernio } = await descifrar(env.CRM_SECRETO, canal.datos);
+    const c = await pedir(env, zernio, 'GET', '/conversations/' + encodeURIComponent(o.conversationId)).catch(() => ({}));
+    const usuario = String(c.participantUsername || c.participantName || m.senderName || '').replace(/^@/, '').toLowerCase();
+    nombre = c.participantUsername ? '@' + usuario : c.participantName || '';
+    // Si ese cliente ya estaba por la copia de TikTok, sigue en el mismo chat.
+    if (!sabe && usuario) await env.DB.prepare('UPDATE OR IGNORE conversaciones SET ext_id=? WHERE canal_id=? AND ext_id=?').bind(o.conversationId, canal.id, ANTES + usuario).run();
+  }
+  await guardarMensaje(env, canal, traducir(m, o.conversationId, nombre));
   return new Response('ok');
 }
 
@@ -129,7 +140,22 @@ export async function repasar(env, canal) {
   return cuenta;
 }
 
+/** Guarda una tanda de la copia de TikTok. Repetir el archivo no duplica nada. */
+export async function subirHistoria(env, canal, mensajes) {
+  const ya = new Map((await env.DB.prepare("SELECT ext_id, lower(nombre) AS n FROM conversaciones WHERE canal_id=? AND nombre LIKE '@%'").bind(canal.id).all()).results.map((c) => [c.n, c.ext_id]));
+  const lista = [];
+  for (const m of mensajes) {
+    const u = String(m.de || '').toLowerCase(), fecha = Number(m.fecha);
+    // Desde que se conectó, los mensajes entran solos: los de la copia saldrían dos veces.
+    if (!/^[\w.]{1,40}$/.test(u) || !(fecha > 1400000000000) || fecha >= canal.creado) continue;
+    lista.push({ id: ['tt', u, fecha, m.entrante ? 1 : 0, Number(m.n) || 0].join(':'), contacto: ya.get('@' + u) || ANTES + u, nombre: '@' + u, entrante: m.entrante ? 1 : 0, fecha, texto: String(m.texto || '').slice(0, 4000) || '[sin texto]', adjunto: '' });
+  }
+  if (lista.length) await guardarHistoria(env, canal, lista);
+  return { guardados: lista.length };
+}
+
 export async function enviar(env, datos, contacto, mensaje, canal, foto) {
+  if (contacto.startsWith(ANTES)) throw new Error('TikTok: este chat es anterior a la conexión. Podrás responder desde aquí cuando el cliente vuelva a escribir; mientras tanto, hazlo en la app de TikTok.');
   const j = await pedir(env, datos.zernio, 'POST', '/messages', { conversationId: contacto, accountId: canal.ext_id, ...(foto ? { attachmentUrl: foto.url, attachmentType: 'image' } : { message: mensaje }) })
     .catch((e) => { throw new Error(e.message + ' Recuerda que TikTok solo deja responder hasta 48 horas después del último mensaje del cliente, y 10 mensajes como máximo.'); });
   return j.messageId || j.messageIds?.[0] || 'zernio-' + crypto.randomUUID();

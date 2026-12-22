@@ -3,6 +3,7 @@
 //   node pruebas/probar.mjs --dejar  deja el servidor encendido con datos inventados para ver la pantalla
 import { createHmac, createHash, createCipheriv, pbkdf2Sync, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
+import { deflateRawSync } from 'node:zlib';
 import { spawn, execSync } from 'node:child_process';
 import { readFileSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -80,6 +81,7 @@ const falso = createServer((q, r) => {
       if (k === 'GET /connections/cx') return di({ id: 'cx', platform: 'tiktok', profileId: 'pf-somos-aurita-aura', status: 'connected', accountIds: ['ZA'] });
       if (k === 'GET /accounts/ZA') return di({ id: 'ZA', username: 'marca.z' });
       if (k === 'GET /conversations') return di({ data: [{ id: 'zc1', participantName: 'Ana', participantUsername: 'ana.z' }] });
+      if (k === 'GET /conversations/zc9') return di({ id: 'zc9', participantUsername: 'Vieja.Clienta', participantName: 'Vieja' });
       if (k === 'GET /conversations/zc1/messages') return di({ data: [{ id: 'z0', conversationId: 'zc1', accountId: 'ZA', direction: 'incoming', message: 'de antes', createdAt: new Date(Date.now() - 60000).toISOString() }] });
       if (k === 'POST /messages') return c.message === 'tarde' ? di({ error: { code: 'platform_api_error', message: 'window' } }, 400) : di({ conversationId: 'zc1', messageId: 'zs' + ++n });
       return di({ error: { message: 'no hay ' + k } }, 404);
@@ -422,6 +424,28 @@ try {
   await api(A, 'POST', 'quitar-canal', { id: (await api(A, 'GET', 'yo')).j.canales.find((c) => c.nombre === '@ya.conectada').id });
   zCuentas[1].status = 'disconnected'; await zEl('aura');
   ok(pedidos.at(-1).c.reconnectAccountId === 'ZA', 'Zernio: si se cayó, vuelve a conectar la misma cuenta');
+  /* copia de datos de TikTok */
+  globalThis.window = globalThis; (0, eval)(readFileSync(aqui + '../crm/historia-tiktok.js', 'utf8'));
+  const copia = { 'Direct Message': { 'Direct Messages': { ChatHistory: {
+    'Chat History with vieja.clienta:': [{ Date: '2026-10-02 14:00:00', From: 'vieja.clienta', Content: '¿Venden al mayor?' }, { Date: '2026-10-02 14:00:00', From: 'vieja.clienta', Content: 'Soy de Mérida' }, { Date: '2026-10-02 14:05:00', From: 'marca.z', Content: 'Sí, claro' }],
+    'Chat History with ana.z:': [{ Date: '2026-09-01 10:00:00 UTC', From: 'ana.z', Content: 'primer mensaje' }],
+    'Chat History with grupo:': [{ Date: '2026-09-01 10:00:00', From: 'uno', Content: 'a' }, { Date: '2026-09-01 10:00:00', From: 'dos', Content: 'b' }] } } } };
+  const crudoC = Buffer.from(JSON.stringify(copia)), chico = deflateRawSync(crudoC), nomC = Buffer.from('user_data_tiktok.json');
+  const cab = Buffer.alloc(30); cab.writeUInt32LE(0x04034b50, 0); cab.writeUInt16LE(8, 8); cab.writeUInt16LE(nomC.length, 26);
+  const dirC = Buffer.alloc(46); dirC.writeUInt32LE(0x02014b50, 0); dirC.writeUInt16LE(8, 10); dirC.writeUInt32LE(chico.length, 20); dirC.writeUInt32LE(crudoC.length, 24); dirC.writeUInt16LE(nomC.length, 28);
+  const finC = Buffer.alloc(22); finC.writeUInt32LE(0x06054b50, 0); finC.writeUInt16LE(1, 10); finC.writeUInt32LE(46 + nomC.length, 12); finC.writeUInt32LE(30 + nomC.length + chico.length, 16);
+  const leidos = await HistoriaTiktok.leer(new Blob([cab, nomC, chico, dirC, nomC, finC]), '@marca.z');
+  ok(leidos.length === 4 && leidos[2].entrante === false && (await HistoriaTiktok.leer(new Blob([crudoC]), '@marca.z')).length === 4, 'copia de TikTok: la lee en ZIP o JSON, sin grupos');
+  ok(await HistoriaTiktok.leer(new Blob(['{}']), '@marca.z').then(() => false, (e) => /mensajes/.test(e.message)), 'copia de TikTok: avisa si el archivo no trae mensajes');
+  ok((await api(deAura, 'POST', 'historia-tiktok', { id: 1, mensajes: [] })).e === 403, 'copia de TikTok: solo la sube un administrador');
+  const zCanal = (await api(A, 'GET', 'yo')).j.canales.find((c) => c.nombre === '@marca.z').id, sube = () => api(A, 'POST', 'historia-tiktok', { id: zCanal, mensajes: leidos });
+  await sube(); await sube();
+  const vieja = async () => (await api(A, 'GET', 'conversaciones?tipo=tiktok')).j.filter((c) => c.nombre === '@vieja.clienta'), v1 = await vieja();
+  ok(v1.length === 1 && v1[0].etapa === 'Lead entrante' && (await api(A, 'GET', 'conversacion?id=' + v1[0].id)).j.mensajes.length === 3 && (await zDe()).filter((m) => m.texto === 'primer mensaje').length === 1, 'copia de TikTok: crea el lead y completa el chat que ya estaba, sin repetir');
+  ok((await enviar(v1[0], 'hola')).j.error.includes('vuelva a escribir'), 'copia de TikTok: explica por qué aún no se puede responder');
+  await zAviso('message.received', zM('z9', 'Volví', { conversationId: 'zc9' }));
+  const v2 = await vieja();
+  ok(v2.length === 1 && v2[0].id === v1[0].id && (await enviar(v2[0], 'Hola otra vez')).e === 200 && pedidos.at(-1).c.conversationId === 'zc9', 'copia de TikTok: si el cliente vuelve, sigue en el mismo chat y ya se le responde');
   await zAviso('account.disconnected', { id: 'ZA', type: 'account' });
   ok((await api(A, 'GET', 'yo')).j.canales.find((c) => c.nombre === '@marca.z').falla.includes('Vuelve a conectarlo'), 'Zernio: avisa si TikTok cierra la conexión');
   await api(A, 'POST', 'quitar-canal', { id: (await api(A, 'GET', 'yo')).j.canales.find((c) => c.nombre === '@marca.z').id });

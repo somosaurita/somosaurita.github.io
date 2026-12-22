@@ -200,8 +200,16 @@
             <label for="n-zernio">Clave de Zernio</label><input id="n-zernio" type="password" autocomplete="off">
             <a target="_blank" rel="noopener" href="https://zernio.com/dashboard/api-keys">Abrir Zernio para copiarla</a>
           </div>
-          <button id="n-tiktok" class="principal">Conectar TikTok</button><div class="paginas"></div><p class="error" role="alert"></p>
+          <button id="n-tiktok" class="principal">Conectar TikTok</button><div class="paginas"></div>
+          <div id="tt-antes" hidden>
+            <p class="suave">Los chats de antes se suben con la copia de datos de TikTok (formato JSON, mensajes directos).</p>
+            <a target="_blank" rel="noopener" href="https://www.tiktok.com/setting/download-your-data">Abrir TikTok para pedirla</a>
+            <input id="tt-archivo" type="file" accept=".zip,.json" hidden>
+            <button id="tt-subir" type="button">Subir chats anteriores</button><p id="tt-avance" role="status"></p>
+          </div>
+          <p class="error" role="alert"></p>
         </form>
+        <script src="historia-tiktok.js"></script>
       </div>
       <h2>Cuentas conectadas</h2>
       <div id="l-canales" class="tarjeta"></div>
