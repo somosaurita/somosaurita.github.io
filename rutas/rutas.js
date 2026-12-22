@@ -491,7 +491,7 @@
   function porRevisar(v) {
     var l = [];
     if (v.estado === 'delivered' && v.cobrar - v.cobrado > 1) l.push('Se entregó y en DI RUTA aparecen cobrados ' + dolares(v.cobrado) + ' de ' + dolares(v.cobrar) + '.');
-    if (abiertoAun(v) && diCaracas(v.creado) < hoy()) l.push('Sigue sin entregar desde el ' + corta(diCaracas(v.creado)) + '.');
+    if (abiertoAun(v) && diCaracas(v.creado) < hoy()) l.push('Sigue sin entregar desde el ' + corta(diCaracas(v.creado)));
     if (!v.fecha) l.push('Todavía no llegó a Pedidos.');
     return l;
   }
