@@ -419,6 +419,7 @@ try {
     ok((await una('0001')).etapa === 'Datos de envío y orden', 'lo que mueve una persona manda: la IA no lo devuelve');
     await api(delJefe, 'POST', 'oportunidades', { encendida: false });
     /* la IA escribe el borrador */
+    const { cupo } = await import('../src/oportunidades.js'), aLas = (h) => cupo(Date.UTC(2026, 11, 21, h + 4)); ok([0, 9, 16, 20, 23].every((h) => aLas(h) === 6000) && [17, 19].every((h) => aLas(h) === 9300), 'la IA de oportunidades deja cupo para escribir respuestas y solo usa lo que sobra de 5 a 8 p. m.');
     const antes = pedidos.length, leidas = (await api(delJefe, 'GET', 'oportunidades')).j.hoy, pideIa = async (k) => api(deAura, 'POST', 'sugerir', { id: (await una(k)).id });
     ok((await api(deAura, 'POST', 'saber', { marca: 'aura', texto: 'x' })).e === 403 && (await api(deAura, 'GET', 'saber?marca=aura')).e === 403, 'solo quien administra cambia lo que sabe la IA');
     await api(delJefe, 'POST', 'saber', { marca: 'aura', texto: 'Pedido mínimo $50 de AURA' }); await api(delJefe, 'POST', 'saber', { marca: 'italiana', texto: 'Cosas de Italiana' });

@@ -5,9 +5,9 @@ import { nacer } from './tarjetas.js';
 export const ETAPAS = ['Lead entrante', 'Diagnóstico y calificación', 'Cotización entregada', 'Datos de envío y orden', 'Pendiente de pago',
   'Pago reportado', 'Preparación y logística', 'Despachado', 'Posventa y recompra'];
 const DIA = 86400000, QUIETO = 120000, DIAS = 30, POR_VUELTA = 8, MENSAJES = 24;
-// Cloudflare regala 10.000 al día y se renueva a las 8 p. m. De día se guarda una parte para escribir respuestas; desde las 5 p. m. se aprovecha lo que sobró.
+// Cloudflare regala 10.000 al día y se renueva a las 8 p. m. De día se guarda una parte para escribir respuestas; solo de 5 a 8 p. m. se aprovecha lo que sobró.
 export const TOPE = 9700;
-const cupo = () => (new Date(Date.now() - 4 * 3600000).getUTCHours() >= 17 ? 9300 : 6000);
+export const cupo = (t = Date.now()) => ([17, 18, 19].includes(new Date(t - 4 * 3600000).getUTCHours()) ? 9300 : 6000);
 export const MODELO = '@cf/google/gemma-4-26b-a4b-it';
 // Lo que gasta cada modelo por millón de palabras leídas y escritas.
 const GASTA = { [MODELO]: [9091, 27273], '@cf/qwen/qwen3-30b-a3b-fp8': [4625, 30475], '@cf/meta/llama-3.3-70b-instruct-fp8-fast': [26668, 204805], '@cf/openai/gpt-oss-120b': [31818, 68182] };
