@@ -507,7 +507,7 @@
     var bien = cuenta.alla === cuenta.aqui && !cuenta.error;
     c.className = bien ? '' : 'mal';
     c.textContent = (cuenta.alla === cuenta.aqui ? 'Los ' + cuenta.alla + ' pedidos de DI RUTA están en Aurita.' : 'En Aurita hay ' + cuenta.aqui + ' de los ' + cuenta.alla + ' pedidos de DI RUTA.') +
-      (cuenta.error ? ' ' + cuenta.error : '') + (cuenta.cuando ? ' Revisado: ' + cuando(cuenta.cuando) + '.' : '');
+      (cuenta.error ? ' ' + cuenta.error : '') + (cuenta.cuando ? ' Revisado ' + cuando(cuenta.cuando) : '');
     rellenar($('di-f-quien'), 'Todos los repartidores', V.map(function (v) { return v.repartidor; }));
     rellenar($('di-f-asesor'), 'Todos los asesores', todos.map(function (x) { return x.de.tipo === 'uno' ? asesor(x.de.pedidos[0]) : ''; }));
     var b = $('di-buscar').value.trim().toLowerCase(), e = $('di-f-estado').value, q = $('di-f-quien').value, m = $('di-f-marca').value, a = $('di-f-asesor').value;
