@@ -12,7 +12,7 @@ const dejar = process.argv.includes('--dejar');
 const S = 'http://127.0.0.1:8787', FALSO = 'http://127.0.0.1:8799';
 const V = {
   CRM_SECRETO: 'prueba-secreto', CRM_ADMIN: 'prueba-admin-0123456789-0123456789-abc', META_APP: '1', META_SECRETO: 'prueba-meta', META_VERIFICACION: 'prueba-ver',
-  META_API: FALSO + '/meta', WAHA_URL: FALSO + '/waha', WAHA_CLAVE: 'prueba-waha', TIKTOK_APP: 'app', TIKTOK_SECRETO: 'prueba-tiktok', TIKTOK_API: FALSO + '/tiktok',
+  META_API: FALSO + '/meta', WAHA_URL: FALSO + '/waha', WAHA_CLAVE: 'prueba-waha', TIKTOK_APP: 'app', TIKTOK_SECRETO: 'prueba-tiktok', TIKTOK_API: FALSO + '/tiktok', ZERNIO_API: FALSO + '/zernio',
   LLAVES_URL: FALSO + '/llaves.json', CANDADOS_URL: FALSO + '/candados/', ORIGEN: process.env.ORIGEN || 'http://localhost:8788',
   ADMINS: 'x,' + createHash('sha256').update('aura-equipo:jefe').digest('hex'), AMBAS: createHash('sha256').update('aura-equipo:doble').digest('hex'), IA_URL: FALSO + '/ia', DATOS_URL: FALSO + '/datos/', AVISOS_PRUEBA: FALSO + '/aviso/', ESPERA_MS: '-1000', REVISAR_MS: '1500',
 };
@@ -35,7 +35,7 @@ for (const [u, clave, marcas] of [['vendeaura', 'clave-aura', ['aura']], ['vende
   }
 
 /* ---------- redes de mentira ---------- */
-const pedidos = [], chats = {}, preguntas = [], borradores = [], asistidas = [];
+const pedidos = [], chats = {}, preguntas = [], borradores = [], asistidas = [], zPerfiles = [{ id: 'pf-base', isDefault: true }], zAvisos = [];
 let largo = [];
 // Un audio de verdad (un segundo de tono) y una foto de verdad, para poder verlos en la pantalla.
 const tono = Buffer.alloc(44 + 8000); tono.write('RIFF'); tono.writeUInt32LE(8036, 4); tono.write('WAVEfmt ', 8); tono.writeUInt32LE(16, 16); tono.writeUInt16LE(1, 20); tono.writeUInt16LE(1, 22); tono.writeUInt32LE(8000, 24); tono.writeUInt32LE(8000, 28); tono.writeUInt16LE(1, 32); tono.writeUInt16LE(8, 34); tono.write('data', 36); tono.writeUInt32LE(8000, 40);
@@ -67,6 +67,22 @@ const falso = createServer((q, r) => {
     }
     if (p === '/datos/aura') return di({ productos: [['SPLASH MANGO 250ML', 'DEAR BODY', 300, []], ['CREMA COCO 200ML', 'DEAR BODY', 0, []]], tienda: [['Splash Mango 250 ml', 4.5, true], ['Crema de coco 200 ml', 2.5, true]] });
     if (p === '/datos/italiana') return di({ productos: [['INVICTUS', 'Fragancias', 5000, [0.046, 0.042, 0.039]], ['ENVASE CUBO 30ML', 'Envases', 10, [0.45, 0.4, 0]], ['COMBO INICIACION', 'Combos', 0, [110, 0, 0]]], tienda: [] });
+    if (p.startsWith('/zernio/')) {
+      const z = p.slice(7), k = q.method + ' ' + z;
+      if (q.headers.authorization !== 'Bearer clave-zernio') return di({ error: { code: 'invalid_credentials', message: 'no' } }, 401);
+      if (k === 'GET /profiles') return di({ data: zPerfiles });
+      if (k === 'POST /profiles') { const x = { id: 'pf-' + c.externalId, ...c }; zPerfiles.push(x); return di(x, 201); }
+      if (k === 'GET /webhooks') return di({ data: zAvisos });
+      if (k === 'POST /webhooks') { zAvisos.push({ id: 'w1', payloadVersion: 2, ...c }); return di(zAvisos[0], 201); }
+      if (k === 'PATCH /webhooks/w1') return di(zAvisos[0]);
+      if (k === 'POST /connections') return di({ id: 'cx', platform: 'tiktok', profileId: c.profileId, status: 'awaiting_authorization', accountIds: [], authUrl: 'https://tiktok.invalid/entrar' }, 201);
+      if (k === 'GET /connections/cx') return di({ id: 'cx', platform: 'tiktok', profileId: 'pf-somos-aurita-aura', status: 'connected', accountIds: ['ZA'] });
+      if (k === 'GET /accounts/ZA') return di({ id: 'ZA', username: 'marca.z' });
+      if (k === 'GET /conversations') return di({ data: [{ id: 'zc1', participantName: 'Ana', participantUsername: 'ana.z' }] });
+      if (k === 'GET /conversations/zc1/messages') return di({ data: [{ id: 'z0', conversationId: 'zc1', accountId: 'ZA', direction: 'incoming', message: 'de antes', createdAt: new Date(Date.now() - 60000).toISOString() }] });
+      if (k === 'POST /messages') return c.message === 'tarde' ? di({ error: { code: 'platform_api_error', message: 'window' } }, 400) : di({ conversationId: 'zc1', messageId: 'zs' + ++n });
+      return di({ error: { message: 'no hay ' + k } }, 404);
+    }
     if (p === '/waha/api/repasar') return di({ ok: true });
     if (p === '/meta/vNada') return di({ is_unsupported: true });
     if (p.startsWith('/waha/api/archivo/')) {
@@ -330,7 +346,7 @@ try {
   const conFoto = await deWa(), vista = await fetch(conFoto.adjunto);
   ok(conFoto.texto === 'Mira' && vista.headers.get('content-type') === 'image/jpeg' && (await vista.arrayBuffer()).byteLength === Buffer.from(jpg.slice(23), 'base64').length, 'la foto enviada se ve en el chat');
   ok((await api(deAura, 'POST', 'enviar', { id: ig.id, foto: { imagen: jpg } })).e === 200 && /\/foto\/[a-f0-9]{64}\.jpg$/.test(pedidos.at(-1).c.message.attachment.payload.url), 'manda una foto por Instagram');
-  ok((await api(deAura, 'POST', 'enviar', { id: wa.id, foto: { imagen: 'data:image/svg+xml;base64,AAAA' } })).e === 400 && (await api(deAura, 'POST', 'enviar', { id: tt.id, foto: { imagen: jpg } })).e === 400 && (await api(de2, 'POST', 'enviar', { id: wa.id, foto: { imagen: jpg } })).e === 404, 'solo fotos, donde se puede y en chats propios');
+  ok((await api(deAura, 'POST', 'enviar', { id: wa.id, foto: { imagen: 'data:image/svg+xml;base64,AAAA' } })).e === 400 && (await api(deAura, 'POST', 'enviar', { id: tt.id, foto: { imagen: jpg } })).e === 502 && (await api(de2, 'POST', 'enviar', { id: wa.id, foto: { imagen: jpg } })).e === 404, 'solo fotos, donde se puede y en chats propios');
   ok((await fetch(S + '/foto/' + '0'.repeat(64) + '.jpg')).status === 404, 'una dirección inventada no muestra ninguna foto');
   /* archivos que llegan */
   const waArch = (t, m, id, extra) => porWa(numeros[1], id, '584120000001@c.us', '', { hasMedia: true, archivo: 'wa:' + JSON.stringify({ t, m, p: ARCHIVOS[id][0].length, ...extra }) });
@@ -362,6 +378,43 @@ try {
   const mala = await enviar(de('instagram', (c) => c.ultimo_texto === 'mensaje viejo'), 'hola');
   ok(mala.e === 502 && mala.j.error.includes('ventana vencida'), 'si la red no lo envía, dice por qué');
   ok((await enviar(ig, '   ')).e === 400, 'no envía mensajes vacíos');
+
+  /* TikTok por Zernio */
+  ok((await api(A, 'POST', 'conectar-tiktok', { marca: 'aura', clave: 'mala' })).j.error.includes('no acepta esa clave'), 'Zernio: avisa si la clave no sirve');
+  ok((await api(deAura, 'POST', 'conectar-tiktok', { marca: 'aura', clave: 'clave-zernio' })).e === 403, 'Zernio: solo conecta un administrador');
+  const zUrl = (await api(A, 'POST', 'conectar-tiktok', { marca: 'aura', clave: 'clave-zernio' })).j.url, zPide = pedidos.at(-1).c;
+  ok(zUrl === 'https://tiktok.invalid/entrar' && zPide.platform === 'tiktok' && zPide.profileId === 'pf-somos-aurita-aura' && zAvisos[0].url === S + '/entrada/zernio', 'Zernio: prepara perfil y avisos, y abre el inicio de sesión de TikTok');
+  await api(A, 'POST', 'conectar-tiktok', { marca: 'aura', clave: 'clave-zernio' });
+  ok(zAvisos.length === 1 && zPerfiles.length === 2, 'Zernio: repetir no duplica avisos ni perfiles');
+  const zVuelta = (cambio = (x) => x, mas = '&connectionId=cx') => fetch(cambio(zPide.redirectUrl) + mas, { redirect: 'manual' }).then((r) => r.status);
+  ok((await zVuelta((x) => x.replace('aura.', 'italiana.'))) === 400 && (await zVuelta(undefined, '&error=oauth_denied')) === 400, 'Zernio: no deja cambiar la marca ni conecta sin permiso');
+  await api(A, 'POST', 'conectar-tiktok', { marca: 'italiana', clave: 'clave-zernio' });
+  const zIta = pedidos.at(-1).c.redirectUrl;
+  ok((await fetch(zIta + '&connectionId=cx', { redirect: 'manual' })).status === 502, 'Zernio: la cuenta de AURA no entra en Italiana');
+  ok((await zVuelta()) === 302, 'Zernio: conecta la cuenta');
+  const zAviso = (type, object, { secreto = zAvisos[0].secret, t0 = Math.floor(Date.now() / 1000), ...mas } = {}) => {
+    const t = JSON.stringify({ id: 'evt', type, apiVersion: 2, data: { object, conversation: { id: 'zc1' } }, ...mas });
+    return entra('zernio', t, { 'webhook-id': 'evt', 'webhook-timestamp': String(t0), 'webhook-signature': 'v1,' + createHmac('sha256', secreto).update('evt.' + t0 + '.' + t).digest('base64') });
+  };
+  const zM = (id, message, mas = {}) => ({ id, type: 'message', conversationId: 'zc1', accountId: 'ZA', platform: 'tiktok', direction: 'incoming', senderName: 'Ana', message, sentAt: new Date().toISOString(), ...mas });
+  ok((await zAviso('message.received', zM('z1', '¿Precio?'))) === 200 && (await zAviso('message.received', zM('z1', '¿Precio?'))) === 200, 'Zernio: recibe mensajes');
+  ok((await zAviso('message.received', zM('zx', 'falso'), { secreto: 'otro' })) === 401 && (await zAviso('message.received', zM('zx', 'viejo'), { t0: 1000 })) === 401, 'Zernio: rechaza avisos falsos o viejos');
+  await zAviso('message.received', zM('z2', null, { attachments: [{ type: 'image', url: 'https://cdn.invalid/a.jpg' }, { type: 'share', url: 'https://www.tiktok.com/v/1' }, { type: 'video' }] }));
+  await zAviso('message.received', zM('zp', 'muestra'), { test: true }); await zAviso('message.received', zM('zo', 'ajeno', { accountId: 'OTRA' }));
+  const zc = (await api(deAura, 'GET', 'conversaciones?tipo=tiktok')).j.find((c) => c.canal === '@marca.z'), zDe = async () => (await api(deAura, 'GET', 'conversacion?id=' + zc.id)).j.mensajes;
+  const zl = await zDe();
+  ok(zc.nombre === '@ana.z' && zl.map((m) => m.texto).join() === 'de antes,¿Precio?,', 'Zernio: guarda los anteriores y los nuevos sin repetir, y nada ajeno');
+  ok(zl[2].archivos.map((x) => x.tipo).join() === 'image,enlace,nota', 'Zernio: muestra foto y video compartido, y avisa lo que TikTok no entrega');
+  ok((await api(deIta, 'GET', 'conversacion?id=' + zc.id)).e === 404, 'Zernio: Italiana no ve el TikTok de AURA');
+  const zEnvia = await enviar(zc, 'Hola Ana'), zId = 'zs' + n;
+  ok(zEnvia.e === 200 && pedidos.at(-1).c.conversationId === 'zc1' && !!pedidos.at(-1).h['idempotency-key'], 'Zernio: responde');
+  ok((await api(deAura, 'POST', 'enviar', { id: zc.id, foto: { imagen: jpg } })).e === 200 && pedidos.at(-1).c.attachmentType === 'image' && /\/foto\/[a-f0-9]{64}\.jpg$/.test(pedidos.at(-1).c.attachmentUrl), 'Zernio: manda una foto');
+  await zAviso('message.sent', zM(zId, 'Hola Ana', { direction: 'outgoing' }));
+  ok((await zDe()).filter((m) => m.texto === 'Hola Ana').length === 1, 'Zernio: la respuesta no sale dos veces');
+  ok((await enviar(zc, 'tarde')).j.error.includes('48 horas'), 'Zernio: explica el límite de 48 horas');
+  await zAviso('account.disconnected', { id: 'ZA', type: 'account' });
+  ok((await api(A, 'GET', 'yo')).j.canales.find((c) => c.nombre === '@marca.z').falla.includes('Vuelve a conectarlo'), 'Zernio: avisa si TikTok cierra la conexión');
+  await api(A, 'POST', 'quitar-canal', { id: (await api(A, 'GET', 'yo')).j.canales.find((c) => c.nombre === '@marca.z').id });
 
   /* ficha */
   await api(deAura, 'POST', 'ficha', { id: ig.id, etapa: 'Cotización entregada', valor: 45.5 });

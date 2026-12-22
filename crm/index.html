@@ -193,10 +193,15 @@
           </div>
           <button class="principal">Conectar Instagram</button><div class="paginas"></div><p class="error" role="alert"></p>
         </form>
-        <div class="tarjeta solo-admin">
-          <h3>TikTok</h3><p class="suave">Se puede conectar cuando TikTok apruebe la aplicación.</p>
-          <button id="n-tiktok" class="principal">Conectar</button>
-        </div>
+        <form id="f-tiktok" class="tarjeta solo-admin">
+          <h3>TikTok</h3><p class="suave">Los mensajes directos entran por Zernio, una empresa con permiso de TikTok. Solo se puede responder hasta 48 horas después de que el cliente escribe.</p>
+          <p class="estado" role="status"></p>
+          <div class="pide-clave">
+            <label for="n-zernio">Clave de Zernio</label><input id="n-zernio" type="password" autocomplete="off">
+            <a target="_blank" rel="noopener" href="https://zernio.com/dashboard/api-keys">Abrir Zernio para copiarla</a>
+          </div>
+          <button id="n-tiktok" class="principal">Conectar TikTok</button><p class="error" role="alert"></p>
+        </form>
       </div>
       <h2>Cuentas conectadas</h2>
       <div id="l-canales" class="tarjeta"></div>

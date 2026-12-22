@@ -381,7 +381,7 @@
     return pedir('GET', 'conversacion?id=' + id).then(function (c) {
       var otra = !abierta || abierta.id !== c.id;
       abierta = c;
-      if (otra) { $('texto').value = borrador = ''; $('e-enviar').textContent = $('n-ia').textContent = ''; ponerFoto(null); $('b-foto').hidden = c.tipo === 'tiktok'; pintarFicha(); if (innerWidth > 1180) $('ficha').hidden = false; }
+      if (otra) { $('texto').value = borrador = ''; $('e-enviar').textContent = $('n-ia').textContent = ''; ponerFoto(null); pintarFicha(); if (innerWidth > 1180) $('ficha').hidden = false; }
       pintarNotas($('p-notas'), c.notas);
       pintarTareas(c.tareas);
       pintarChat(otra);
@@ -921,6 +921,11 @@
   /* Facebook e Instagram van por separado, cada una con su clave. */
   function pintarMeta() {
     var de = function (red) { return yo.canales.filter(function (c) { return c.marca === marca && c.tipo === red; }); };
+    var tt = $('f-tiktok'), suyas = de('tiktok'), sana = suyas.length && !suyas.some(function (c) { return c.falla; }), et = tt.querySelector('.estado');
+    et.className = 'estado' + (sana ? ' bien' : suyas.length ? ' mal' : '');
+    et.textContent = sana ? 'Conectado: ' + suyas.map(function (c) { return c.nombre; }).join(', ') : suyas.length ? 'Se cerró la conexión. Toca Conectar TikTok otra vez.' : 'Sin conectar';
+    tt.querySelector('.pide-clave').hidden = $('n-tiktok').hidden = !!sana;
+    $('n-zernio').value = tt.querySelector('.error').textContent = '';
     document.querySelectorAll('.f-meta').forEach(function (f) {
       var red = f.dataset.red, mias = de(red);
       var bien = mias.length && !mias.some(function (c) { return c.falla; });
@@ -950,8 +955,9 @@
     });
   }
   document.querySelectorAll('.f-meta').forEach(function (f) { f.onsubmit = function (ev) { ev.preventDefault(); conectarMeta(f, ev.submitter); }; });
-  $('n-tiktok').onclick = function () {
-    trabajar(this, $('e-ajustes'), function () { return pedir('POST', 'conectar-tiktok', { marca: marca }).then(function (r) { window.top.location.href = r.url; }); });
+  $('f-tiktok').onsubmit = function (ev) {
+    ev.preventDefault();
+    trabajar($('n-tiktok'), this.querySelector('.error'), function () { return pedir('POST', 'conectar-tiktok', { marca: marca, clave: $('n-zernio').value.trim() }).then(function (r) { window.top.location.href = r.url; }); });
   };
 
   /* ---------- al día ---------- */

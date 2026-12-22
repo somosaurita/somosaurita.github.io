@@ -15,11 +15,12 @@ import * as informes from './informes.js';
 import * as meta from './meta.js';
 import * as whatsapp from './whatsapp.js';
 import * as tiktok from './tiktok.js';
+import * as zernio from './zernio.js';
 
 const MARCAS = ['aura', 'italiana'];
 const { ETAPAS } = oportunidades;
 const ESTADOS = ['abierto', 'ganado', 'perdido', 'abandonado'];
-const ENVIAR = { instagram: meta.enviar, facebook: meta.enviar, whatsapp: whatsapp.enviar, tiktok: tiktok.enviar };
+const ENVIAR = { instagram: meta.enviar, facebook: meta.enviar, whatsapp: whatsapp.enviar, tiktok: (env, datos, ...r) => (datos.zernio ? zernio : tiktok).enviar(env, datos, ...r) };
 
 const huecos = (l) => l.map(() => '?').join(',');
 
@@ -206,8 +207,7 @@ const RUTAS = {
     exigir((texto || f) && texto.length <= 1000, 400, 'Escribe un mensaje de hasta 1000 letras.');
     let id, foto = null;
     if (f) {
-      exigir(c.tipo !== 'tiktok', 400, 'Por TikTok todavía no se pueden mandar fotos desde aquí.');
-      exigir(c.tipo === 'whatsapp' || !texto, 400, 'En Instagram y Facebook la foto va sola y el texto aparte.');
+      exigir(c.tipo === 'whatsapp' || !texto, 400, 'Aquí la foto va sola y el texto aparte.');
       const jpg = (x, tope) => /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(x) && x.length < tope;
       exigir(jpg(String(f.imagen || ''), 1400000), 400, 'Esa foto no se puede mandar. Prueba con otra.');
       const clave = aleatoria();
@@ -297,7 +297,7 @@ const ADMIN = {
   // Compara lo que tiene el CRM con el teléfono o con Meta, y trae lo que falte. No escribe a ningún cliente.
   'POST repasar': async (env, u, p, b) => {
     const c = await buscarCanal(env, u, 'id', Number(b.id));
-    exigir(c.tipo !== 'tiktok', 400, 'TikTok todavía no se puede comparar.');
+    if (c.tipo === 'tiktok') return zernio.repasar(env, c);
     return c.tipo === 'whatsapp' ? whatsapp.repasar(env, c, Math.min(730, Number(b.dias) || 7), Math.min(600, Number(b.chats) || 60)) : meta.repasar(env, c);
   },
   'GET repaso': async (env, u, p) => {
@@ -326,7 +326,8 @@ const ADMIN = {
     exigir(['facebook', 'instagram'].includes(b.red), 400, 'Elige Facebook o Instagram.');
     return meta.conectar(env, b.marca, String(b.token || '').trim(), b.pagina, b.red);
   },
-  'POST conectar-tiktok': (env, u, p, b, origen) => tiktok.enlace(env, b.marca, origen),
+  // Con la app propia aprobada por TikTok va directo; mientras tanto, por Zernio.
+  'POST conectar-tiktok': (env, u, p, b, origen) => (env.TIKTOK_APP && !b.clave ? tiktok.enlace(env, b.marca, origen) : zernio.enlace(env, b.marca, origen, String(b.clave || '').trim())),
 };
 
 async function atender(req, env, ctx) {
@@ -334,6 +335,8 @@ async function atender(req, env, ctx) {
   if (ruta === '/entrada/meta') return post ? meta.recibir(env, ctx, req) : meta.verificar(env, url);
   if (post && ruta === '/entrada/whatsapp') return whatsapp.recibir(env, req);
   if (post && ruta === '/entrada/tiktok') return tiktok.recibir(env, req);
+  if (post && ruta === '/entrada/zernio') return zernio.recibir(env, req);
+  if (!post && ruta === '/zernio/vuelta') return zernio.vuelta(env, url);
   if (ruta === '/tiktok/vuelta') return tiktok.vuelta(env, url);
   const foto = !post && /^\/foto\/([a-f0-9]{64})\.jpg$/.exec(ruta);
   if (foto) {

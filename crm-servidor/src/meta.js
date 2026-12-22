@@ -144,6 +144,7 @@ export async function archivo(env, m, n, rango) {
   };
   const ya = await traer(m.adjunto);
   if (ya) return ya;
+  if (m.tipo === 'tiktok') return new Response('', { status: 404 });
   const { token } = await descifrar(env.CRM_SECRETO, m.datos);
   const lista = adjuntosDe(await pedir(env, '/' + encodeURIComponent(m.ext_id) + '?fields=' + encodeURIComponent(CAMPOS_ADJUNTOS), token).catch(() => ({})));
   if (lista) await env.DB.prepare('UPDATE mensajes SET adjunto=? WHERE id=?').bind(lista, m.id).run().catch(() => {});

@@ -58,12 +58,13 @@ export async function recibir(env, req) {
   const entrante = !!c.to_user && c.to_user.id === canal.ext_id;
   await guardarMensaje(env, canal, {
     id: c.message_id, contacto: c.conversation_id, entrante, fecha: c.timestamp, nombre: '@' + (entrante ? c.from : c.to),
-    texto: c.text && c.text.body, adjunto: c.share_post ? c.share_post.embed_url : c.image ? 'telefono' : '',
+    texto: c.text && c.text.body, adjunto: c.share_post ? c.share_post.embed_url + '#enlace' : c.image ? 'telefono' : '',
   });
   return new Response('ok');
 }
 
-export async function enviar(env, datos, contacto, texto, canal) {
+export async function enviar(env, datos, contacto, texto, canal, foto) {
+  if (foto) throw new Error('TikTok: por aquí todavía no se pueden mandar fotos.');
   if (datos.vence < Date.now() + 60000) {
     datos = comoDatos(await pedir(env, '/tt_user/oauth2/refresh_token/', {
       client_id: env.TIKTOK_APP, client_secret: env.TIKTOK_SECRETO, grant_type: 'refresh_token', refresh_token: datos.refresco,

@@ -10,7 +10,7 @@ const firma = (env, id, n, vence) => hmac(env.CRM_SECRETO, ['archivo', id, n, ve
 
 /** Añade a cada mensaje sus archivos con la dirección para abrirlos. La misma durante un día, para que el navegador no los baje dos veces. */
 export async function conArchivos(env, origen, tipo, mensajes) {
-  const vence = (Math.floor(Date.now() / DIA) + 2) * DIA, deMeta = tipo === 'instagram' || tipo === 'facebook';
+  const vence = (Math.floor(Date.now() / DIA) + 2) * DIA, conLista = ['instagram', 'facebook', 'tiktok'].includes(tipo);
   const url = async (id, n) => `${origen}/archivo/${id}/${n}/${vence}/${await firma(env, id, n, vence)}`;
   return Promise.all(mensajes.map(async (m) => {
     const a = m.adjunto;
@@ -20,7 +20,7 @@ export async function conArchivos(env, origen, tipo, mensajes) {
       archivos = [{ tipo: x.t, url: await url(m.id, 0), nombre: x.n || '', peso: x.p, segundos: x.s || 0, voz: !!x.v }];
     } else if (a === 'telefono') archivos = [{ tipo: 'telefono' }];
     else if (a.startsWith(origen + '/foto/')) archivos = [{ tipo: 'image', url: a }];
-    else if ((deMeta || a.startsWith('nota:')) && a) archivos = await Promise.all(a.split('\n').map(async (x, n) => (x.startsWith('nota:') ? { tipo: 'nota', nombre: x.slice(5) } : x.endsWith('#enlace') ? { tipo: 'enlace', url: x.slice(0, -7) } : { tipo: x.split('#')[1] || '', url: await url(m.id, n) })));
+    else if ((conLista || a.startsWith('nota:')) && a) archivos = await Promise.all(a.split('\n').map(async (x, n) => (x.startsWith('nota:') ? { tipo: 'nota', nombre: x.slice(5) } : x.endsWith('#enlace') ? { tipo: 'enlace', url: x.slice(0, -7) } : { tipo: x.split('#')[1] || '', url: await url(m.id, n) })));
     return { ...m, adjunto: a.startsWith('wa:') ? 'telefono' : a, archivos };
   }));
 }
