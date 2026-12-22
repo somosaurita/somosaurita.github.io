@@ -62,6 +62,7 @@ h2:focus{outline:0}
   <section id="antes" class="no" hidden><h3>Informes guardados</h3><div id="lista"></div></section>
 </main>
 <script src="../conciliacion/acceso.js"></script>
+<script src="pdf.js"></script>
 <script>
 (function () {
   'use strict';
@@ -112,7 +113,7 @@ h2:focus{outline:0}
   function barras(l) { if (!l.f.length) return ''; var m = Math.max.apply(null, l.f.map(function (x) { return x[1]; }).concat(1)); return '<section class="t"><h3>' + e(l.t) + '</h3>' + l.f.map(function (x) { return '<div class="f"><span><span>' + e(x[0]) + '</span><b>' + decir(x[1], l.tipo) + (x[2] ? ' · ' + e(x[2]) : '') + '</b></span><i style="width:' + Math.max(0, 100 * x[1] / m) + '%"></i></div>'; }).join('') + '</section>'; }
   function pintar(r) {
     abierto = r;
-    $('informe').innerHTML = '<div class="alto"><div><h2 tabindex="-1">' + e(r.titulo) + '</h2><p class="suave">Lo pidió ' + e(r.por) + ' el ' + hora(r.creado) + (r.abierto ? ' · El día de hoy no ha terminado' : '') + '</p></div><div class="no"><button type="button" data-h="copiar">Copiar resumen</button><button type="button" data-h="pdf">Guardar en PDF</button></div></div>' +
+    $('informe').innerHTML = '<div class="alto"><div><h2 tabindex="-1">' + e(r.titulo) + '</h2><p class="suave">Lo pidió ' + e(r.por) + ' el ' + hora(r.creado) + (r.abierto ? ' · El día de hoy no ha terminado' : '') + '</p></div><div class="no"><button type="button" data-h="copiar">Copiar resumen</button><button type="button" data-h="pdf">Descargar PDF</button></div></div>' +
       (r.pregunta ? '<section class="t resp"><h3>' + e(r.pregunta) + '</h3>' + String(r.respuesta || '').split('\n').map(function (p) { return '<p>' + e(p) + '</p>'; }).join('') + '<p class="suave">La escribió la IA con las cifras de este informe.</p></section>' : '') +
       r.partes.map(function (p) {
         return '<section class="marca">' + (r.partes.length > 1 ? '<h2>' + e(p.nombre) + '</h2>' : '') +
@@ -125,6 +126,19 @@ h2:focus{outline:0}
           }).join('') + (p.actualizado ? '<p class="suave" style="margin-top:12px">POS Gold al ' + e(p.actualizado) + '.</p>' : '') + '</section>';
       }).join('');
   }
+  function enPdf(r) {
+    var partes = r.pregunta ? [{ titulo: r.pregunta, nota: 'La escribió la IA con las cifras de este informe.', lista: String(r.respuesta || '').split('\n').filter(Boolean) }] : [];
+    r.partes.forEach(function (p) {
+      partes.push({ marca: p.nombre, lista: p.lectura.concat(p.notas) });
+      p.bloques.forEach(function (b) {
+        partes.push({ titulo: b.t, nota: b.n, cajas: b.k.map(function (k) { return [k[0], decir(k[1], k[3]), cambio(k).replace(/<[^>]+>/g, '')]; }),
+          tablas: b.tb.map(function (t) { return { t: t.t, c: t.c, f: t.f.map(function (f) { return f.map(function (v, i) { return decir(v, t.x[i]); }); }) }; }),
+          barras: b.l.map(function (l) { return { t: l.t, f: l.f.map(function (x) { return [x[0], x[1], decir(x[1], l.tipo) + (x[2] ? ' · ' + x[2] : '')]; }) }; }) });
+      });
+      if (p.actualizado) partes.push({ nota: 'POS Gold al ' + p.actualizado + '.' });
+    });
+    return { titulo: r.titulo, sub: 'Lo pidió ' + r.por + ' el ' + hora(r.creado) + (r.abierto ? ' · El día de hoy no ha terminado' : ''), partes: partes };
+  }
   function resumen(r) {
     return ['*' + r.titulo + '*'].concat(r.partes.map(function (p) {
       return (r.partes.length > 1 ? '\n*' + p.nombre + '*\n' : '\n') + p.lectura.map(function (x) { return '• ' + x; }).join('\n');
@@ -132,7 +146,7 @@ h2:focus{outline:0}
   }
   $('informe').addEventListener('click', async function (x) {
     var b = x.target.closest('button[data-h]'); if (!b) return;
-    if (b.dataset.h === 'pdf') { var t = document.title; document.title = abierto.titulo.replace(/ · /g, ' - '); window.print(); document.title = t; return; }
+    if (b.dataset.h === 'pdf') { try { await PDF.bajar(abierto.titulo.replace(/ · /g, ' - ') + '.pdf', enPdf(abierto)); } catch (_) { $('aviso').textContent = 'No se pudo descargar el PDF. Intenta de nuevo.'; } return; }
     try { await navigator.clipboard.writeText(resumen(abierto)); b.textContent = 'Copiado'; } catch (_) { b.textContent = 'No se pudo copiar'; }
     setTimeout(function () { b.textContent = 'Copiar resumen'; }, 2000);
   });

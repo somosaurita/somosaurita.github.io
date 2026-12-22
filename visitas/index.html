@@ -16,7 +16,7 @@ h1,h2,p{margin:0}h1{font-size:26px;font-weight:800;letter-spacing:-.03em}h2{font
 header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}
 nav{display:flex;flex-wrap:wrap;gap:4px}
 button,a.b{font:inherit;color:inherit;min-height:42px;padding:0 15px;border:0;border-radius:99px;background:none;font-weight:700;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
-button:hover{background:rgba(255,255,255,.5)}button[aria-pressed=true],a.b{background:var(--tinta);color:#fff}
+button:hover{background:rgba(255,255,255,.5)}button[aria-pressed=true],a.b{background:var(--tinta);color:#fff}button:disabled{opacity:.5;cursor:default}
 :focus-visible{outline:2px solid var(--tinta);outline-offset:2px}
 .suave{color:var(--suave);font-size:13px}
 #aviso{margin:18px 0 0;padding:14px 18px;border-radius:16px;background:var(--papel)}#aviso:empty{display:none}
@@ -41,13 +41,14 @@ th:first-child,td:first-child{text-align:left;white-space:normal;min-width:130px
   <div id="todo"></div>
 </main>
 <script src="../conciliacion/acceso.js"></script>
+<script src="../informes/pdf.js"></script>
 <script>
 (function () {
   'use strict';
   var S = new URLSearchParams(location.search).get('servidor'), LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
   if (!S || !LOCAL) S = 'https://aurita-medidor.bodydear633.workers.dev';
   var C = window.Conciliacion, $ = function (x) { return document.getElementById(x); };
-  var RANGOS = [['Hoy', 0, 0], ['Ayer', 1, 1], ['7 días', 6, 0], ['30 días', 29, 0]], actual = 2;
+  var RANGOS = [['Hoy', 0, 0], ['Ayer', 1, 1], ['7 días', 6, 0], ['30 días', 29, 0]], actual = 2, visto = null, ultimo;
   function e(x) { return String(x == null ? '' : x).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function n(x) { return Number(x || 0).toLocaleString('es-VE'); }
   function pc(a, b) { return b ? (Math.round(1000 * (a || 0) / b) / 10).toLocaleString('es-VE') + ' %' : '–'; }
@@ -58,18 +59,34 @@ th:first-child,td:first-child{text-align:left;white-space:normal;min-width:130px
   function tabla(l, c) { return l.length ? '<div class="r"><table><thead><tr>' + c.map(function (x) { return '<th scope="col">' + x[0] + '</th>'; }).join('') + '</tr></thead><tbody>' + l.map(function (f) { return '<tr>' + c.map(function (x) { return '<td>' + x[1](f) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>' : ''; }
   var COMUN = [['Visitas', function (f) { return n(f.visitas); }], ['Se fue enseguida', function (f) { return pc(f.fugas, f.visitas); }], ['Vio producto', function (f) { return n(f.productos); }], ['Al carrito', function (f) { return n(f.carritos); }], ['WhatsApp', function (f) { return n(f.whatsapp); }], ['Cotizó', function (f) { return n(f.cotizo); }]];
 
+  function plano(h) { var x = document.createElement('template'); x.innerHTML = String(h).replace(/<br>/g, ' · '); return x.content.textContent; }
+  function numeros(r) { var t = r.total, v = t.visitas; return [['Visitas', n(v)], ['Personas', n(t.personas)], ['Se fue enseguida', pc(t.fugas, v)], ['Tiempo promedio', n(t.segundos) + ' s'], ['Tocó WhatsApp', n(t.whatsapp)], ['Cotizó' + (t.cotizo ? ' ($' + n(Math.round((t.monto || 0) / 100)) + ')' : ''), n(t.cotizo)]]; }
+  function pasos(r) { var t = r.total, v = t.visitas; return [['Entraron', v], ['Se quedaron', v - (t.fugas || 0)], ['Vieron un producto', t.productos], ['Agregaron al carrito', t.carritos], ['Abrieron su pedido', t.pedidos], ['Enviaron la cotización', t.cotizo]].map(function (x) { return { que: x[0], v: x[1] || 0 }; }); }
+  function listas(r) { return [['Productos más vistos', r.productos], ['Lo que más agregan', r.carritos], ['Lo que buscan', r.buscas], ['Lo que más tocan', r.toques]]; }
+  var ORIGEN = [['Origen', function (f) { return e(f.canal); }]].concat(COMUN), DIA = [['Día', function (f) { return corta(f.dia); }]].concat(COMUN);
+  var ANUNCIO = [['Anuncio', function (f) { return e([f.campana || 'Sin etiqueta', f.anuncio, f.lugar].filter(Boolean).join(' · ')) + '<br><span class="suave">' + e(f.canal) + '</span>'; }]].concat(COMUN);
+  async function descargar() {
+    var r = visto.r, v = r.total.visitas, de = visto.desde, a = visto.hasta;
+    var filas = function (t, l, c) { return { t: t, c: c.map(function (x) { return x[0]; }), f: l.map(function (f) { return c.map(function (x) { return plano(x[1](f)); }); }) }; };
+    await PDF.bajar('Visitas de AURA ' + de + (a === de ? '' : ' al ' + a) + '.pdf', {
+      titulo: 'Visitas de AURA · ' + corta(de) + (a === de ? '' : ' al ' + corta(a)), sub: $('sub').textContent + '. Descargado el ' + new Date().toLocaleString('es-VE', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/Caracas' }),
+      partes: [{ nota: v ? '' : 'No hubo visitas en este período.', cajas: numeros(r), barras: [{ t: 'Hasta dónde llegan', f: v ? pasos(r).map(function (x) { return [x.que, x.v, n(x.v) + ' · ' + pc(x.v, v)]; }) : [] }, { t: 'Qué miran en el inicio', f: r.secciones.map(function (x) { return [x.que, x.visitas, n(x.visitas) + ' · ' + n(x.segundos) + ' s']; }) }] },
+        { tablas: [filas('De dónde vienen', r.canales, ORIGEN), filas('Anuncios', r.campanas, ANUNCIO), filas('Día por día', r.dias.slice().reverse(), DIA)], barras: listas(r).map(function (x) { return { t: x[0], f: x[1].map(function (q) { return [q.que, q.visitas, n(q.visitas)]; }) }; }) }],
+    });
+  }
+
   function pintar(r) {
-    var t = r.total, v = t.visitas;
+    var v = r.total.visitas;
     $('sub').textContent = 'auramarketve.com, sin contar al equipo (' + n(r.equipo.n) + ' visitas aparte)' + (r.desde.dia ? '. Cuenta desde el ' + corta(r.desde.dia) : '');
-    var emb = [['Entraron', v], ['Se quedaron', v - (t.fugas || 0)], ['Vieron un producto', t.productos], ['Agregaron al carrito', t.carritos], ['Abrieron su pedido', t.pedidos], ['Enviaron la cotización', t.cotizo]].map(function (x) { return { que: x[0], v: x[1] || 0 }; });
-    var visto = function (x) { return x.visitas; }, veces = function (x) { return n(x.visitas); };
-    $('todo').innerHTML = '<div class="g k">' + [['Visitas', n(v)], ['Personas', n(t.personas)], ['Se fue enseguida', pc(t.fugas, v)], ['Tiempo promedio', n(t.segundos) + ' s'], ['Tocó WhatsApp', n(t.whatsapp)], ['Cotizó' + (t.cotizo ? ' ($' + n(Math.round((t.monto || 0) / 100)) + ')' : ''), n(t.cotizo)]].map(function (x) { return '<div class="t"><span class="suave">' + x[0] + '</span><span class="n">' + x[1] + '</span></div>'; }).join('') + '</div>' +
+    var emb = pasos(r);
+    var cuantas = function (x) { return x.visitas; }, veces = function (x) { return n(x.visitas); };
+    $('todo').innerHTML = '<div class="g k">' + numeros(r).map(function (x) { return '<div class="t"><span class="suave">' + x[0] + '</span><span class="n">' + x[1] + '</span></div>'; }).join('') + '</div>' +
       '<div class="g d">' + caja('Hasta dónde llegan', 'De cada visita, qué pasos dio', v ? barras(emb, function (x) { return x.v; }, function (x) { return n(x.v) + ' · ' + pc(x.v, v); }) : '') +
-      caja('Qué miran en el inicio', 'Visitas que se detuvieron en cada parte y cuánto tiempo', r.secciones.length ? barras(r.secciones, visto, function (x) { return n(x.visitas) + ' · ' + n(x.segundos) + ' s'; }) : '') + '</div>' +
-      '<div class="g">' + caja('De dónde vienen', '', tabla(r.canales, [['Origen', function (f) { return e(f.canal); }]].concat(COMUN))) +
-      caja('Anuncios', 'Campaña, anuncio y lugar donde salió. Solo se separan si el anuncio lleva sus etiquetas.', tabla(r.campanas, [['Anuncio', function (f) { return e([f.campana || 'Sin etiqueta', f.anuncio, f.lugar].filter(Boolean).join(' · ')) + '<br><span class="suave">' + e(f.canal) + '</span>'; }]].concat(COMUN))) +
-      caja('Día por día', '', tabla(r.dias.slice().reverse(), [['Día', function (f) { return corta(f.dia); }]].concat(COMUN))) + '</div>' +
-      '<div class="g d">' + [['Productos más vistos', r.productos], ['Lo que más agregan', r.carritos], ['Lo que buscan', r.buscas], ['Lo que más tocan', r.toques]].map(function (x) { return caja(x[0], '', x[1].length ? barras(x[1], visto, veces) : ''); }).join('') + '</div>';
+      caja('Qué miran en el inicio', 'Visitas que se detuvieron en cada parte y cuánto tiempo', r.secciones.length ? barras(r.secciones, cuantas, function (x) { return n(x.visitas) + ' · ' + n(x.segundos) + ' s'; }) : '') + '</div>' +
+      '<div class="g">' + caja('De dónde vienen', '', tabla(r.canales, ORIGEN)) +
+      caja('Anuncios', 'Campaña, anuncio y lugar donde salió. Solo se separan si el anuncio lleva sus etiquetas.', tabla(r.campanas, ANUNCIO)) +
+      caja('Día por día', '', tabla(r.dias.slice().reverse(), DIA)) + '</div>' +
+      '<div class="g d">' + listas(r).map(function (x) { return caja(x[0], '', x[1].length ? barras(x[1], cuantas, veces) : ''); }).join('') + '</div>';
   }
   async function traer() {
     var R = RANGOS[actual], r = await fetch(S + '/api/resumen?desde=' + dia(R[1]) + '&hasta=' + dia(R[2]), { headers: { authorization: 'Bearer ' + (localStorage.getItem(C.LLAVE) || '') } });
@@ -78,17 +95,20 @@ th:first-child,td:first-child{text-align:left;white-space:normal;min-width:130px
     return r.json();
   }
   async function ver() {
-    $('rango').innerHTML = RANGOS.map(function (r, i) { return '<button aria-pressed="' + (i === actual) + '" data-i="' + i + '">' + r[0] + '</button>'; }).join('') + '<button data-i="' + actual + '">Actualizar</button>';
+    $('rango').innerHTML = RANGOS.map(function (r, i) { return '<button aria-pressed="' + (i === actual) + '" data-i="' + i + '">' + r[0] + '</button>'; }).join('') + '<button data-i="' + actual + '">Actualizar</button><button id="bajar" disabled>Descargar PDF</button>';
+    var pedido = ultimo = {}, R = RANGOS[actual]; visto = null;
     $('aviso').textContent = 'Cargando…';
     try {
       var r; try { r = await traer(); } catch (x) { if (x.estado !== 401) throw x; await C.sola(); r = await traer(); }
-      pintar(r); $('aviso').textContent = '';
+      if (ultimo !== pedido) return; // ya se pidió otro período
+      pintar(r); visto = { r: r, desde: dia(R[1]), hasta: dia(R[2]) }; $('bajar').disabled = false; $('aviso').textContent = '';
     } catch (x) {
+      if (ultimo !== pedido) return;
       $('todo').innerHTML = '';
       $('aviso').innerHTML = x.message === 'Algo falló. Intenta de nuevo.' || x instanceof TypeError ? 'No se pudo cargar. Revisa la conexión y toca Actualizar.' : 'Esta pantalla es de Juan Pablo. Entra primero a Somos Aurita en este aparato y vuelve aquí. <a class="b" href="../">Ir a Somos Aurita</a>';
     }
   }
-  $('rango').addEventListener('click', function (x) { var b = x.target.closest('button'); if (b) { actual = +b.dataset.i; ver(); } });
+  $('rango').addEventListener('click', function (x) { var b = x.target.closest('button'); if (b && b.id === 'bajar') return void descargar().catch(function () { $('aviso').textContent = 'No se pudo descargar el PDF. Intenta de nuevo.'; }); if (b) { actual = +b.dataset.i; ver(); } });
   ver();
 })();
 </script>
