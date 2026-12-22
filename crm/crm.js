@@ -1,5 +1,17 @@
 (function () {
   'use strict';
+  // Justo después de publicar, el navegador puede juntar la pantalla vieja con este programa nuevo (o al revés): se pone al día solo.
+  var VERSION = '__VERSION__', mia = document.currentScript, puesta = (/\?v=(\d+)/.exec(mia.src) || [])[1];
+  if (/^\d+$/.test(VERSION) && puesta !== VERSION) {
+    var intento = 0;
+    try { intento = Number(sessionStorage.getItem('crm_al_dia')) || 0; sessionStorage.setItem('crm_al_dia', intento + 1); } catch (e) { intento = 1; }
+    document.body.textContent = 'Actualizando el CRM…';
+    setTimeout(function () {
+      Promise.all([location.href, mia.src].map(function (u) { return fetch(u, { cache: 'reload' }); })).catch(function () { /* sin internet: se intenta otra vez */ }).then(function () { location.reload(); });
+    }, intento ? 10000 : 0);
+    return;
+  }
+  try { sessionStorage.removeItem('crm_al_dia'); } catch (e) { /* no se guardó */ }
   var $ = function (id) { return document.getElementById(id); };
   var REDES = { whatsapp: 'WhatsApp', instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok' };
   var MARCAS = { aura: 'AURA MARKET', italiana: 'Italiana de Fragancias' };
