@@ -6,6 +6,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { google } from './google.js';
 import almacen from './almacen.js';
 import { catalogo } from './catalogo.js';
+import { pedidos } from './pedidos.js';
 import aura from '../marcas/aura.js';
 import italiana from '../marcas/italiana.js';
 
@@ -40,6 +41,7 @@ export class Marca extends DurableObject {
   }
 
   catalogo() { return catalogo(this.nombre, this.g); }
+  pedidos() { return pedidos(this.nombre, this.g); }
 
   gangabeast(f, a) { return this.almacen[f](...a); }
 
@@ -91,6 +93,13 @@ export class ParaElCrm extends WorkerEntrypoint {
   async catalogo(marca) {
     if (!Object.hasOwn(MARCAS, marca)) throw new Error('Esa marca no existe');
     try { return await this.env.MARCA.get(this.env.MARCA.idFromName(marca), { locationHint: 'enam' }).catalogo(); } catch (e) { throw new Error('datos de ' + marca + ': ' + e.message); }
+  }
+}
+
+/** Puerta de Rutas: solo lee la lista de pedidos ya guardada. Tampoco tiene dirección pública. */
+export class ParaRutas extends WorkerEntrypoint {
+  async pedidos() {
+    return (await Promise.all(Object.keys(MARCAS).map((m) => this.env.MARCA.get(this.env.MARCA.idFromName(m), { locationHint: 'enam' }).pedidos()))).flat();
   }
 }
 

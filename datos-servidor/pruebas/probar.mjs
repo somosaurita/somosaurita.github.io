@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { google, formatDate } from '../src/google.js';
 import almacen from '../src/almacen.js';
 import { catalogo } from '../src/catalogo.js';
+import { pedidos as paraRutas } from '../src/pedidos.js';
 import aura from '../marcas/aura.js';
 import italiana from '../marcas/italiana.js';
 let n = 0, mal = 0;
@@ -49,6 +50,9 @@ for (const [m, crear, llaves] of [['aura', aura, { HH_PANEL: 'clave2', HH_EQUIPO
   const cat = await catalogo(m, G, wix), cae = await catalogo(m, G, async () => { throw new Error('sin red'); });
   ok(cat.productos.length === d.inv.productos.length && cat.productos.every((x) => typeof x[2] === 'number' && x[3].length === (m === 'aura' ? 0 : 3)), m + ': la IA del CRM recibe productos y existencias' + (m === 'aura' ? ', sin los precios internos' : ' con sus tres precios'));
   ok(m === 'aura' ? cat.tienda[0].join() === 'Splash inventado,4.5,true' && cae.tienda.length === 1 : !cat.tienda.length, m + ': ' + (m === 'aura' ? 'los precios son los de la tienda, y si se cae usa la última copia' : 'no recibe nada de la tienda de AURA'));
+  const C = G.CacheService.getScriptCache(), vacia = paraRutas(m, google(base()));
+  C.put('lg_lista', JSON.stringify({ t: 1, L: [{ d: 'OPMM - 0012', c: 'INVENTADO', f: '2026-12-20', e: 'Facturado', v: 'RR', $: 9 }] }), 60); C.put('ds_fac', JSON.stringify([[1, 135, 12, 'OPLC - 12', '2026-12-20', 'INVENTADO', '', 'LC', 9, 'Facturado']]), 60);
+  ok(!vacia.length && JSON.stringify(paraRutas(m, G)) === JSON.stringify([{ m, doc: m === 'aura' ? 'OPMM-12' : 'OPLC-12', c: 'INVENTADO', f: '2026-12-20', e: 'FACTURADO', v: m === 'aura' ? 'RR' : 'LC', $: 9 }]), m + ': Rutas recibe los pedidos guardados');
   const w = []; const cw = console.warn, ce = console.error; console.warn = console.error = (...a) => w.push(a.join(' '));
   for (const [t] of x.tareas.filter((t) => t[0] !== 'concLeer')) await x[t](); console.warn = cw; console.error = ce;
   ok(!w.some((z) => /TypeError|ReferenceError|is not/.test(z)), m + ': las tareas automáticas corren' + (w.length ? ' · ' + w.join(' / ').slice(0, 300) : ''));
