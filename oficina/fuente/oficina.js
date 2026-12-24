@@ -66,7 +66,11 @@ function dibujar(f, ahora) {
 
 /* ---------- el equipo ---------- */
 const equipo = [], clientes = new Map(); let info = {}, elegido = null, sobre = null;
-const etiqueta = (m, clase) => { m.et = document.createElement('div'); m.et.className = 'nombre ' + clase; m.et.textContent = m.nombre; $('capas').append(m.et); };
+const etiqueta = (m, clase) => {
+  m.et = document.createElement('div'); m.et.className = 'nombre ' + clase; const q = document.createElement('strong'); q.textContent = m.nombre; m.et.append(q); $('capas').append(m.et);
+  const p = m.b && m.b.meta && m.b.meta.pct != null ? Math.round(m.b.meta.pct * 100) : null; if (p == null) return;
+  const r = document.createElement('span'), i = document.createElement('i'), n = document.createElement('b'); i.style.cssText = `width:${Math.min(100, p)}%;background:${p >= 100 ? '#3ddc84' : p >= 60 ? '#ffc04d' : '#ff7a6b'}`; n.textContent = p + '%'; r.append(i); n.style.color = i.style.backgroundColor; m.et.append(n, r); m.et.classList.add('meta');
+};
 const marcar = (m) => { m.raiz.traverse((o) => { o.userData.m = m; }); vivos.add(m.raiz); };
 function poner(u, casa, sale, lugar, nodo, marca, b) {
   const f = b && b.tiene ? bicho(b) : null, g = { tipo: 'equipo', u, marca, nombre: NOMBRES[u], raiz: f ? f.raiz : new THREE.Group(), f, b, lugar, casa, sale, nodo, en: nodo, ruta: [] };
@@ -111,8 +115,8 @@ function aplicar(m, r, primero) {
 const carteles = [];
 const cartel = (x, z, clase, ir, y = 0) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'cartel ' + clase; b.onclick = ir; $('capas').append(b); const k = { b, x, y, z }; carteles.push(k); return k; };
 for (const s of SALAS) s.cartel = cartel(s.x, s.id === 'jardin' ? s.z + 1.9 : s.z + (s.f ? -1.7 : 2.7), 'sala', () => enfocar(s.x, s.z, 3.4));
-for (const [u, d] of Object.entries(DESPACHOS)) { const k = cartel(d.x - 0.6, d.z + d.d / 2 - 3.4, 'jefe', () => enfocar(d.x, d.z, 2.8)); k.b.innerHTML = `<span>${d.cargo === 'UX' ? 'Estudio UX' : d.cargo}</span> <b>${NOMBRES[u]}</b>`; }
-for (const [m, a] of Object.entries(ALAS)) { const k = cartel(a.s > 0 ? 11.5 : -16.6, -11.9, 'ala', () => vista(m), 3.4); k.b.textContent = a.n; }
+for (const [u, d] of Object.entries(DESPACHOS)) { const k = cartel(d.x - 2.6, d.z + 0.2, 'jefe', () => enfocar(d.x, d.z, 2.8)); k.b.innerHTML = `<span>${d.cargo === 'UX' ? 'Estudio UX' : d.cargo}</span>`; }
+for (const [m, a] of Object.entries(ALAS)) { const k = cartel(a.s > 0 ? 11.5 : -16.6, -11.9, 'ala', () => vista(m), 5); k.b.textContent = a.n; }
 function pintar() {
   for (const s of SALAS) if (info[s.marca]) { const n = info[s.marca].total[s.id]; s.cartel.b.innerHTML = `<i style="background:${s.piso}"></i><span>${s.n}</span> <b>${n.toLocaleString('es-VE')}</b>`; }
   $('hora').textContent = 'Al día · ' + new Date().toLocaleTimeString('es-VE', { hour: 'numeric', minute: '2-digit' });
@@ -136,8 +140,9 @@ function ficha() {
 }
 function aviso(t) { const a = $('aviso'); a.textContent = t; a.classList.add('ve'); clearTimeout(aviso.r); aviso.r = setTimeout(() => a.classList.remove('ve'), 4200); }
 $('f-cerrar').onclick = () => { elegido = null; ficha(); };
-$('f-chat').onclick = () => { const f = parent !== window && parent.hubChat; if (f) f(elegido.d.marca, elegido.d.id); else aviso('Ábrelo desde Somos Aurita.'); };
-addEventListener('keydown', (e) => { if (e.key === 'Escape') $('f-cerrar').click(); });
+const hub = () => { let w = window; while (w !== w.parent) { w = w.parent; if (w.hubChat) return w.hubChat; } };
+$('f-chat').onclick = () => { const f = hub(); if (f) f(elegido.d.marca, elegido.d.id); else aviso('Ábrelo desde Somos Aurita.'); };
+addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (elegido) $('f-cerrar').click(); else if (marco && grande) agrandar(false); });
 
 /* ---------- cámara y luz ---------- */
 const lienzo = $('lienzo'), rnd = new THREE.WebGLRenderer({ canvas: lienzo, antialias: true, powerPreference: 'high-performance' });
@@ -147,8 +152,18 @@ cam.position.set(C0[0] + 50, 55, C0[1] + 50); ctl.target.set(C0[0], 0, C0[1]);
 Object.assign(ctl, { enableDamping: true, screenSpacePanning: false, enableRotate: false, minZoom: 0.8, maxZoom: 7, zoomToCursor: true, mouseButtons: { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }, touches: { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN } });
 escena.add(new THREE.HemisphereLight('#fffaf0', '#c9b79c', 1.9));
 const sol = new THREE.DirectionalLight('#fff0dc', 2.4); sol.position.set(-18, 36, 22); sol.castShadow = true; sol.shadow.mapSize.setScalar(chico ? 2048 : 4096); Object.assign(sol.shadow.camera, { left: -32, right: 32, top: 24, bottom: -24, near: 1, far: 100 }); sol.shadow.normalBias = 0.05; escena.add(sol);
+// Dentro del panel la rueda y el dedo bajan la página; para acercar están los botones, dos dedos o la pantalla grande.
+const marco = window.frameElement && window.frameElement.dataset.oficina ? window.frameElement : null; let grande = !marco;
+function agrandar(si) {
+  grande = si; ctl.enableZoom = si || matchMedia('(pointer:coarse)').matches; ctl.touches.ONE = si ? THREE.TOUCH.PAN : -1; lienzo.style.touchAction = si ? 'none' : 'pan-y';
+  if (!marco) return; const k = marco.parentNode; if (si) { k.dataset.antes = k.style.cssText; k.style.cssText += ';position:fixed;inset:0;height:auto;z-index:2147483000;border-radius:0'; } else if (k.dataset.antes != null) k.style.cssText = k.dataset.antes;
+  $('grande').textContent = si ? 'Cerrar' : 'Ver en grande';
+}
+$('grande').hidden = !marco; document.body.classList.toggle('dentro', !!marco); $('grande').onclick = () => agrandar(!grande); if (marco) agrandar(false);
+for (const [id, q] of [['mas', 1.5], ['menos', 1 / 1.5]]) $(id).onclick = () => enfocar(ctl.target.x, ctl.target.z, Math.max(ctl.minZoom, Math.min(ctl.maxZoom, cam.zoom * q)));
+const C1 = marco ? [C0[0] - 1.8, C0[1] - 1.8, 0.9] : [...C0, 1]; if (marco) { ctl.target.set(C1[0], 0, C1[1]); cam.position.set(C1[0] + 50, 55, C1[1] + 50); cam.zoom = C1[2]; }
 let foco = null; const enfocar = (x, z, zoom) => { foco = { x, z, zoom }; };
-const vistas = { todo: [C0[0], C0[1], 1], aura: [-16, 1.5, 1.75], italiana: [16, 1.5, 1.75], jefatura: [0, 0.8, 2] };
+const vistas = { todo: C1, aura: [-16, 1.5, 1.75], italiana: [16, 1.5, 1.75], jefatura: [0, 0.8, 2] };
 function vista(k) { const [x, z, q] = vistas[k]; enfocar(x, z, chico && k !== 'todo' ? q * 1.25 : q); document.querySelectorAll('#vistas button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === k)); }
 document.querySelectorAll('#vistas button').forEach((b) => { b.onclick = () => vista(b.dataset.v); });
 function medir() { const w = lienzo.clientWidth, h = lienzo.clientHeight; if (!w || !h) return; const a = w / h, alto = Math.max(39, 61 / a); rnd.setSize(w, h, false); Object.assign(cam, { left: -alto * a / 2, right: alto * a / 2, top: alto / 2, bottom: -alto / 2 }); cam.updateProjectionMatrix(); }
@@ -208,7 +223,7 @@ function cuadro(ahora) {
   vez++; equipo.forEach((e, i) => { if (e.g && (e.g.f.nuevo || (vez + i) % (chico ? 4 : 2) === 0)) dibujar(e.g.f, ahora || performance.now()); });
   anillo.visible = !!elegido; if (elegido) anillo.position.set(elegido.raiz.position.x, 0.08, elegido.raiz.position.z);
   rnd.render(escena, cam);
-  const px = lienzo.clientHeight * cam.zoom / (cam.top - cam.bottom); document.body.classList.toggle('lejos', px < 24); document.body.classList.toggle('minimo', px < 12);
+  const px = lienzo.clientHeight * cam.zoom / (cam.top - cam.bottom); document.body.classList.toggle('lejos', px < 24); document.body.classList.toggle('minimo', px < 10);
   for (const k of carteles) ubicar(k.b, k.x, k.y, k.z);
   for (const e of equipo) { const m = e.g || e; ubicar(m.et, m.raiz.position.x, m.f ? (m.b.ev === 1 ? 3.15 : 2.65) : 2.2, m.raiz.position.z); }
   for (const c of clientes.values()) { const ve = c === sobre || c === elegido || px > 62; c.et.hidden = !ve; if (ve) ubicar(c.et, c.raiz.position.x, 1.95, c.raiz.position.z); }

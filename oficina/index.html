@@ -7,8 +7,11 @@
 #capas{position:fixed;inset:0;overflow:hidden;pointer-events:none}#capas>*{position:absolute;left:0;top:0;white-space:nowrap}
 button{font:inherit;color:inherit;border:0;cursor:pointer}:focus-visible{outline:3px solid #1c1a18;outline-offset:2px}[hidden]{display:none!important}
 .cartel{display:inline-flex;align-items:center;gap:6px;pointer-events:auto;padding:4px 10px;background:#fffdf9;border-radius:99px;font-size:12px;font-weight:600}.cartel i{width:9px;height:9px;border-radius:50%}.cartel b{font-variant-numeric:tabular-nums}
-.cartel.jefe{background:#1c1a18;color:#fff;z-index:3}.cartel.jefe span{color:#f3cdb4}.cartel.ala{font-size:14px;font-weight:700;z-index:1}
+.cartel.jefe{background:#1c1a18;color:#fff;z-index:3}.cartel.jefe span{color:#fff}.cartel.ala{font-size:14px;font-weight:700;z-index:1}
 .lejos .cartel.sala span,.lejos .cartel.jefe span{display:none}
+.nombre.asesor.meta{display:grid;grid-template-columns:auto auto;align-items:center;gap:3px 7px;padding:3px 9px 5px;border-radius:9px;background:#2b2529;color:#fff}.meta strong{font-weight:700}.meta b{font-size:11px;font-variant-numeric:tabular-nums;text-align:right}.meta span{grid-column:1/-1;height:4px;border-radius:9px;background:#5b5358;overflow:hidden}.meta span i{display:block;height:100%;border-radius:9px}
+.lejos .nombre.asesor.meta{padding:1px 7px;font-size:10px;line-height:15px;gap:0 5px;border-radius:99px}.lejos .meta b{font-size:10px}.lejos .meta span,.lejos .cartel.jefe{display:none}
+#zoom{position:fixed;right:14px;bottom:14px;display:grid;gap:6px;z-index:5}#zoom button{width:44px;height:44px;border-radius:14px;background:#fffdf9;font-size:22px;font-weight:600}#grande{min-height:44px;font-weight:600}.dentro h1{font-size:0}.dentro h1 small{margin:0}
 .minimo .nombre.asesor,.minimo .cartel.sala{display:none}
 .nombre{padding:1px 8px;border-radius:99px;font-size:11.5px;font-weight:600;background:#fffdf9;z-index:2}.nombre.asesor{background:#f3cdb4}.nombre.cliente{z-index:4}
 header{position:fixed;left:14px;right:14px;top:14px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;pointer-events:none;z-index:5}header>*{pointer-events:auto}
@@ -19,14 +22,16 @@ header{position:fixed;left:14px;right:14px;top:14px;display:flex;flex-wrap:wrap;
 #f-cerrar{position:absolute;right:10px;top:10px;width:40px;height:40px;border-radius:50%;background:#efe7da;font-size:18px}
 #aviso{position:fixed;left:50%;bottom:22px;max-width:calc(100vw - 28px);transform:translate(-50%,12px);opacity:0;background:#1c1a18;color:#fff;border-radius:14px;padding:10px 16px;font-weight:600;transition:.25s;pointer-events:none;z-index:7}#aviso.ve{opacity:1;transform:translate(-50%,0)}
 #error,#cargando{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:8;background:#fffdf9;border-radius:16px;padding:14px 20px;font-weight:600;max-width:calc(100vw - 40px)}
-@media(max-width:759px){header{left:10px;right:10px;top:10px;gap:6px}.bloque{padding:7px 11px}h1{font-size:14px}h1 small{font-size:11px}.espera{font-size:12px}.espera b{font-size:16px}#vistas{order:9;width:100%}#vistas button{flex:1;padding:0 4px;font-size:13px}#ficha{left:10px;right:10px;width:auto;top:auto;bottom:12px}.cartel{font-size:11px;padding:3px 8px;gap:5px}.cartel.ala{font-size:12px}.nombre{font-size:10.5px}#aviso{width:max-content;font-size:13px}}
+@media(max-width:759px){header{left:10px;right:10px;top:10px;gap:6px}.bloque{padding:7px 11px}h1{font-size:14px}h1 small{font-size:11px}.espera{font-size:12px}.espera b{font-size:16px}#vistas{order:9;width:100%}#vistas button{flex:1;padding:0 4px;font-size:13px}#ficha{left:10px;right:10px;width:auto;top:auto;bottom:12px}.cartel{font-size:11px;padding:3px 8px;gap:5px}.cartel.ala{font-size:12px}.nombre{font-size:10.5px}#aviso{width:max-content;font-size:13px}.dentro header .bloque:first-child{display:none}.dentro .espera{padding:12px 11px}}
 @media(prefers-reduced-motion:reduce){#aviso{transition:none}}
 </style></head><body>
 <canvas id="lienzo" aria-label="Oficina en tres dimensiones: los clientes en la sala de su etapa y el equipo con sus GangaBeast"></canvas>
 <div id="capas"></div>
 <header><div class="bloque"><h1>Oficina<small id="hora">Abriendo…</small></h1></div>
 <nav id="vistas" aria-label="Vistas"><button type="button" data-v="todo" aria-pressed="true">Todo</button><button type="button" data-v="aura" aria-pressed="false">AURA</button><button type="button" data-v="italiana" aria-pressed="false">Italiana</button><button type="button" data-v="jefatura" aria-pressed="false">Oficinas</button></nav>
+<button id="grande" class="bloque" type="button" hidden>Ver en grande</button>
 <div class="bloque espera">Esperan respuesta <b id="esperan">–</b></div></header>
 <section id="ficha" hidden aria-live="polite"><button id="f-cerrar" type="button" aria-label="Cerrar">×</button><h2 id="f-nombre"></h2><p id="f-sub"></p><dl id="f-datos"></dl><p id="f-texto"></p><button id="f-chat" type="button">Abrir el chat</button></section>
+<div id="zoom"><button id="mas" type="button" aria-label="Acercar">+</button><button id="menos" type="button" aria-label="Alejar">−</button></div>
 <div id="cargando">Abriendo la oficina…</div><div id="error" role="alert" hidden></div><div id="aviso" role="status"></div>
 <script src="../crm/acceso.js"></script><script type="module" src="oficina.js"></script></body></html>

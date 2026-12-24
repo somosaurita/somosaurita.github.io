@@ -392,7 +392,6 @@
     recibo: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
     barras: 'M4 20h16M7 20v-6M12 20V5M17 20v-9', informe: 'M6 3h8l4 4v14H6zM14 3v4h4M9 17v-3M12 17v-6M15 17v-4',
     ruta: 'M4 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0M16 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M8 18h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7',
-    oficina: 'M12 3 21 8v8l-9 5-9-5V8zM3 8l9 5 9-5M12 13v8',
     menu: 'M4 7h16M4 12h16M4 17h10'
   };
   var GRUPOS = [
@@ -400,7 +399,7 @@
     ['Productos', ['inventario', 'catalogo']],
     ['Equipo', ['tareas', 'coach', 'gangabeast', 'biblio', 'capacitacion']]
   ];
-  var SUELTAS = { '': 'resumen', logistica: 'camion', despachos: 'camion', general: 'resumen', aura: 'tienda', italiana: 'frasco', crm: 'chat', conciliacion: 'recibo', rutas: 'ruta', visitas: 'barras', informes: 'informe', oficina: 'oficina' };
+  var SUELTAS = { '': 'resumen', logistica: 'camion', despachos: 'camion', general: 'resumen', aura: 'tienda', italiana: 'frasco', crm: 'chat', conciliacion: 'recibo', rutas: 'ruta', visitas: 'barras', informes: 'informe' };
   var ANGOSTO = 'hub_menu_angosto', actual = '', grupoAbierto = null, firmaLado = '';
   var telefono = window.matchMedia('(max-width:760px)');
 
@@ -508,7 +507,6 @@
     if (veRutas()) r.push(['Rutas', abrirRutas, { aqui: actual === 'rutas' }, 'rutas']);
     if (veInformes()) r.push(['Informes', abrirInformes, { aqui: actual === 'informes' }, 'informes']);
     if (veVisitas()) r.push(['Visitas de AURA', abrirVisitas, { aqui: actual === 'visitas' }, 'visitas']);
-    if (veVisitas()) r.push(['Oficina', abrirOficina, { aqui: actual === 'oficina' }, 'oficina']);
     return r;
   }
 
@@ -604,7 +602,7 @@
     if (actual !== id) { limpiarBusca(); actual = id; firmaLado = ''; grupoAbierto = null; }
     var b = $('b-lugar'), yo = como ? como.n : localStorage.getItem('ita_eq_n') || localStorage.getItem(YO) || '', u = $('b-yo');
     b.innerHTML = '<span></span>' + (lugares().length > 1 ? FL : '');
-    b.firstChild.textContent = MARCAS[id] ? MARCAS[id][telefono.matches ? 'corto' : 'nombre'] : { general: 'General', crm: 'CRM', conciliacion: 'Conciliación', rutas: 'Rutas', visitas: 'Visitas de AURA', informes: 'Informes', oficina: 'Oficina' }[id];
+    b.firstChild.textContent = MARCAS[id] ? MARCAS[id][telefono.matches ? 'corto' : 'nombre'] : { general: 'General', crm: 'CRM', conciliacion: 'Conciliación', rutas: 'Rutas', visitas: 'Visitas de AURA', informes: 'Informes' }[id];
     u.innerHTML = '<span class="cara"></span><span></span>' + FL;
     u.firstChild.textContent = yo.charAt(0);
     u.children[1].textContent = yo;
@@ -793,9 +791,7 @@
   // Las visitas de la web son solo de Juan Pablo. Los números los cuida el servidor.
   function veVisitas() { return (!como || Rutas.es(como.u)) && Rutas.es(localStorage.getItem(YO) || ''); }
   function abrirVisitas() { mostrarMarco('visitas', 'Visitas de AURA', 'visitas/?v=' + Date.now()); }
-  // La oficina 3D: solo Juan Pablo. Lee el CRM y los GangaBeast, no cambia nada.
-  function abrirOficina() { mostrarMarco('oficina', 'Oficina', 'oficina/?v=' + Date.now()); }
-  // Desde la oficina se abre el chat de un cliente en el CRM.
+  // Desde la oficina 3D (GangaBeast, «Todo el equipo») se abre el chat de un cliente en el CRM.
   window.hubChat = function (marca, id) {
     abrirCrm();
     var veces = 0, reloj = setInterval(function () {
@@ -816,7 +812,6 @@
     if (antes === 'conciliacion' && puedeConc()) return abrirConc();
     if (antes === 'rutas' && puedeRutas()) return abrirRutas();
     if (antes === 'visitas' && veVisitas()) return abrirVisitas();
-    if (antes === 'oficina' && veVisitas()) return abrirOficina();
     if (antes === 'informes' && veInformes()) return abrirInformes();
     // Con una sola marca no hay nada que elegir.
     if (con.length === 1 && !faltan().length) abrirPanel(con[0]); else abrirGeneral();

@@ -142,6 +142,23 @@ const PUENTE = '<script>(' + function (base, crm) {
       w.__datos = 1;
     } catch (e) {}
   }
+  // GangaBeast, «Todo el equipo» (solo Juan Pablo y Miller la tienen): la oficina 3D va donde estaba la isla. Orden de Juan Pablo, 24-dic-2026.
+  function oficina(w) {
+    try {
+      var d = w.document, c = d.getElementById('gbpz'), f;
+      if (!c || c.__oficina) return;
+      c.__oficina = 1;
+      c.style.display = 'none';
+      c.parentNode.style.cssText += ';height:clamp(480px,78vh,760px);background:#efe7da;box-shadow:none;touch-action:auto';
+      f = d.createElement('iframe');
+      f.title = 'Oficina del equipo';
+      f.dataset.oficina = '1';
+      f.style.cssText = 'display:block;width:100%;height:100%;border:0';
+      f.src = location.origin + '/oficina/?v=' + Date.now();
+      c.parentNode.appendChild(f);
+    } catch (e) {}
+  }
+  setInterval(function () { oficina(window); for (var i = 0; i < window.frames.length; i++) oficina(window.frames[i]); }, 700);
   function marcos() { for (var i = 0; i < window.frames.length; i++) { try { poner(window.frames[i]); } catch (e) {} } }
   poner(window);
   ['appendChild', 'insertBefore'].forEach(function (f) {
