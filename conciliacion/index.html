@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <title>Conciliación · Somos Aurita</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="conciliacion.css?v=2121">
+<link rel="stylesheet" href="conciliacion.css?v=2123">
 </head>
 <body>
 
@@ -147,11 +147,28 @@
   </form>
 </dialog>
 
+<dialog id="d-pos" aria-labelledby="t-pos">
+  <div class="fila"><h2 id="t-pos">Cuadrar con POS Gold</h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
+  <p id="q-estado" role="status"></p>
+  <ul id="q-hecho"></ul>
+  <table id="q-tabla" hidden><thead><tr><th>Caja</th><th class="num">Aquí</th><th class="num">POS Gold</th></tr></thead><tbody id="q-cajas"></tbody></table>
+  <div id="q-revisar"></div>
+</dialog>
+
 <dialog id="d-ajustes" aria-labelledby="t-ajustes">
   <div class="fila"><h2 id="t-ajustes">Ajustes</h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
   <h3>Lectura de POS Gold</h3>
   <p id="nube"></p>
-  <p class="suave">Los traslados entre cajas no salen en esa lectura: anótalos con «Anotar movimiento».</p>
+  <p class="suave">Los traslados entre cajas no salen en esa lectura: se traen con «Cuadrar cajas» o se anotan con «Anotar movimiento».</p>
+  <section id="s-favorito" hidden>
+    <h3>Cuadrar las cajas con POS Gold</h3>
+    <p>Trae los traslados, corrige los centavos y quita lo que anularon allá. No hay que escribir nada.</p>
+    <ol>
+      <li>Una sola vez, en la computadora: arrastra este botón a la barra de favoritos de Chrome. <a id="favorito" class="principal">Cuadrar cajas</a> Si no ves la barra, presiona Ctrl + Shift + B.</li>
+      <li>Cada vez que quieras cuadrar: abre POS Gold y toca «Cuadrar cajas» en esa barra.</li>
+    </ol>
+    <p id="n-favorito" class="error" role="status"></p>
+  </section>
   <h3>Quiénes entran</h3>
   <ul id="personas"></ul>
   <p id="enlace" hidden></p>
@@ -159,6 +176,7 @@
 </dialog>
 
 <script src="acceso.js?v=2112"></script>
-<script src="conciliacion.js?v=2121"></script>
+<script src="cuadrar.js?v=2123"></script>
+<script src="conciliacion.js?v=2123"></script>
 </body>
 </html>

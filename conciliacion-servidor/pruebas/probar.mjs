@@ -28,6 +28,25 @@ function fila(m, caja) {
 }
 const centavos = (x) => Math.round(Number(x) * 100);
 
+/* ---------- cuadrar con POS Gold: qué se envía y qué se deja para una persona ---------- */
+{
+  const w = { Conciliacion: {}, location: { href: 'http://x/conciliacion/' } };
+  new Function('window', 'location', 'fetch', readFileSync(aqui + '../conciliacion/cuadrar.js', 'utf8'))(w, w.location, async () => ({ json: async () => ({}) }));
+  const f = (d) => `/Date(${Date.parse(d + 'T05:00Z')})/`, m = (prefijo, numero, valor, dia = '2026-12-22') => ({ contabdetid: numero, prefijo, numero, nat: valor > 0 || prefijo.startsWith('RC') ? 'D' : 'C', fecha: f(dia), valor });
+  const p = (documento, valor, fecha = '2026-12-22') => ({ documento, tipo: documento.split(' ')[0], caja: 1, nat: documento.startsWith('RC') ? 'D' : 'C', fecha, valor });
+  const plan = (pos, movimientos, saldo, mas = 0) => w.Conciliacion.plan(pos, [{ id: 1, saldo }], { desde: '2026-11-01', cajas: [{ id: 1, inicial: 100, final: 100 + movimientos.reduce((t, x) => t + x.valor, 0) + mas, movimientos }] }, '2026-12-24');
+  let r = plan([p('RC 1', 5000), p('RC 2', 3000), p('GV 3', 700)], [m('RC', 1, 50.2), m('RC', 2, 30), m('GV', 3, 0), m('TRC', 4, -20), m('RC', 5, 9)], 17300);
+  ok(r.traslados.join() === 'TRC 4' && r.centavos.join() === 'RC 1' && r.anulados.join() === 'GV 3' && r.recientes.join() === 'RC 5' && !r.revisar.length && r.enviar.length === 3, 'el cuadre separa traslados, centavos, anulados y recientes');
+  r = plan([p('RC 1', 5000), p('GV 9', 700)], [m('RC', 1, 50)], 14300);
+  ok(r.anulados.join() === 'GV 9' && r.enviar[0].valor === 0, 'lo que ya no está allá se quita si la caja da exacto');
+  r = plan([p('RC 1', 5000), p('GV 9', 700)], [m('RC', 1, 50)], 14999);
+  ok(!r.enviar.length && r.revisar.length === 1, 'si la caja no da exacto, no se quita: se avisa');
+  r = plan([p('RC 1', 5000), p('RC 8', 700, '2026-12-24')], [m('RC', 1, 90), m('TRC', 2, 10, '2026-12-20'), m('RC', 3, 5, '2026-12-01')], 15700);
+  ok(!r.enviar.length && r.revisar.map((x) => x.documento).join() === 'RC 1,TRC 2,RC 3', 'otro monto, un traslado viejo o un recibo viejo que falta: solo se avisa');
+  let e = ''; try { plan([], [m('RC', 1, 50)], 0, 30); } catch (x) { e = x.message; }
+  ok(/No cambié nada/.test(e), 'con la lectura incompleta no se toca nada');
+}
+
 /* ---------- lectura de la observación ---------- */
 const obs = (asesor, detalle, ref, tasa, bs, com, usd) => ['19/12/2026', asesor, detalle, ref, tasa, bs, '', '', com, '', '', usd].join('\t');
 let o = observacion(obs('YP', 'PAGO CLIENTE UNO IT 6424', '6261', '1.080', 'Bs1.484.000,00', 'Bs22.260,00', '$1.374,07'));
@@ -345,6 +364,13 @@ try {
   await api('cuadrar', jp, { filas: par }); await api('cuadrar', jp, { filas: par });
   const k1 = await cajasDe();
   ok(k1[49].saldo === k0[49].saldo + 10000 && k1[51].saldo === k0[51].saldo - 10000 && k1[51].saldo_bs + k1[51].sin_anotar === k0[51].saldo_bs + k0[51].sin_anotar - 11030000, 'un traslado traído de POS Gold mueve las dos cajas una sola vez, y el banco también en bolívares');
+  // Uno anotado a mano sin número: al llegar de POS Gold es el mismo, no otro.
+  await api('anotar', jp, { pedido: 'traslado-a-mano-0001', tipo: 'TRC', fecha: '2026-12-24', caja: 51, destino: 49, moneda: 'VES', monto: 220000, tasa: 1100, comision: 0, factura: '', referencia: '' });
+  const m0 = await cajasDe(), par2 = par.map((x) => ({ ...x, id: x.id + 10, numero: 951, valor: x.valor * 2, obs: x.obs.replace('Bs110.000,00', 'Bs220.000,00').replace('Bs300,00', '') }));
+  await api('cuadrar', jp, { filas: par2 }); const m1 = await cajasDe();
+  ok(m1[49].saldo === m0[49].saldo && m1[51].saldo === m0[51].saldo && m1[51].saldo_bs === m0[51].saldo_bs, 'un traslado ya anotado a mano no se cuenta dos veces');
+  await api('cuadrar', jp, { filas: par2.map((x) => ({ ...x, valor: 0 })) }); const m2 = await cajasDe();
+  ok(m2[49].saldo === m0[49].saldo - 20000 && m2[51].saldo === m0[51].saldo + 20000, 'un traslado anulado en POS Gold deja de contar en las dos cajas');
   const seis = { id: 1, caja: 49, tipo: 'RC', numero: 5806, nat: 'D', fecha: '2026-12-20', valor: 43.2 };
   await api('cuadrar', jp, { filas: [seis] }); await api('cuadrar', jp, { filas: [seis, { ...seis, valor: 90 }] });
   const k2 = await cajasDe();

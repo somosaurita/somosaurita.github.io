@@ -151,6 +151,14 @@ fieldset{display:flex;flex-wrap:wrap;gap:8px 20px;margin:0 0 14px;padding:0;bord
 legend{float:left;width:100%}
 fieldset label{display:flex;align-items:center;gap:8px;min-height:32px;margin:0;font-size:14px}
 ol{margin:10px 0 16px;padding-left:20px}
+#favorito{display:flex;align-items:center;width:max-content;min-height:42px;margin:10px 0;padding:0 16px;border-radius:13px;font-weight:700;text-decoration:none;cursor:grab}
+#d-pos .fila{margin-bottom:12px}
+#q-estado{font-size:17px;font-weight:700}
+#q-hecho{margin:10px 0 14px}
+#q-hecho:empty{display:none}
+#q-tabla th:first-child,#q-tabla td:first-child{padding-left:0}
+#q-tabla th:last-child,#q-tabla td:last-child{padding-right:0}
+#q-revisar li{padding:9px 0;margin:0;border-top:1px solid var(--linea)}
 li{margin:4px 0}
 #personas li{display:flex;align-items:center;justify-content:space-between;min-height:44px;margin:0;border-top:1px solid var(--linea)}
 #enlace{margin-top:12px;padding:12px;border-radius:13px;background:#fffdf9;overflow-wrap:anywhere}

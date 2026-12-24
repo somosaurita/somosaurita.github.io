@@ -1,0 +1,78 @@
+// Cuadrar las cajas con POS Gold. Su API no entrega los traslados, redondea los centavos y no avisa todo lo que anulan.
+// El favorito «Cuadrar cajas» lee «Control de cajas» con la sesión de POS Gold ya abierta y le pasa los movimientos a esta pantalla.
+// Allá solo lee: nunca escribe, ni toca claves.
+(function (C) {
+  'use strict';
+  var CIERRE = '2026-12-21', TIPOS = ['RC', 'RCBS', 'RCEBC', 'GV', 'GF', 'GP', 'PP', 'TRC'];
+  function centavos(n) { return Math.round(Number(n) * 100); }
+  function suma(l, f) { return l.reduce(function (t, x) { return t + f(x); }, 0); }
+  function agrupar(l, f) { var r = new Map(); l.forEach(function (x) { var k = f(x); if (!r.has(k)) r.set(k, []); r.get(k).push(x); }); return r; }
+
+  /** Compara documento por documento. Devuelve qué enviar y, aparte, lo que una persona tiene que mirar. */
+  C.plan = function (pos, cajas, paquete, hoy) {
+    var r = { enviar: [], traslados: [], centavos: [], anulados: [], recientes: [], revisar: [] }, mueve = {}, saldo = {}, alla = [];
+    var haceDias = new Date(Date.parse(hoy + 'T12:00Z') - 5 * 864e5).toISOString().slice(0, 10);
+    cajas.forEach(function (c) { saldo[c.id] = c.saldo; mueve[c.id] = 0; });
+    paquete.cajas.forEach(function (c) {
+      var l = c.movimientos.map(function (m) {
+        // POS Gold da la fecha a medianoche de Colombia.
+        return { caja: c.id, id: m.contabdetid, tipo: String(m.prefijo), numero: m.numero, nat: m.nat, fecha: new Date(Number(/\d{10,}/.exec(m.fecha)[0]) - 5 * 36e5).toISOString().slice(0, 10), valor: m.valor, tercero: m.tercero || '', obs: m.observacion_general || '' };
+      });
+      // Si faltara un movimiento, parecería anulado: con la lectura incompleta no se toca nada.
+      if (Math.abs(centavos(c.inicial) + suma(l, function (x) { return centavos(x.valor); }) - centavos(c.final)) > 5) throw new Error('POS Gold no entregó todos los movimientos. No cambié nada: vuelve a tocar «Cuadrar cajas» allá.');
+      if (!(c.id in saldo)) { if (centavos(c.final)) r.revisar.push({ documento: 'Una caja nueva', caja: c.id, aqui: null, alla: centavos(c.final) }); return; }
+      alla = alla.concat(l);
+    });
+    function clave(doc, caja) { return doc + '|' + caja; }
+    var G = agrupar(alla, function (x) { return clave(x.tipo + ' ' + x.numero, x.caja); }), P = agrupar(pos, function (x) { return clave(x.documento, x.caja); });
+    function firmado(p) { return (p.nat === 'D' ? 1 : -1) * p.valor; }
+    G.forEach(function (g, k) {
+      var x = g[0], p = P.get(k), doc = k.split('|')[0], a = suma(g, function (y) { return centavos(y.valor); }), b = p ? suma(p, firmado) : 0, uno = g.length === 1 && (!p || (p.length === 1 && p[0].nat === x.nat)), nuevo = x.fecha > CIERRE;
+      if (a === b) return;
+      if (!p && x.tipo === 'TRC' && uno && nuevo) { r.enviar.push(x); r.traslados.push(doc); }
+      else if (!p && x.tipo !== 'TRC' && TIPOS.indexOf(x.tipo) >= 0 && x.fecha >= haceDias) r.recientes.push(doc);
+      else if (p && uno && a === 0 && (x.tipo !== 'TRC' || nuevo)) { r.enviar.push(Object.assign({}, x, { valor: 0 })); r.anulados.push(doc); }
+      else if (p && uno && x.tipo !== 'TRC' && Math.abs(a - b) <= 100) { r.enviar.push(x); r.centavos.push(doc); }
+      else { r.revisar.push({ documento: doc, caja: x.caja, aqui: p ? b : null, alla: a }); }
+      mueve[x.caja] += a - b;
+    });
+    // Lo que está aquí y ya no está allá. Lo de hoy se deja: pudo entrar mientras se leía POS Gold.
+    agrupar(pos.filter(function (p) { return p.caja in saldo && p.fecha >= paquete.desde && p.fecha < hoy && !G.has(clave(p.documento, p.caja)); }), function (p) { return p.caja; }).forEach(function (l, caja) {
+      var c = paquete.cajas.find(function (x) { return x.id === caja; });
+      // Solo se quita si al quitarlo la caja da exacto.
+      var exacto = c && centavos(c.final) === saldo[caja] + mueve[caja] - suma(l, firmado) && l.every(function (p) { return P.get(clave(p.documento, caja)).length === 1 && (p.tipo !== 'TRC' || p.fecha > CIERRE); });
+      l.forEach(function (p) {
+        if (!exacto) { r.revisar.push({ documento: p.documento, caja: caja, aqui: firmado(p), alla: null }); return; }
+        r.enviar.push({ caja: caja, id: 1, tipo: p.tipo, numero: Number(p.documento.split(' ')[1]), nat: p.nat, fecha: p.fecha, valor: 0 });
+        r.anulados.push(p.documento);
+      });
+    });
+    ['traslados', 'centavos', 'anulados', 'recientes'].forEach(function (k) { r[k] = Array.from(new Set(r[k])); });
+    return r;
+  };
+
+  // Esto es lo que corre en POS Gold al tocar el favorito. Va entero dentro del enlace: allá no se carga nada de afuera.
+  async function enPosGold(H, A) {
+    if (location.origin !== H) { open(H + '/Tesoreria/CajaControl/Index'); alert('Te abrí POS Gold en otra pestaña. Cuando cargue, toca allá «Cuadrar cajas».'); return; }
+    var W = open(A + 'conciliacion/?cuadrar=' + Date.now(), 'auritaCuadre'), O = new URL(A).origin;
+    if (!W) { alert('Chrome bloqueó la ventana. Permite las ventanas emergentes de POS Gold y toca otra vez «Cuadrar cajas».'); return; }
+    var lista = new Promise(function (r) { addEventListener('message', function (e) { if (e.source === W && e.origin === O && e.data === 'aurita-lista') r(); }); });
+    var d, hoy = new Date(), dos = function (n) { return ('0' + n).slice(-2); }, f = function (x) { return x.getFullYear() + '-' + dos(x.getMonth() + 1) + '-' + dos(x.getDate()); };
+    var desde = f(new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1)), hasta = f(hoy), h = 'T12:00:00.000Z';
+    var leer = async function (u) { var r = await fetch('/Tesoreria/CajaControl/' + u); return r.json(); };
+    try {
+      var i = await leer('GetDataIndex?Fecha=' + hasta + h + '&Sucursalid=null'), l = Array.isArray(i) ? i : Object.values(i).find(Array.isArray);
+      d = { desde: desde, cajas: await Promise.all(l.map(async function (c) {
+        var m = await leer('GetMovimientos?cajaid=' + c.cajaid + '&fechaini=' + desde + h + '&fechafin=' + hasta + h);
+        return { id: c.cajaid, inicial: m.SaldoInicial_vr, final: m.SaldoFinal_vr, movimientos: m.Movimientos };
+      })) };
+      if (!d.cajas.length) throw 0;
+    } catch (e) { d = { error: 1 }; }
+    await lista;
+    W.postMessage(d, O);
+  }
+  C.posgold = fetch('config.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (c) { return c.posgold; });
+  C.favorito = function (H) {
+    return 'javascript:' + encodeURIComponent('(' + enPosGold.toString().replace(/\n\s*/g, ' ') + ')(' + JSON.stringify(H) + ',' + JSON.stringify(new URL('../', location.href).href) + ')');
+  };
+})(window.Conciliacion);

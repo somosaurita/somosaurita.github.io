@@ -92,6 +92,7 @@
       desfase = r.ahora - Date.now(); fallo = '';
       if (r.igual) datos.revisado = r.revisado;
       else { datos = r; preparar(); pintar(); }
+      if (alAbrir) { alAbrir(); alAbrir = null; }
     } catch (e) {
       if (mio !== turno) return;
       if (e.estado === 401) { localStorage.removeItem(C.LLAVE); datos = null; return abrir(); }
@@ -527,9 +528,70 @@
     return C.pedir('cuadre', { cajas: l });
   }, 'd-cuadre');
 
+  /* ---------- cuadrar con POS Gold ---------- */
+  function lista(l) { return l.length > 1 ? l.slice(0, -1).join(', ') + ' y ' + l[l.length - 1] : l[0]; }
+  function cuantos(l, uno, varios) { return (l.length === 1 ? '1 ' + uno : l.length + ' ' + varios) + ': ' + (l.length > 12 ? l.slice(0, 12).join(', ') + ' y ' + (l.length - 12) + ' más' : lista(l)) + '.'; }
+  // Abre la ventana y espera los movimientos que manda el favorito desde POS Gold.
+  function esperar() {
+    var de = window.opener, reloj;
+    history.replaceState(null, '', location.pathname);
+    ['q-hecho', 'q-cajas', 'q-revisar'].forEach(function (x) { $(x).textContent = ''; }); $('q-tabla').hidden = true;
+    $('d-pos').showModal();
+    if (!datos.yo.invita) { $('q-estado').textContent = 'Solo Juan Pablo o Miller pueden cuadrar las cajas.'; return; }
+    if (!de) { $('q-estado').textContent = 'Abre POS Gold y toca «Cuadrar cajas» en tu barra de favoritos.'; return; }
+    $('q-estado').textContent = 'Leyendo POS Gold…';
+    C.posgold.then(function (H) {
+      window.addEventListener('message', function oir(e) {
+        if (e.source !== de || e.origin !== H || !e.data || (!e.data.error && !Array.isArray(e.data.cajas))) return;
+        window.removeEventListener('message', oir); clearTimeout(reloj);
+        cuadrar(e.data).catch(function (x) { $('q-estado').textContent = x.message; });
+      });
+      reloj = setTimeout(function () { $('q-estado').textContent = 'POS Gold no respondió. Vuelve a tocar «Cuadrar cajas» allá.'; }, 90000);
+      de.postMessage('aurita-lista', H);
+    });
+  }
+  async function cuadrar(paquete) {
+    if (paquete.error) throw new Error('Tu sesión de POS Gold está cerrada. Entra allá y vuelve a tocar «Cuadrar cajas».');
+    $('q-estado').textContent = 'Comparando documento por documento…';
+    var meses = [], m = paquete.desde.slice(0, 7), mes = hoy().slice(0, 7);
+    while (m <= mes && meses.length < 3) { meses.push(m); m = new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5)), 1)).toISOString().slice(0, 7); }
+    var r = await Promise.all(meses.map(function (x) { return C.pedir('datos?mes=' + x); })), ya = r[r.length - 1];
+    var p = C.plan([].concat.apply([], r.map(function (x) { return x.pos; })), ya.cajas, paquete, hoy());
+    for (var i = 0; i < p.enviar.length; i += 100) await C.pedir('cuadrar', { filas: p.enviar.slice(i, i + 100) });
+    if (p.enviar.length) ya = await C.pedir('datos?mes=' + mes);
+    var mal = 0;
+    $('q-cajas').replaceChildren.apply($('q-cajas'), ya.cajas.map(function (c) {
+      var x = paquete.cajas.find(function (y) { return y.id === c.id; }), alla = x ? Math.round(x.final * 100) : null, tr = el('tr');
+      if (alla === c.saldo && Math.abs(alla) < 100) return null;
+      if (alla !== c.saldo) mal++;
+      tr.append(el('td', corto(c.nombre)), el('td', usd(c.saldo), 'num' + (alla === c.saldo ? '' : ' sale')), el('td', alla == null ? 'No está' : usd(alla), 'num')); return tr;
+    }).filter(Boolean));
+    $('q-tabla').hidden = false;
+    var hecho = [];
+    if (p.traslados.length) hecho.push(cuantos(p.traslados, 'traslado traído', 'traslados traídos'));
+    if (p.centavos.length) hecho.push(cuantos(p.centavos, 'documento con los centavos corregidos', 'documentos con los centavos corregidos'));
+    if (p.anulados.length) hecho.push(cuantos(p.anulados, 'anulado allá que ya no cuenta', 'anulados allá que ya no cuentan'));
+    if (p.recientes.length) hecho.push(cuantos(p.recientes, 'movimiento reciente que entra solo en unos minutos', 'movimientos recientes que entran solos en unos minutos'));
+    if (!hecho.length && !mal) hecho.push('No había nada que corregir.');
+    $('q-hecho').replaceChildren.apply($('q-hecho'), hecho.map(function (t) { return el('li', t); }));
+    $('q-estado').textContent = !mal ? 'Todas las cajas dan igual que POS Gold.' : p.recientes.length && !p.revisar.length ? 'Faltan los movimientos recientes para que todo dé igual.' : (mal === 1 ? 'Una caja no da' : mal + ' cajas no dan') + ' igual que POS Gold.';
+    var ver = p.revisar.map(function (x) {
+      var d = ya.cajas.find(function (c) { return c.id === x.caja; });
+      return x.documento + (d ? ', ' + corto(d.nombre) : '') + ': aquí ' + (x.aqui == null ? 'no está' : usd(x.aqui)) + ' y en POS Gold ' + (x.alla == null ? 'no está' : usd(x.alla)) + '.';
+    }).concat(!mal ? [] : ya.anotados.filter(function (a) { return a.tipo === 'TRC'; }).map(function (a) { return (a.factura || 'Traslado sin número') + ' de ' + usd(a.dolares) + ', anotado aquí por ' + a.por + ', no está en POS Gold.'; }),
+      ya.pos.filter(function (x) { var c = ya.cajas.find(function (y) { return y.id === x.caja; }); return p.traslados.indexOf(x.documento) >= 0 && c && c.bolivares && x.bolivares == null; }).map(function (x) { return x.documento + ': en POS Gold no escribieron los bolívares, así que ese saldo no los descuenta.'; }));
+    if (ver.length) { var ul = el('ul'); ver.forEach(function (t) { ul.append(el('li', t)); }); $('q-revisar').replaceChildren(el('h3', 'Por revisar'), ul); }
+    else if (mal && !p.recientes.length) $('q-revisar').replaceChildren(el('p', 'Todos los documentos coinciden desde el ' + dia(paquete.desde) + '. La diferencia es de antes o de un saldo corregido a mano.'));
+    await traer(true);
+  }
+  var alAbrir = /[?&]cuadrar=/.test(location.search) ? esperar : null;
+  $('favorito').addEventListener('click', function (ev) { ev.preventDefault(); $('n-favorito').textContent = 'Aquí no se toca: arrástralo hasta la barra de favoritos.'; });
+
   /* ---------- ajustes ---------- */
   async function ajustes() {
-    $('e-ajustes').textContent = '';
+    $('e-ajustes').textContent = $('n-favorito').textContent = '';
+    $('s-favorito').hidden = !datos.yo.invita;
+    if (datos.yo.invita) C.posgold.then(function (H) { $('favorito').href = C.favorito(H); });
     if (!$('d-ajustes').open) { $('enlace').hidden = true; $('d-ajustes').showModal(); }
     try {
       var a = await C.pedir('ajustes');

@@ -238,12 +238,15 @@ const RUTAS = {
     const cajas = new Set((await env.DB.prepare('SELECT id FROM cajas').all()).results.map((c) => c.id));
     for (const x of filas) {
       const doc = `${x.tipo} ${x.numero}`, valor = centavos(x.nat === 'C' ? Math.abs(x.valor) : x.valor), signo = x.nat === 'D' ? 1 : -1;
-      exigir(cajas.has(x.caja) && Number.isSafeInteger(x.id) && Object.hasOwn(SENTIDO, x.tipo) && Number.isSafeInteger(x.numero) && /^[DC]$/.test(x.nat) && fechaReal(String(x.fecha)) && entero(valor) && (valor > 0 || (valor === 0 && x.tipo !== 'TRC')), 400, `No entiendo ${doc}.`);
-      if (x.tipo === 'TRC') {
+      exigir(cajas.has(x.caja) && Number.isSafeInteger(x.id) && Object.hasOwn(SENTIDO, x.tipo) && Number.isSafeInteger(x.numero) && /^[DC]$/.test(x.nat) && fechaReal(String(x.fecha)) && entero(valor) && valor >= 0, 400, `No entiendo ${doc}.`);
+      if (x.tipo === 'TRC' && valor) {
         // El saldo en bolívares parte del cierre del 21-dic: un traslado anterior ya está contado ahí.
         exigir(x.fecha > '2026-12-21', 400, `${doc} es anterior al 22 de diciembre.`);
         const f = { id: `${x.caja}:${x.id}`, caja: x.caja, documento: doc, tipo: x.tipo, nat: x.nat, fecha: x.fecha, tercero: texto(x.tercero, 160), valor, ...observacion(x.obs, x.caja, x.tipo), huella: 'cuadre' }, k = Object.keys(f);
         const falta = 'NOT EXISTS (SELECT 1 FROM pos WHERE documento=? AND caja=?)';
+        // El que anotaron a mano sin su número es el mismo si salió de esa caja, ese día y por ese monto.
+        if (x.nat === 'C') pasos.push(env.DB.prepare(`UPDATE anotados SET documento=?1 WHERE id=(SELECT id FROM anotados WHERE tipo='TRC' AND factura='' AND caja=?2 AND fecha=?3 AND ABS(dolares-?4)<=100 AND documento IS NULL AND anulado IS NULL ORDER BY ABS(dolares-?4), id LIMIT 1)
+          AND NOT EXISTS (SELECT 1 FROM pos WHERE documento=?1 AND caja=?2) AND NOT EXISTS (SELECT 1 FROM anotados WHERE tipo='TRC' AND factura=?1 AND anulado IS NULL)`).bind(doc, x.caja, x.fecha, valor));
         pasos.push(env.DB.prepare(`UPDATE cajas SET saldo=saldo+? WHERE id=? AND ${falta}`).bind(signo * valor, x.caja, doc, x.caja),
           env.DB.prepare(`INSERT INTO pos (${k}) SELECT ${k.map(() => '?')} WHERE ${falta}`).bind(...Object.values(f), doc, x.caja),
           env.DB.prepare("UPDATE anotados SET documento=? WHERE tipo='TRC' AND factura=? AND documento IS NULL AND anulado IS NULL").bind(doc, doc));
