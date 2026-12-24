@@ -37,7 +37,7 @@ export class Marca extends DurableObject {
 
   async pedir(p) {
     this.m.reiniciar();
-    const r = p.a === 'beast' && p.op === 'oficina' ? await oficina(this.nombre, p, (q) => this.m.manejar(q)) : await this.m.manejar(p);
+    const r = await this.m.manejar(p);
     this.m.gastar();
     return JSON.stringify(r);
   }
@@ -125,6 +125,8 @@ export default {
       let p = Object.fromEntries(u.searchParams);
       if (req.method === 'POST') { const t = await req.text(); if (t.length > 12e6) return responder({ ok: false, error: 'Muy grande' }, 413); try { p = JSON.parse(t) || {}; } catch { p = {}; } }
       if (que === 'mudanza') return responder(await o.mudanza(p));
+      // Se arma aquí y no en el motor de la marca: el motor sigue un buen rato con el código anterior después de publicar.
+      if (p.a === 'beast' && p.op === 'oficina') return responder(await oficina(marca, p, async (q) => JSON.parse(await o.pedir(q))));
       return new Response(await o.pedir(p), { headers: { ...CORS, 'content-type': 'application/json; charset=utf-8' } });
     } catch (e) {
       console.error(marca, p_a(e));
