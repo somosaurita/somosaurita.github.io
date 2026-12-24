@@ -197,7 +197,8 @@
 
     var zona = $('lista'); zona.textContent = '';
     if (!v.length) { zona.append(el('p', tarea && !q && !cual ? 'Listo, no queda nada de esto por hacer.' : filas.length ? 'Nada coincide con este filtro.' : datos.revisado ? 'No hay movimientos en este mes.' : 'Aquí aparecerán los movimientos cuando conectes POS Gold en Ajustes.', 'vacio')); return; }
-    var ul, ultimo = '';
+    var ul, ultimo = '', cab = el('div', null, 'cabeza'); cab.setAttribute('aria-hidden', 'true');
+    cab.append(el('span', 'Movimiento'), el('span', 'Cruce sistema'), el('span', 'Estado'), el('span', 'Monto')); zona.append(cab);
     v.slice(0, cuantas).forEach(function (f) {
       if (f.fecha !== ultimo) { ultimo = f.fecha; ul = el('ul'); zona.append(el('h3', diaLargo(f.fecha)), ul); }
       ul.append(renglon(f, cual));
@@ -222,7 +223,7 @@
     var li = el('li'), b = el('button'), q = el('span', null, 'que'), n = el('span', null, 'cuanto num'), m = marca(f), signo = f.sentido === 'entra' ? '+' : f.sentido === 'sale' ? '−' : '';
     b.type = 'button'; b.onclick = function () { detalle(f); };
     q.append(el('b', nombre(f)));
-    q.append(el('small', [cruce(f) && 'Cruce sistema ' + cruce(f).replace(' ', '\u00a0'), f.sentido !== 'traslado' && caja(f.caja), f.referencia && 'ref.\u00a0' + f.referencia, f.factura !== cruce(f) && f.factura, f.sentido === 'entra' ? f.asesor : f.tipo === 'TRC' ? '' : f.detalle ? f.detalle[0] + f.detalle.slice(1).toLowerCase() : (TIPOS[f.tipo] || [''])[0]].filter(Boolean).join(' · ')));
+    q.append(el('small', [f.sentido !== 'traslado' && caja(f.caja), f.referencia && 'ref.\u00a0' + f.referencia, f.factura !== cruce(f) && f.factura, f.sentido === 'entra' ? f.asesor : f.tipo === 'TRC' ? '' : f.detalle ? f.detalle[0] + f.detalle.slice(1).toLowerCase() : (TIPOS[f.tipo] || [''])[0]].filter(Boolean).join(' · ')));
     if (f.revisar) q.append(el('small', bs(f.bolivares) + ' entre ' + n4.format(f.tasa) + ' da ' + usd(f.bolivares / f.tasa)));
     if (f.nota) q.append(el('small', '“' + f.nota + '”'));
     // Un pago en varios recibos: cada renglón es su parte, para no ver los mismos bolívares dos veces.
@@ -235,7 +236,8 @@
       if (x && !f.aqui) n.append(el('small', 'Quedó en ' + (x.saldo_bs != null && !datos.cajas.some(function (c) { return c.sin_anotar; }) ? bs(x.saldo_bs) : usd(x.saldo))));
     }
     var e = el('span', m ? m[0] : '', 'marca' + (m && m[1] ? ' ' + m[1] : '')); e.hidden = !m;
-    b.append(q, e, n); li.append(b);
+    var z = el('span', null, 'cruce'); z.append(el('small', 'Cruce sistema'), el('b', cruce(f) || '—')); if (!cruce(f)) z.classList.add('sin');
+    b.append(q, z, e, n); li.append(b);
     return li;
   }
 
