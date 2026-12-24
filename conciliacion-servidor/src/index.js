@@ -4,6 +4,7 @@
 import * as acceso from './acceso.js';
 import { Falla, exigir } from './falla.js';
 import { leido, comparar, unir } from './api.js';
+import * as cruces from './cruces.js';
 
 const SENTIDO = { RC: 'entra', RCBS: 'entra', RCEBC: 'entra', GV: 'sale', GF: 'sale', GP: 'sale', PP: 'sale', TRC: 'traslado' };
 const TASAS = ['negociada', 'personal'], LINEAS = ['', 'italiana', 'miller', 'ebc', 'maracaibo'];
@@ -23,11 +24,11 @@ const subir = (env) => env.DB.prepare("UPDATE ajustes SET valor=valor+1 WHERE cl
 // Lo corregido en «notas» manda sobre lo que se pegó en POS Gold.
 const corregido = (y) => `SELECT p.id, p.caja, p.documento, p.tipo, p.nat, p.fecha, p.tercero, p.valor, p.asesor, p.detalle, p.factura, p.referencia,
     CAST(substr(p.id, instr(p.id, ':') + 1) AS INTEGER) orden, COALESCE(n.tasa, p.tasa) tasa, COALESCE(n.bolivares, p.bolivares) bolivares, p.comision, n.comision puesta,
-    COALESCE(n.linea, p.linea) linea, COALESCE(n.tasa_tipo, '') tasa_tipo, COALESCE(n.nota, '') nota, COALESCE(n.por, '') nota_por, (n.tasa IS NOT NULL OR n.bolivares IS NOT NULL OR n.comision IS NOT NULL) corregido,
+    COALESCE(n.linea, p.linea) linea, COALESCE(n.tasa_tipo, '') tasa_tipo, COALESCE(n.nota, '') nota, COALESCE(n.por, '') nota_por, (n.tasa IS NOT NULL OR n.bolivares IS NOT NULL OR n.comision IS NOT NULL) corregido, x.chat, x.por chat_por, x.cuando chat_cuando,
     CASE WHEN p.referencia='' OR COALESCE(n.bolivares, p.bolivares) IS NULL THEN p.id WHEN n.bolivares IS NOT NULL THEN p.documento ELSE '' END suelto
-  FROM pos p LEFT JOIN notas n ON n.documento=p.documento WHERE p.valor<>0 ${y}`;
+  FROM pos p LEFT JOIN notas n ON n.documento=p.documento LEFT JOIN cruces x ON x.documento=p.documento WHERE p.valor<>0 ${y}`;
 const movimientos = (y = '') => `SELECT id, caja, documento, tipo, nat, fecha, tercero, valor, asesor, detalle, factura, referencia, orden, tasa, bolivares, linea, tasa_tipo, nota, nota_por, corregido,
-    COALESCE(MAX(puesta) OVER g, comision) comision, ROW_NUMBER() OVER (g ORDER BY valor DESC, id) cuenta, COUNT(*) OVER g reparto, SUM(valor) OVER g valor_total
+    COALESCE(MAX(puesta) OVER g, comision) comision, ROW_NUMBER() OVER (g ORDER BY valor DESC, id) cuenta, COUNT(*) OVER g reparto, SUM(valor) OVER g valor_total, MAX(chat) OVER g chat, MAX(chat_por) OVER g chat_por, MAX(chat_cuando) OVER g chat_cuando
   FROM (${corregido(y)}) WINDOW g AS (PARTITION BY caja, nat, referencia, tasa, bolivares, suelto)`;
 // Lo que un documento mueve en el banco: los bolívares y, además, la comisión que se queda el banco.
 const MUEVE = `CASE WHEN cuenta=1 THEN CASE nat WHEN 'D' THEN 1 ELSE -1 END * COALESCE(bolivares, 0) - COALESCE(comision, 0) ELSE 0 END`;
@@ -56,7 +57,8 @@ const RUTAS = {
       // revisar: los bolívares entre la tasa no dan los dólares del recibo.
       env.DB.prepare(`WITH c AS MATERIALIZED (SELECT id, saldo, CASE WHEN bolivares=1 AND ajuste_bs IS NOT NULL THEN ajuste_bs + ${SUMA_POS} END base FROM cajas c)
         SELECT * FROM (SELECT p.documento, p.tipo, p.nat, p.fecha, p.caja, p.tercero, p.valor, p.asesor, p.detalle, p.factura, p.referencia, p.tasa, p.bolivares, p.comision, p.linea,
-          p.cuenta, p.reparto, p.tasa_tipo, p.nota, p.nota_por, p.corregido, p.orden,
+          p.cuenta, p.reparto, p.valor_total, p.tasa_tipo, p.nota, p.nota_por, p.corregido, p.orden, p.chat, p.chat_por, p.chat_cuando,
+          (${cruces.ES_PAGO('p.')} AND ${cruces.ES_CLIENTE('p.tercero')} AND p.chat IS NULL AND p.cuenta=1 AND p.fecha>='${cruces.DESDE}') por_cruzar,
           (p.nat='D' AND p.tipo LIKE 'RC%' AND p.detalle LIKE 'PENDIENTE%') pendiente,
           (p.tasa IS NOT NULL AND p.bolivares IS NOT NULL AND ABS(p.bolivares/p.tasa-p.valor_total)>100) revisar,
           c.saldo - COALESCE(SUM(CASE p.nat WHEN 'D' THEN p.valor ELSE -p.valor END) OVER despues, 0) + ${TRASLADOS('dolares', 'AND a.fecha<=p.fecha')} saldo,
@@ -174,6 +176,12 @@ const RUTAS = {
     return { ok: true };
   },
 
+  // El pago y el chat de quien lo hizo.
+  'GET cruce': (env, u, p) => cruces.ver(env, p.get('documento')),
+  'GET chats': (env, u, p) => cruces.buscar(env, p.get('q')),
+  'POST cruzar': async (env, u, p, b) => { const r = await cruces.cruzar(env, u, b); await subir(env).run(); return r; },
+  'POST descruzar': async (env, u, p, b) => { const r = await cruces.descruzar(env, u, b); await subir(env).run(); return r; },
+
   'GET ajustes': async (env) => {
     const [personas, nube] = await env.DB.batch([
       env.DB.prepare('SELECT usuario, nombre, via, clave IS NOT NULL lista FROM personas'),
@@ -191,7 +199,11 @@ async function atender(req, env) {
   const url = new URL(req.url), clave = req.method + ' ' + url.pathname.replace(/^\/api\//, '');
   const cuerpo = req.method === 'POST' ? await req.json().catch(() => null) || {} : {};
   if (Object.hasOwn(ABIERTAS, clave)) return ABIERTAS[clave](env, cuerpo);
-  if (clave === 'POST leido') return leido(env, req, cuerpo, (cajas) => cajas.length && env.DB.batch([...cajas.flatMap((c) => unir(env, c)), subir(env)]));
+  if (clave === 'POST leido') return leido(env, req, cuerpo, async (cajas) => {
+    if (!cajas.length) return;
+    await env.DB.batch([...cajas.flatMap((c) => unir(env, c)), subir(env)]);
+    await cruces.revisar(env).catch((e) => console.error('cruces', e.message));
+  });
   if (clave === 'POST salir') { await acceso.salir(env, req); return { ok: true }; }
   exigir(Object.hasOwn(RUTAS, clave), 404, 'No existe.');
   return RUTAS[clave](env, await acceso.quien(env, req), url.searchParams, cuerpo);

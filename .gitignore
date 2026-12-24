@@ -6,3 +6,6 @@ node_modules/
 .prueba/
 wrangler.prueba.jsonc
 crm-whatsapp/.env
+prueba.jsonc
+prueba-crm.jsonc
+llave.txt

@@ -4,7 +4,7 @@
 import { createHash, createCipheriv, pbkdf2Sync, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { spawn, execSync } from 'node:child_process';
-import { writeFileSync, rmSync, readdirSync } from 'node:fs';
+import { writeFileSync, rmSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
@@ -77,9 +77,13 @@ const falso = createServer((q, r) => { if (q.url === '/api/toca') { const s = SE
   r.writeHead(200, { 'access-control-allow-origin': '*' }); r.end(JSON.stringify(mapa)); }).listen(8796);
 rmSync(aqui + '.wrangler', { recursive: true, force: true });
 writeFileSync(aqui + '.dev.vars', `SECRETO=prueba\nORIGEN=${process.env.ORIGEN || 'http://localhost:8791'}\nLLAVES_URL=http://127.0.0.1:8796/llaves.json\nCRM_URL=http://127.0.0.1:8796\n`);
-execSync(`${W} d1 migrations apply aurita-conciliacion --local`, { cwd: aqui, stdio: 'ignore', env: { ...process.env, CI: '1' } });
-const srv = spawn(`${W} dev --port 8795 --ip 127.0.0.1`, { cwd: aqui, shell: true, stdio: 'ignore' });
-const fin = (c) => { falso.close(); if (process.platform === 'win32') { try { execSync(`taskkill /pid ${srv.pid} /t /f`, { stdio: 'ignore' }); } catch {} } else srv.kill(); rmSync(aqui + '.dev.vars', { force: true }); process.exit(c); };
+// El CRM de verdad, con su propia base, para probar el cruce de punta a punta. Va sin la IA ni sus otros servidores.
+const CONF = '-c prueba.jsonc', CRM = '-c prueba-crm.jsonc';
+writeFileSync(aqui + 'prueba.jsonc', readFileSync(aqui + 'wrangler.jsonc', 'utf8').replace('PENDIENTE', 'conciliacion'));
+writeFileSync(aqui + 'prueba-crm.jsonc', JSON.stringify({ name: 'aurita-crm', main: '../crm-servidor/src/index.js', compatibility_date: '2026-12-01', d1_databases: [{ binding: 'DB', database_name: 'aurita-crm', database_id: 'crm', migrations_dir: '../crm-servidor/migraciones' }] }));
+for (const [b, c] of [['aurita-conciliacion', CONF], ['aurita-crm', CRM]]) execSync(`${W} d1 migrations apply ${b} --local ${c}`, { cwd: aqui, stdio: 'ignore', env: { ...process.env, CI: '1' } });
+const srv = spawn(`${W} dev ${CONF} ${CRM} --port 8795 --ip 127.0.0.1`, { cwd: aqui, shell: true, stdio: 'ignore' });
+const fin = (c) => { falso.close(); if (process.platform === 'win32') { try { execSync(`taskkill /pid ${srv.pid} /t /f`, { stdio: 'ignore' }); } catch {} } else srv.kill(); for (const x of ['.dev.vars', 'prueba.jsonc', 'prueba-crm.jsonc']) rmSync(aqui + x, { force: true }); process.exit(c); };
 for (let i = 0; i < 120; i++) { try { await fetch(S); break; } catch { await new Promise((r) => setTimeout(r, 500)); } }
 const api = async (ruta, llave, cuerpo) => {
   const r = await fetch(S + '/api/' + ruta, { method: cuerpo ? 'POST' : 'GET', headers: { ...(llave && { authorization: 'Bearer ' + llave }), 'content-type': 'application/json' }, body: cuerpo && JSON.stringify(cuerpo) });
@@ -134,7 +138,9 @@ try {
   const cajas = [{ id: 51, nombre: 'SURAMERICANA BANESCO 6727', saldo: 1694.71, orden: 20 }, { id: 49, nombre: 'CAJA USDT', saldo: 8094.04, orden: 3 }, { id: 44, nombre: 'CAJA USD', saldo: 599, orden: 1 }, { id: 50, nombre: 'CAJA ZELLE', saldo: 0, orden: 4 }];
   // Deja en la base de prueba los movimientos de una caja, como si ya se hubieran leído.
   const carpeta = aqui + '.wrangler/state/v3/d1/miniflare-D1DatabaseObject/';
-  const bd = new DatabaseSync(carpeta + readdirSync(carpeta).find((x) => /^[0-9a-f]{64}\.sqlite$/.test(x)), { timeout: 5000 });
+  const bases = readdirSync(carpeta).filter((x) => /^[0-9a-f]{64}\.sqlite$/.test(x)).map((x) => new DatabaseSync(carpeta + x, { timeout: 5000 }));
+  const con = (tabla) => bases.find((b) => b.prepare('SELECT 1 FROM sqlite_master WHERE name=?').get(tabla));
+  const bd = con('cuadres'), crmBd = con('conversaciones');
   const falsa = { DB: { prepare: (q) => ({ bind: (...x) => bd.prepare(q).run(...x) }) } };
   const enviar = async (f, caja = 51) => {
     bd.exec('BEGIN IMMEDIATE');
@@ -209,7 +215,7 @@ try {
   ok((await api('entrar', '', { usuario: 'gabriela', clave: 'x' })).e === 429, 'muchos intentos se frenan');
 
   /* ---------- lectura por la API ---------- */
-  const sql = (x) => execSync(`${W} d1 execute aurita-conciliacion --local --json --command "${x}"`, { cwd: aqui, encoding: 'utf8', env: { ...process.env, CI: '1' } });
+  const sql = (x) => execSync(`${W} d1 execute aurita-conciliacion ${CONF} --local --json --command "${x}"`, { cwd: aqui, encoding: 'utf8', env: { ...process.env, CI: '1' } });
   sql(`INSERT INTO conectores (llave, por, creado, via) VALUES ('${createHash('sha256').update('lector').digest('hex')}', 'x', 1, 'nube')`);
   const lee = (docs, llave = 'lector') => api('leido', llave, { cupo: 60, docs }), hoja = (t, n, ...x) => ({ t, n, pdf: recibo(n, ...x) });
   const ver = async () => { const r = await api('datos?mes=2026-12', jp); return { doc: (x) => r.pos.find((y) => y.documento === x), saldo: (c) => r.cajas.find((y) => y.id === c)?.saldo, r }; };
@@ -249,6 +255,49 @@ try {
   await lee([hoja(117, 5806, '20/Dec/2026', 'SEIS', USDT, '43', '20/12/2026 GR  PAGO SEIS IT 7233    $43')]);
   y4 = await ver();
   ok(y4.r.pos.filter((x) => x.documento === 'RC 5806').length === 1 && y4.doc('RC 5806').valor === 4300, 'un recibo leído queda una sola vez');
+  /* ---------- el pago y su chat ---------- */
+  crmBd.exec(`INSERT INTO canales (id, marca, tipo, nombre, ext_id, datos, creado) VALUES (1,'italiana','whatsapp','Raúl','w1','{}',1), (2,'aura','instagram','AURA','i1','{}',1), (3,'aura','whatsapp','Apagado','w2','{}',1);
+    UPDATE canales SET activo=0 WHERE id=3;`);
+  const chat = (id, canal, nombre, telefono, estado = 'abierto') => crmBd.prepare('INSERT INTO conversaciones (id, canal_id, ext_id, nombre, telefono, estado, etapa, creado, ultimo, cambio) VALUES (?,?,?,?,?,?,?,1,?,1)').run(id, canal, 'x' + id, nombre, telefono, estado, 'Lead entrante', id);
+  chat(1, 1, 'Marta Cecília Rondón', '+584140000001'); chat(2, 2, 'marta rondon', ''); chat(3, 1, 'Marta Solís', '+584140000003'); chat(4, 1, 'Pedro Pérez', '+584167777777', 'perdido'); chat(5, 3, 'Marta Rondon', '');
+  crmBd.exec(`INSERT INTO notas (de, ref, autor, texto, auto, fecha) VALUES ('lead',1,'x','Etapa: Lead entrante · Estado: perdido',1,1), ('lead',1,'x','me dijo Estado: perdido',0,1);
+    INSERT INTO tarjetas (id, marca, embudo, etapa, conv_id, nombre, valor, creado, cambio) VALUES (1,'italiana','pagos','Por confirmar',1,'Marta',0,1,1);`);
+  filas.push(mov('RCBS', 5001, 'D', 60, 'MARTA CECILIA RONDON GIL', obs('YP', 'PAGO MARTA IT 8001', '7001', '1.100', 'Bs110.000,00', 'Bs1.650,00', '$100,00'), '2026-12-22'),
+    mov('RCEBC', 5002, 'D', 40, 'MARTA CECILIA RONDON GIL', obs('YP', 'PAGO MARTA EBC 1801', '7001', '1.100', 'Bs110.000,00', 'Bs1.650,00', '$100,00'), '2026-12-22'),
+    mov('RCBS', 4990, 'D', 20, 'MARTA CECILIA RONDON GIL', obs('YP', 'PAGO MARTA IT 7990', '6990', '1.100', 'Bs22.000,00', '', '$20,00'), '2026-12-10'),
+    mov('RCBS', 5003, 'D', 10, 'MARTA CECILIA RONDON GIL', obs('YP', 'PAGO MARTA IT 8001', '7003', '1.100', 'Bs11.000,00', '', '$10,00'), '2026-12-23'),
+    mov('RCBS', 5004, 'D', 5, 'ITALIANA DE FRAGANCIAS', obs('IT', 'REINTEGRO', '7004', '1.100', 'Bs5.500,00', '', '$5,00'), '2026-12-22'),
+    mov('RCBS', 5005, 'D', 5, 'ITALIANA DE FRAGANCIAS', obs('', 'PENDIENTE', '7005', '1.100', 'Bs5.500,00', '', '$5,00'), '2026-12-22'));
+  await enviar(filas);
+  const cr = async (x) => { const r = await api('datos?mes=2026-12', jp); return r.pos.find((y) => y.documento === x); };
+  const porCruzar = async () => (await api('datos?mes=2026-12', jp)).pos.filter((x) => x.por_cruzar).map((x) => x.documento).sort().join();
+  ok(await porCruzar() === 'RCBS 5001,RCBS 5003', 'pide cruzar cada pago una vez, sin lo de la empresa, lo sin identificar ni lo de antes');
+  ok((await api('cruce?documento=RCBS%205001', '')).e === 401 && (await api('cruzar', '', { documento: 'RCBS 5001', chat: 1 })).e === 401, 'sin entrar no se ve ni se cruza nada');
+  let k = await api('cruce?documento=RCEBC%205002', jp);
+  ok(!k.cruce && !k.conocido && k.chats.map((x) => x.id).join() === '1,2', 'propone los chats que se llaman parecido, sin las cuentas apagadas');
+  ok(k.pagos.length === 3 && k.pagos.find((x) => x.documento === 'RCBS 5001').usd === 10000 && k.compras === 3, 'cuenta los pagos del cliente y sus facturas sin repetir');
+  ok((await api('cruce?documento=RCBS%205005', jp)).e === 404, 'lo que no se sabe de quién es no se cruza');
+  ok((await api('chats?q=7777777', jp))[0].id === 4 && (await api('chats?q=marta%20sol', jp))[0].id === 3, 'se busca un chat por teléfono');
+  ok((await api('cruzar', ke, { documento: 'RCBS 5001', chat: 5 })).e === 409 && (await api('cruzar', ke, { documento: 'RCBS 5001' })).e === 400 && !(await cr('RCBS 5001')).chat, 'no se cruza con un chat que no existe');
+  ok((await api('cruzar', ke, { documento: 'RCEBC 5002', chat: 1 })).ok, 'Kelwin confirma el cruce');
+  ok((await cr('RCBS 5001')).chat === 'Marta Cecília Rondón' && (await cr('RCEBC 5002')).chat_por === 'Kelwin' && await porCruzar() === 'RCBS 5003', 'el pago repartido queda cruzado completo');
+  const enCrm = () => crmBd.prepare('SELECT documento, conv_id, bs, usd, confirmado>0 si, por, factura FROM pagos ORDER BY documento').all().map((x) => ({ ...x }));
+  let pg = enCrm();
+  ok(pg.length === 2 && pg[1].documento === 'RCBS 5001' && pg[1].si && pg[1].bs === 11000000 && pg[1].usd === 10000 && pg[1].por === 'Kelwin' && pg[1].factura.includes('EBC 1801') && !pg[0].si, 'al chat le llega el pago confirmado y su historial, sin lo que vino después');
+  const tarj = () => crmBd.prepare('SELECT * FROM tarjetas WHERE id=1').get();
+  ok(tarj().etapa === 'Cruzado' && tarj().recibo === 'RCBS 5001' && tarj().monto_bs === 110000 && tarj().valor === 100 && tarj().comision === 1650, 'la tarjeta del pago pasa sola a Cruzado');
+  await api('cruzar', ke, { documento: 'RCBS 5001', chat: 1 });
+  ok(crmBd.prepare("SELECT COUNT(*) n FROM notas WHERE ref=1 AND texto LIKE 'Pago confirmado: Bs 110.000,00 · ref. 7001%'").get().n === 1, 'confirmar dos veces no repite la nota');
+  k = await api('cruce?documento=RCBS%205003', jp);
+  ok(k.conocido && k.chats.length === 1 && k.chats[0].id === 1 && k.chats[0].perdidas === 1 && k.chats[0].estado === 'abierto', 'la próxima vez ya sabe cuál es su chat y cuántas se perdieron');
+  await api('cruzar', ke, { documento: 'RCBS 5001', chat: 2 });
+  ok((await cr('RCEBC 5002')).chat === 'marta rondon' && !enCrm().some((x) => x.conv_id === 1) && tarj().etapa === 'Por confirmar' && !tarj().recibo, 'si era otro chat, se pasa y el primero queda como estaba');
+  ok((await api('descruzar', ke, { documento: 'RCEBC 5002' })).ok && !(await cr('RCBS 5001')).chat && !enCrm().length && !(await api('cruce?documento=RCBS%205001', jp)).conocido, 'deshacer quita el pago del chat y lo olvida');
+  await api('cruzar', ke, { documento: 'RCBS 5004', chat: 4 });
+  ok(!(await api('cruce?documento=RCBS%205004', jp)).conocido && (await cr('RCBS 5004')).chat === 'Pedro Pérez' && enCrm().length === 1, 'de un nombre genérico no se recuerda nada');
+  await lee([{ t: 138, n: 5004, pdf: blanco }]);
+  ok(!enCrm().length && crmBd.prepare("SELECT texto FROM notas WHERE ref=4 ORDER BY id DESC").get().texto.includes('se anuló en POS Gold'), 'si POS Gold lo anula, el chat deja de decir que está pagado');
+  if (dejar) await api('cruzar', ke, { documento: 'RCBS 5001', chat: 1 });
   await api('salir', ke, {});
   ok((await api('datos?mes=2026-12', ke)).e === 401, 'salir cierra la sesión');
   if (dejar) writeFileSync(aqui + 'pruebas/llave.txt', jp);

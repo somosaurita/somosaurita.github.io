@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <title>Conciliación · Somos Aurita</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="conciliacion.css?v=2113">
+<link rel="stylesheet" href="conciliacion.css?v=2114">
 </head>
 <body>
 
@@ -31,8 +31,8 @@
     <span id="estado" role="status"></span>
     <input id="mes" type="month" aria-label="Mes">
     <button id="b-ajustes">Ajustes</button>
-    <button id="b-cuadre" class="plano">Cuadre</button>
-    <button id="b-anotar" class="principal">Anotar</button>
+    <button id="b-cuadre" class="plano">Contar cajas</button>
+    <button id="b-anotar" class="principal">Anotar movimiento</button>
   </header>
 
   <section id="saldos" aria-label="Saldos">
@@ -40,23 +40,42 @@
     <ul id="cajas"></ul>
   </section>
 
-  <section id="filtros">
-    <div id="tipos" role="group" aria-label="Tipo de movimiento"></div>
-    <select id="caja" aria-label="Caja"></select>
-    <input id="buscar" type="search" placeholder="Buscar persona, factura o referencia" aria-label="Buscar">
+  <div id="avisos"></div>
+
+  <section aria-labelledby="t-hacer">
+    <h2 id="t-hacer">Por hacer</h2>
+    <div id="hacer" role="group" aria-labelledby="t-hacer"></div>
   </section>
 
-  <dl id="totales"></dl>
-  <p id="lineas" class="num"></p>
-  <div id="lista"></div>
+  <section id="movimientos" aria-labelledby="t-mov">
+    <h2 id="t-mov">Movimientos</h2>
+    <div id="filtros">
+      <div id="tipos" role="group" aria-label="Qué movimientos ver"></div>
+      <input id="buscar" type="search" placeholder="Buscar persona, factura o referencia" aria-label="Buscar">
+      <select id="caja" aria-label="Caja"></select>
+      <select id="tipo" aria-label="Tipo de documento"></select>
+    </div>
+    <dl id="totales"></dl>
+    <p id="lineas" class="num"></p>
+    <div id="lista"></div>
+  </section>
 </main>
 
 <dialog id="d-detalle" aria-labelledby="t-detalle">
   <form id="f-detalle" method="dialog">
     <div class="fila"><h2 id="t-detalle"></h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
     <p id="cuentas"></p>
+    <section id="chat" aria-labelledby="t-chat" hidden>
+      <h3 id="t-chat">Chat del cliente</h3>
+      <p id="x-estado" role="status"></p>
+      <div id="x-busca" hidden><label for="x-q">Buscar el chat por nombre o teléfono</label><input id="x-q" type="search" autocomplete="off"></div>
+      <div id="x-chats"></div>
+      <p id="e-chat" class="error" role="alert"></p>
+      <div id="x-botones" class="botones"></div>
+      <details id="x-historial" hidden><summary></summary><p></p><ul></ul></details>
+    </section>
     <dl id="datos"></dl>
-    <div id="de-pos">
+    <details id="de-pos"><summary>Corregir o escribir una observación</summary>
       <fieldset id="tasa-tipo"><legend>Tasa</legend>
         <label><input type="radio" name="tt" value="negociada"> Negociada</label>
         <label><input type="radio" name="tt" value="personal"> Personal</label>
@@ -70,13 +89,13 @@
         <div><label for="c-com">Comisión</label><input id="c-com" inputmode="decimal" autocomplete="off"></div>
       </div>
       <label for="nota">Observación</label><textarea id="nota" rows="2" maxlength="500"></textarea>
-    </div>
+    </details>
     <div id="de-aqui">
       <label for="documento">Número en POS Gold</label>
       <input id="documento" placeholder="RCBS 4127" autocapitalize="characters" spellcheck="false">
     </div>
     <p id="e-detalle" class="error" role="alert"></p>
-    <div class="fila"><button type="button" id="b-anular" class="plano">Anular</button><button class="principal">Guardar</button></div>
+    <div class="fila" id="pie-detalle"><button type="button" id="b-anular" class="plano">Anular</button><button class="principal">Guardar</button></div>
   </form>
 </dialog>
 
@@ -119,12 +138,12 @@
 
 <dialog id="d-cuadre" aria-labelledby="t-cuadre">
   <form id="f-cuadre" method="dialog">
-    <div class="fila"><h2 id="t-cuadre">Cuadre de cajas</h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
+    <div class="fila"><h2 id="t-cuadre">Contar cajas</h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
     <p class="suave">Escribe cuánto hay de verdad en cada caja. La diferencia sale sola.</p>
     <table><thead><tr><th>Caja</th><th class="num">Sistema</th><th class="num">Hay</th><th class="num">Diferencia</th></tr></thead><tbody id="t-cajas"></tbody></table>
     <div id="cambiaria"><label for="cierre">Tasa de cierre</label><input id="cierre" inputmode="decimal" autocomplete="off"><p id="t-cambiaria" aria-live="polite"></p></div>
     <p id="e-cuadre" class="error" role="alert"></p>
-    <div class="fila"><span></span><button class="principal">Guardar cuadre</button></div>
+    <div class="fila"><span></span><button class="principal">Guardar</button></div>
   </form>
 </dialog>
 
@@ -132,7 +151,7 @@
   <div class="fila"><h2 id="t-ajustes">Ajustes</h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
   <h3>Lectura de POS Gold</h3>
   <p id="nube"></p>
-  <p class="suave">Los traslados entre cajas no salen en esa lectura: anótalos con el botón Anotar.</p>
+  <p class="suave">Los traslados entre cajas no salen en esa lectura: anótalos con «Anotar movimiento».</p>
   <h3>Quiénes entran</h3>
   <ul id="personas"></ul>
   <p id="enlace" hidden></p>
@@ -140,6 +159,6 @@
 </dialog>
 
 <script src="acceso.js?v=2112"></script>
-<script src="conciliacion.js?v=2113"></script>
+<script src="conciliacion.js?v=2114"></script>
 </body>
 </html>
