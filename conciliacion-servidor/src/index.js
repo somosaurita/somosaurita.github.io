@@ -229,6 +229,34 @@ const RUTAS = {
     const r = await env.DB.batch([mover('+'), ...listas.map((f) => { const k = Object.keys(f); return env.DB.prepare(`INSERT INTO pos (${k}) VALUES (${k.map(() => '?')}) ON CONFLICT (id) DO NOTHING`).bind(...Object.values(f)); }), mover('-'), subir(env)]);
     return { ok: true, nuevas: r.slice(1, -2).reduce((t, x) => t + x.meta.changes, 0) };
   },
+  // Lo que la API de POS Gold no entrega, tomado de su pantalla «Control de cajas»: los traslados y los centavos exactos.
+  // Se puede enviar dos veces lo mismo: un documento que ya está no vuelve a sumar.
+  'POST cuadrar': async (env, u, p, b) => {
+    exigir(u.invita, 403, 'Solo Juan Pablo o Miller pueden cuadrar las cajas.');
+    const filas = Array.isArray(b.filas) ? b.filas : [], pasos = [];
+    exigir(filas.length && filas.length <= 200, 400, 'Envía entre 1 y 200 movimientos.');
+    const cajas = new Set((await env.DB.prepare('SELECT id FROM cajas').all()).results.map((c) => c.id));
+    for (const x of filas) {
+      const doc = `${x.tipo} ${x.numero}`, valor = centavos(x.nat === 'C' ? Math.abs(x.valor) : x.valor), signo = x.nat === 'D' ? 1 : -1;
+      exigir(cajas.has(x.caja) && Number.isSafeInteger(x.id) && Object.hasOwn(SENTIDO, x.tipo) && Number.isSafeInteger(x.numero) && /^[DC]$/.test(x.nat) && fechaReal(String(x.fecha)) && entero(valor) && valor > 0, 400, `No entiendo ${doc}.`);
+      if (x.tipo === 'TRC') {
+        // El saldo en bolívares parte del cierre del 21-dic: un traslado anterior ya está contado ahí.
+        exigir(x.fecha > '2026-12-21', 400, `${doc} es anterior al 22 de diciembre.`);
+        const f = { id: `${x.caja}:${x.id}`, caja: x.caja, documento: doc, tipo: x.tipo, nat: x.nat, fecha: x.fecha, tercero: texto(x.tercero, 160), valor, ...observacion(x.obs, x.caja, x.tipo), huella: 'cuadre' }, k = Object.keys(f);
+        const falta = 'NOT EXISTS (SELECT 1 FROM pos WHERE documento=? AND caja=?)';
+        pasos.push(env.DB.prepare(`UPDATE cajas SET saldo=saldo+? WHERE id=? AND ${falta}`).bind(signo * valor, x.caja, doc, x.caja),
+          env.DB.prepare(`INSERT INTO pos (${k}) SELECT ${k.map(() => '?')} WHERE ${falta}`).bind(...Object.values(f), doc, x.caja),
+          env.DB.prepare("UPDATE anotados SET documento=? WHERE tipo='TRC' AND factura=? AND documento IS NULL AND anulado IS NULL").bind(doc, doc));
+      } else {
+        // La API redondea al entero: solo se corrigen los centavos, nunca otro monto.
+        const uno = '(SELECT COUNT(*) FROM pos WHERE documento=?1 AND caja=?2 AND nat=?3)=1 AND (SELECT ABS(valor-?4) FROM pos WHERE documento=?1 AND caja=?2) BETWEEN 1 AND 99';
+        pasos.push(env.DB.prepare(`UPDATE cajas SET saldo=saldo+?5*(?4-(SELECT valor FROM pos WHERE documento=?1 AND caja=?2)) WHERE id=?2 AND ${uno}`).bind(doc, x.caja, x.nat, valor, signo),
+          env.DB.prepare(`UPDATE pos SET valor=?4 WHERE documento=?1 AND caja=?2 AND ${uno}`).bind(doc, x.caja, x.nat, valor));
+      }
+    }
+    const r = await env.DB.batch([...pasos, subir(env)]);
+    return { ok: true, cambios: r.slice(0, -1).reduce((t, x) => t + x.meta.changes, 0) };
+  },
   'GET comparar': (env) => comparar(env),
   'POST invitar': (env, u, p, b) => { exigir(u.invita, 403, 'Solo Juan Pablo o Miller pueden invitar.'); return acceso.invitar(env, acceso.limpio(b.usuario)); },
 };

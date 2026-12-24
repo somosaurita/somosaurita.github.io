@@ -338,6 +338,17 @@ try {
   const sep = (await api('datos?mes=2026-09', jp)).pos;
   ok(sep.length === 3 && sep.find((x) => x.documento === 'RCBS 901').bolivares === 2000000 && await busca('RCBN4518') === 'RC 4518', 'los meses viejos se ven y se encuentran');
   ok(facturas('IT 4581 - 4789 · EBC 188').join() === 'IT4581,IT4789,EBC188' && facturas('4581').join() === 'IT4581' && facturas('IT 5578/5579').join() === 'IT5578,IT5579' && facturas('', 'IYC4571 ROLLO 24').join() === 'IYC4571' && !facturas('IT').length, 'separa las facturas escritas de cualquier forma');
+  const cajasDe = async () => Object.fromEntries((await api('datos?mes=2026-12', jp)).cajas.map((c) => [c.id, c])), k0 = await cajasDe();
+  const tr = { id: -7e8, tipo: 'TRC', numero: 950, fecha: '2026-12-24', tercero: 'T', obs: obs('IT', 'TRASLADO DE BOLIVARES A USDT', '9500', '1.100', 'Bs110.000,00', 'Bs300,00', '$100,00') };
+  const par = [{ ...tr, caja: 51, nat: 'C', valor: -100 }, { ...tr, id: -7e8 + 1, caja: 49, nat: 'D', valor: 100 }];
+  ok((await api('cuadrar', ke, { filas: par })).e === 403 && (await api('cuadrar', jp, { filas: [{ ...par[0], fecha: '2026-12-20' }] })).e === 400, 'cuadrar es solo de quien invita y no toca lo anterior al cierre');
+  await api('cuadrar', jp, { filas: par }); await api('cuadrar', jp, { filas: par });
+  const k1 = await cajasDe();
+  ok(k1[49].saldo === k0[49].saldo + 10000 && k1[51].saldo === k0[51].saldo - 10000 && k1[51].saldo_bs + k1[51].sin_anotar === k0[51].saldo_bs + k0[51].sin_anotar - 11030000, 'un traslado traído de POS Gold mueve las dos cajas una sola vez, y el banco también en bolívares');
+  const seis = { id: 1, caja: 49, tipo: 'RC', numero: 5806, nat: 'D', fecha: '2026-12-20', valor: 43.2 };
+  await api('cuadrar', jp, { filas: [seis] }); await api('cuadrar', jp, { filas: [seis, { ...seis, valor: 90 }] });
+  const k2 = await cajasDe();
+  ok(k2[49].saldo === k1[49].saldo + 20 && (await api('datos?mes=2026-12', jp)).pos.find((x) => x.documento === 'RC 5806').valor === 4320, 'corrige los centavos que redondea la API y nada más');
   const lista = (await busca('IT6780')).split(','), viejos = (await busca('it 4000')).split(',');
   ok(lista.join() === 'RC 5805' && viejos.join() === 'RCBS 901' && await busca('4000') === 'RCBS 901' && await busca('IT400') === '' && (await busca('IT 8001')).split(',').sort().join() === 'RCBS 5001,RCBS 5003', 'por el número de factura salen todos sus pagos, de cualquier mes');
   await api('salir', ke, {});
