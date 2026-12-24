@@ -35,7 +35,6 @@ export function edificio(escena) {
   const vert = (z0, z1, x, p) => { if (p == null) return pared(x, z0, x, z1); pared(x, z0, x, p - 1); pared(x, p + 1, x, z1); };
   const escritorio = (x, z, w = 2.3, tapa = CLARO, pata = TINTA) => M(caja(w, 0.08, 1, tapa, x, 0.74, z), caja(0.08, 0.72, 0.9, pata, x - w / 2 + 0.1, 0.36, z), caja(0.08, 0.72, 0.9, pata, x + w / 2 - 0.1, 0.36, z));
   const pantalla = (x, z, w = 0.8) => M(caja(w, 0.5, 0.05, '#1c1a18', x, 1.12, z + 0.15), caja(0.1, 0.14, 0.1, TINTA, x, 0.83, z + 0.15));
-  const silla = (x, z, c = TINTA, alto = 0.7) => M(caja(0.62, 0.1, 0.6, c, x, 0.44, z), caja(0.62, alto, 0.1, c, x, 0.5 + alto / 2, z - 0.32), cil(0.05, 0.05, 0.4, '#1c1a18', x, 0.22, z));
   const frasco = (x, y, z, c) => M(caja(0.17, 0.24, 0.11, c, x, y + 0.12, z), cil(0.035, 0.035, 0.09, '#c9a45c', x, y + 0.29, z, 6));
   const tonos = ['#e7a7b0', '#b9a3d6', '#9cc3d9', '#f1c98b', '#a9cfa4', '#e08c74'];
   const estante = (x, z, w = 2.4) => { for (const y of [0.42, 1, 1.58]) M(caja(w, 0.08, 0.45, MADERA, x, y, z)); M(caja(0.08, 1.62, 0.45, '#9a7049', x - w / 2, 0.81, z), caja(0.08, 1.62, 0.45, '#9a7049', x + w / 2, 0.81, z)); for (let f = 0; f < 3; f++) for (let i = 0, n = Math.floor(w / 0.34); i < n; i++) frasco(x - w / 2 + 0.22 + i * 0.33, 0.46 + f * 0.58, z + 0.04, tonos[(i + f * 2) % 6]); };
@@ -74,24 +73,24 @@ export function edificio(escena) {
   }
   // Escritorios de los asesores
   for (const [m, a] of Object.entries(ALAS)) {
-    a.equipo.forEach((u, i) => { const x = puesto(m, i); escritorio(x, -8.6, 2); pantalla(x + 0.3, -8.6); M(caja(0.55, 0.02, 0.2, '#8f7f6d', x, 0.79, -8.85), cil(0.06, 0.05, 0.12, a.color, x - 0.7, 0.84, -8.6), cil(0.75, 0.75, 0.05, a.color, x + 1.75, 0.03, -9, 28)); silla(x, -9.7); });
+    a.equipo.forEach((u, i) => { const x = puesto(m, i); escritorio(x, -8.6, 2); pantalla(x - 0.45, -8.6, 0.7); M(caja(0.55, 0.02, 0.2, '#8f7f6d', x - 0.45, 0.79, -8.9), cil(0.06, 0.05, 0.12, a.color, x + 0.75, 0.84, -8.6), cil(1, 1, 0.05, a.color, x, 0.03, -10, 32)); });
     planta(a.s * 26, -11, 1.1); planta(a.s * 26, -5.6, 0.9);
   }
   // Misael: supervisor, con una puerta hacia cada ala de asesores
   const ms = DESPACHOS.misael, ux = DESPACHOS.juanpablo, jf = DESPACHOS.miller;
   horiz(-5, 5, -4.6, -3); vert(-11.6, -4.6, -5, -7); vert(-11.6, -4.6, 5, -7);
-  escritorio(ms.puesto[0], -9.1, 2.6, MADERA); pantalla(ms.puesto[0] - 0.4, -9.1); pantalla(ms.puesto[0] + 0.5, -9.1); silla(...ms.puesto);
+  escritorio(ms.puesto[0], -9.1, 2.6, MADERA); pantalla(ms.puesto[0] - 0.4, -9.1); pantalla(ms.puesto[0] + 0.5, -9.1);
   M(caja(3.2, 1.3, 0.08, CLARO, -2.6, 1.5, -11.8)); tonos.forEach((c, i) => M(caja(0.32, 0.3 + (i % 3) * 0.25, 0.04, c, -3.8 + i * 0.48, 1.05 + (0.3 + (i % 3) * 0.25) / 2, -11.74))); planta(4.4, -11, 0.9);
   // Juan Pablo: estudio de UX en el centro, con puertas a los cuatro lados
   horiz(-5, 5, -3.6, -3); horiz(-5, 5, 4.4, -3); vert(-3.6, 4.4, -5, 1.2); vert(-3.6, 4.4, 5, 1.2);
-  escritorio(ux.puesto[0], -1.1, 3); M(caja(1.5, 0.62, 0.05, '#1c1a18', ux.puesto[0], 1.18, -0.95), caja(0.1, 0.14, 0.1, TINTA, ux.puesto[0], 0.83, -0.95), caja(0.5, 0.03, 0.36, '#57514a', ux.puesto[0] + 1, 0.8, -1.2)); silla(...ux.puesto, '#d98f68', 0.8);
+  escritorio(ux.puesto[0], -1.1, 3); M(caja(1.5, 0.62, 0.05, '#1c1a18', ux.puesto[0], 1.18, -0.95), caja(0.1, 0.14, 0.1, TINTA, ux.puesto[0], 0.83, -0.95), caja(0.5, 0.03, 0.36, '#57514a', ux.puesto[0] + 1, 0.8, -1.2));
   M(caja(2.8, 0.08, 1.3, CLARO, 2.4, 0.8, 3.1), caja(0.08, 0.78, 1.1, MADERA, 1.2, 0.39, 3.1), caja(0.08, 0.78, 1.1, MADERA, 3.6, 0.39, 3.1)); tonos.forEach((c, i) => M(caja(0.36, 0.02, 0.5, c, 1.4 + i * 0.4, 0.85, 3 + (i % 2) * 0.2, i * 0.2)));
   M(caja(0.1, 1.5, 2.4, CLARO, -4.8, 1.1, -1.7)); tonos.forEach((c, i) => M(caja(0.04, 0.36, 0.36, c, -4.72, 0.75 + (i % 3) * 0.45, -2.3 + Math.floor(i / 3) * 1)));
   planta(4.4, -3, 0.8);
   // Miller: oficina de jefe
   horiz(-5, 5, 5.4, -3); horiz(-5, 5, 13.8); vert(5.4, 13.8, -5); vert(5.4, 13.8, 5);
   M(caja(7.4, 0.02, 5.4, '#7a4a3a', 0.6, 0.06, 9.6), caja(6.9, 0.02, 4.9, '#8d5a47', 0.6, 0.065, 9.6));
-  escritorio(jf.puesto[0], 8, 3.4, '#6b4630', '#54361f'); M(caja(3.2, 0.62, 0.08, '#54361f', jf.puesto[0], 0.4, 8.4)); pantalla(jf.puesto[0] + 0.9, 8, 0.9); M(cil(0.05, 0.07, 0.3, '#c9a45c', jf.puesto[0] - 1.2, 0.93, 8), bola(0.14, '#f1c98b', jf.puesto[0] - 1.2, 1.15, 8, 0.7)); silla(...jf.puesto, '#1c1a18', 1.05);
+  escritorio(jf.puesto[0], 8, 3.4, '#6b4630', '#54361f'); M(caja(3.2, 0.62, 0.08, '#54361f', jf.puesto[0], 0.4, 8.4)); pantalla(jf.puesto[0] + 0.9, 8, 0.9); M(cil(0.05, 0.07, 0.3, '#c9a45c', jf.puesto[0] - 1.2, 0.93, 8), bola(0.14, '#f1c98b', jf.puesto[0] - 1.2, 1.15, 8, 0.7));
   sofa(-3.9, 10.4, 2.6, '#54361f', Math.PI / 2); mesa(-2.2, 10.6); sofa(1, 12.9, 2.8, '#54361f', Math.PI); planta(4.3, 13, 1.3); planta(-4.3, 13, 1.1);
   M(caja(0.5, 0.9, 0.5, '#54361f', 4.4, 0.45, 6.1), cil(0.09, 0.05, 0.12, '#c9a45c', 4.4, 0.96, 6.1), cil(0.17, 0.08, 0.26, '#e3bf6b', 4.4, 1.15, 6.1));
   const m = new THREE.Mesh(unir(fijo), mate); m.castShadow = m.receiveShadow = true; escena.add(m, new THREE.Mesh(unir(cristal), vidrio));

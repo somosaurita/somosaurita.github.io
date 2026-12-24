@@ -17,9 +17,9 @@ for (const [marca, a] of Object.entries(ALAS)) for (const t of TIPOS) SALAS.push
   ? { ...t, marca, k: marca + '.jardin', x: a.s * 16.6, z: 14, w: 19.4, d: 3.9 }
   : { ...t, marca, k: marca + '.' + t.id, x: a.s * (10 + t.c * 6.6), z: t.f ? 8 : -0.2, w: 6.2, d: 6.2 });
 export const DESPACHOS = {
-  misael: { n: 'Misael', cargo: 'Supervisor', x: 0, z: -8.1, w: 10, d: 7, piso: '#dfd3c0', puesto: [0.6, -10.2], bicho: [2.9, -9], nodo: 'misael' },
-  juanpablo: { n: 'Juan Pablo', cargo: 'UX', x: 0, z: 0.4, w: 10, d: 8, piso: '#f7dccb', puesto: [1.4, -2.2], bicho: [3.5, -0.7], nodo: 'ux' },
-  miller: { n: 'Miller', cargo: 'Jefe', x: 0, z: 9.6, w: 10, d: 8.4, piso: '#cbb79c', puesto: [1, 6.7], bicho: [3.6, 8], nodo: 'miller' },
+  misael: { n: 'Misael', cargo: 'Supervisor', x: 0, z: -8.1, w: 10, d: 7, piso: '#dfd3c0', puesto: [0.6, -10.5], sale: [-1.7, -10.2], nodo: 'misael' },
+  juanpablo: { n: 'Juan Pablo', cargo: 'UX', x: 0, z: 0.4, w: 10, d: 8, piso: '#f7dccb', puesto: [1.4, -2.5], sale: [-1.1, -2.3], nodo: 'ux' },
+  miller: { n: 'Miller', cargo: 'Jefe', x: 0, z: 9.6, w: 10, d: 8.4, piso: '#cbb79c', puesto: [1, 6.5], sale: [-1.7, 6.6], nodo: 'miller' },
 };
 export const puesto = (marca, i) => { const a = ALAS[marca], p = 19.4 / a.equipo.length; return a.s * (6.9 + p * (i + 0.5)); };
 
