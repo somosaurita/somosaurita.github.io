@@ -1,0 +1,15 @@
+{
+  "name": "aurita-oficina",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "durable_objects": { "bindings": [{ "name": "OFICINA", "class_name": "Oficina" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Oficina"] }],
+  // Dice de quién es la sesión. Aquí no se guardan claves.
+  "services": [{ "binding": "CRM", "service": "aurita-crm", "entrypoint": "ParaOficina" }],
+  "keep_vars": true,
+  // PRUEBA: mientras se prueba, solo entran ellos. Vacío = todo el equipo.
+  "vars": { "ORIGEN": "https://somosaurita.github.io", "PRUEBA": "juanpablo,miller,misael" }
+  // Secretos que pone Juan Pablo en Cloudflare, para cuando un internet no deja hablar directo: TURN_ID y TURN_CLAVE.
+}

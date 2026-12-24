@@ -1,0 +1,40 @@
+// Comprueba sin internet quién ve y quién oye a quién: node pruebas/probar.mjs
+import { Sala } from '../src/sala.js';
+let n = 0, mal = 0; const ok = (c, t) => { n++; if (!c) mal++; console.log((c ? 'bien  ' : 'MAL   ') + t); };
+const PERSONAS = { a: ['raul', ['aura']], b: ['yerson', ['italiana']], c: ['lucia', ['aura', 'italiana']], d: ['juanpablo', ['aura', 'italiana']], e: ['miller', ['aura', 'italiana']], f: ['reyner', ['aura']] };
+const soc = [], P = new Map();
+const hacer = (prueba = []) => new Sala({ prueba, todos: () => soc.filter((s) => s.abierto), quien: async (l) => { const x = PERSONAS[l[0]]; return x && l.length === 64 ? { usuario: x[0], nombre: x[0], marcas: x[1] } : null; }, hielo: async () => [], pases: { crear: (h, c, v) => P.set(h, { creo: c, vence: v }), ver: (h) => { const x = P.get(h); return x && x.vence > Date.now() ? x : undefined; }, borrar: () => P.clear(), hay: () => P.size } });
+let S = hacer();
+const nuevo = () => { const s = { abierto: true, l: [], a: null, send: (m) => s.l.push(JSON.parse(m)), close: () => { s.abierto = false; }, serializeAttachment: (x) => { s.a = structuredClone(x); }, deserializeAttachment: () => structuredClone(s.a), di: (o) => S.llega(s, JSON.stringify(o)), saca: () => s.l.splice(0), id: () => s.a.id }; soc.push(s); return s; };
+const entra = async (k, x, z) => { const s = nuevo(); await s.di({ t: 'hola', llave: k.repeat(64), bicho: { m: 3, ev: 1, w: { ca: 'gorra', malo: 'x', gl: '<b>' }, n: 'secreto' } }); if (x != null) await s.di({ t: 'entrar', x, z }); return s; };
+const oye = async (a, b) => { b.saca(); await a.di({ t: 'senal', a: b.id(), d: 1 }); return b.saca().some((m) => m.t === 'senal'); };
+
+const raul = await entra('a', -10, -5), yer = await entra('b', 10, -5), luc = await entra('c', -11, -5), jp = await entra('d', 0, 0);
+ok(raul.l.some((m) => m.t === 'yo') && jp.l.find((m) => m.t === 'dentro').gente.length === 3, 'quien entra ve a los que ya están');
+ok(!yer.l.some((m) => JSON.stringify(m).includes('raul')) && !raul.l.some((m) => JSON.stringify(m).includes('yerson')), 'AURA e Italiana no se ven');
+ok(!JSON.stringify(jp.l).includes('secreto') && !JSON.stringify(jp.l).includes('<b>') && !JSON.stringify(jp.l).includes('malo'), 'del GangaBeast solo pasa el dibujo');
+ok(await oye(raul, luc) && !(await oye(raul, jp)) && !(await oye(raul, yer)), 'cerca se oyen; desde afuera de una oficina no; otra marca tampoco');
+await raul.di({ t: 'ir', x: -20, z: 5 }); ok(!(await oye(raul, luc)), 'al alejarse dejan de oírse');
+await raul.di({ t: 'ir', x: 1, z: 1 }); ok(await oye(raul, jp) && await oye(jp, raul) && !(await oye(luc, raul)), 'dentro de la oficina de Juan Pablo solo se oyen los de adentro');
+jp.saca(); await raul.di({ t: 'habla', on: true }); ok(!jp.saca().length, 'con el micrófono apagado nadie sale hablando');
+await raul.di({ t: 'mic', on: true }); await raul.di({ t: 'habla', on: true }); ok(jp.saca().map((m) => m.t).join() === 'mic,habla', 'se ve quién prendió el micrófono y quién habla');
+const mil = await entra('e'); jp.saca(); ok(mil.l[0].gente.length === 4 && !jp.saca().length, 'quien solo mira no aparece en la oficina');
+const raul2 = await entra('a', -9, -5); ok(raul.l.some((m) => m.t === 'otra') && jp.saca().filter((m) => m.t === 'sale' || m.t === 'entra').map((m) => m.t).join() === 'sale,entra', 'la misma persona en otro aparato: sale del primero');
+const nadie = nuevo(); await nadie.di({ t: 'hola', llave: 'z'.repeat(64) }); await nadie.di({ t: 'hola', llave: '9'.repeat(64) }); await nadie.di({ t: 'entrar', x: 0, z: 0 }); ok(nadie.l.every((m) => m.t === 'no') && nadie.l.length === 2, 'sin sesión no entra');
+
+await raul2.di({ t: 'pase' }); ok(!raul2.saca().some((m) => m.t === 'pase'), 'un asesor no crea enlaces');
+jp.saca(); await jp.di({ t: 'pase' }); const cod = jp.saca().find((m) => m.t === 'pase').codigo; ok(/^[0-9a-f]{32}$/.test(cod) && ![...P.keys()].includes(cod), 'Juan Pablo crea el enlace y solo se guarda su huella');
+const falso = nuevo(); await falso.di({ t: 'hola', pase: 'f'.repeat(32), nombre: 'X' }); ok(falso.l[0].motivo === 'pase', 'un enlace inventado no sirve');
+const ana = nuevo(); await ana.di({ t: 'hola', pase: cod, nombre: ' Ana <i> Prueba ' }); ok(ana.saca().map((m) => m.t).join() === 'espera' && jp.saca().some((m) => m.t === 'toca' && m.nombre === 'Ana i Prueba') && !raul2.saca().some((m) => m.t === 'toca'), 'el invitado espera y solo los jefes reciben el aviso');
+await ana.di({ t: 'entrar', x: 0, z: 0 }); await ana.di({ t: 'ir', x: 0, z: 20 }); await ana.di({ t: 'admitir', id: ana.id(), si: true }); ok(ana.a.espera && !ana.a.dentro && !ana.saca().length, 'no puede entrar solo ni admitirse');
+await jp.di({ t: 'admitir', id: ana.id(), si: true }); let y = ana.saca().find((m) => m.t === 'yo'); ok(y && y.gente.length === 0, 'al pasar, no ve a nadie del resto de la oficina');
+await jp.di({ t: 'ir', x: 0, z: 19 }); ok(ana.saca().some((m) => m.t === 'entra' && m.p.u === 'juanpablo') && await oye(jp, ana) && await oye(ana, jp), 'en la sala se ven y se oyen');
+await ana.di({ t: 'ir', x: 0, z: 0 }); ok(ana.a.z > 15, 'el invitado no sale de la sala'); await ana.di({ t: 'ir', x: 1, z: 20 }); ok(ana.a.x === 1, 'dentro de la sala sí se mueve');
+await jp.di({ t: 'ir', x: 0, z: 10 }); ok(ana.saca().some((m) => m.t === 'sale') && !(await oye(jp, ana)), 'si Juan Pablo sale, el invitado deja de verlo y de oírlo');
+const eva = nuevo(); await eva.di({ t: 'hola', pase: cod, nombre: 'Eva' }); await mil.di({ t: 'admitir', id: eva.id(), si: false }); ok(!eva.abierto && eva.l.at(-1).t === 'adios', 'se puede decir que no');
+await jp.di({ t: 'sinpases' }); ok(!ana.abierto && !P.size, 'al cerrar la reunión salen los invitados y el enlace muere');
+const tarde = nuevo(); await tarde.di({ t: 'hola', pase: cod, nombre: 'Ana' }); ok(tarde.l[0].motivo === 'pase', 'el enlace viejo ya no abre');
+S.sale(raul2); ok(jp.saca().some((m) => m.t === 'sale'), 'si se cierra la página, sale de la oficina');
+for (const m of ['{', 'null', '5', '{"t":"ir","x":"a"}', '{"t":"senal"}', '{"t":"ir","x":1e999,"z":0}']) await S.llega(jp, m); ok(jp.abierto, 'lo mal escrito no tumba nada');
+S = hacer(['juanpablo']); const ry = await entra('f'), jp2 = await entra('d'); ok(ry.l[0].motivo === 'prueba' && jp2.l[0].t === 'yo', 'en prueba solo entran los elegidos');
+console.log(n - mal + ' de ' + n + ' bien'); process.exit(mal ? 1 : 0);

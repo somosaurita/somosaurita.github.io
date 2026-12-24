@@ -1,0 +1,36 @@
+name: Publicar oficina en vivo
+
+# Sube voz-servidor/ a Cloudflare: posiciones, saludo de voz e invitados.
+on:
+  push:
+    branches: [main]
+    paths: ['voz-servidor/**', 'oficina/fuente/zonas.js', '.github/workflows/voz.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: voz
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: voz-servidor
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Probar
+        run: node pruebas/probar.mjs
+      - name: Publicar
+        run: npx --yes wrangler@4.176.0 deploy
