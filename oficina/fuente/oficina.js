@@ -113,7 +113,7 @@ function aplicar(m, r, primero) {
 const carteles = [];
 const cartel = (x, z, clase, ir, y = 0) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'cartel ' + clase; b.onclick = ir; $('capas').append(b); const k = { b, x, y, z }; carteles.push(k); return k; };
 for (const s of SALAS) s.cartel = cartel(s.x, s.id === 'jardin' ? s.z + 1.9 : s.z + (s.f ? -1.7 : 2.7), 'sala', () => enfocar(s.x, s.z, 3.4));
-for (const [u, d] of Object.entries(DESPACHOS)) { const k = cartel(d.x, d.z + d.d / 2 - 0.2, 'jefe', () => enfocar(d.x, d.z, 2.8)); k.b.innerHTML = `<span>${d.cargo === 'UX' ? 'Estudio UX' : d.cargo}</span> <b>${NOMBRES[u]}</b>`; }
+for (const [u, d] of Object.entries(DESPACHOS)) { const k = cartel(d.x - 0.6, d.z + d.d / 2 - 2.1, 'jefe', () => enfocar(d.x, d.z, 2.8)); k.b.innerHTML = `<span>${d.cargo === 'UX' ? 'Estudio UX' : d.cargo}</span> <b>${NOMBRES[u]}</b>`; }
 for (const [m, a] of Object.entries(ALAS)) { const k = cartel(a.s > 0 ? 11.5 : -16.6, -11.9, 'ala', () => vista(m), 3.4); k.b.textContent = a.n; }
 function pintar() {
   for (const s of SALAS) if (info[s.marca]) { const n = info[s.marca].total[s.id]; s.cartel.b.innerHTML = `<i style="background:${s.piso}"></i><span>${s.n}</span> <b>${n.toLocaleString('es-VE')}</b>`; }
