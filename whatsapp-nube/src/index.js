@@ -540,6 +540,14 @@ export class Numeros extends DurableObject {
   }
 
   /** Solo se le responde a quien escribió primero. */
+  /** Pregunta a WhatsApp si ese teléfono tiene cuenta. No le escribe. */
+  async existe(nombre, telefono) {
+    const v = this.sesion(nombre) && this.vivos.get(nombre);
+    if (v?.estado !== 'CONECTADO') return { error: 'El número no está conectado.' };
+    const r = await v.sock.onWhatsApp(telefono + '@s.whatsapp.net').catch(() => null);
+    return r ? { numberExists: r.some((x) => x.exists) } : { error: 'WhatsApp no contestó. Intenta otra vez.' };
+  }
+
   async responder(nombre, contacto, texto, foto) {
     const v = this.sesion(nombre) && this.vivos.get(nombre);
     if (!v || v.estado !== 'CONECTADO') return { error: 'El número no está conectado.' };
@@ -587,6 +595,10 @@ export class ParaElCrm extends WorkerEntrypoint {
     if (a === 'sessions' && !b && m === 'POST') {
       const { name, config } = await req.json(), r = await n.agregar(name, 'crm', config.webhooks[0].hmac.key);
       return r.error ? di(r, 409) : di({ name, status: 'STARTING' }, 201);
+    }
+    if (a === 'contacts' && b === 'check-exists' && m === 'GET') {
+      const q = new URL(req.url).searchParams, r = await n.existe(q.get('session'), String(q.get('phone')).replace(/\D/g, ''));
+      return di(r, r.error ? 503 : 200);
     }
     if (a === 'sendText' && m === 'POST') {
       const { session, chatId, text } = await req.json(), r = await n.responder(session, String(chatId).replace(/@c\.us$/, '@s.whatsapp.net'), String(text));

@@ -39,6 +39,7 @@ try {
   for (let i = 3; i <= 10; i++) entran += (await alta('aura_' + i)).e === 201;
   ok(entran === 8 && (await alta('aura_11')).e === 409, 'acepta diez números y avisa cuando no caben más números');
   ok((await crm('POST', '/api/sendText', { session: 'aura_1', chatId: '1@c.us', text: 'x' })).e === 503, 'el CRM no envía sin teléfono vinculado');
+  ok((await crm('GET', '/api/contacts/check-exists?session=aura_1&phone=584120000000')).e === 503, 'sin teléfono vinculado no puede decir si un número tiene WhatsApp');
   ok((await crm('DELETE', '/api/sessions/aura_1')).e === 200 && (await crm('GET', '/api/sessions/aura_1')).e === 404, 'el CRM quita un número');
   ok((await fetch(S + '/renovar')).status === 200, 'se le puede pedir que tome la versión nueva');
 } catch (e) { fallas++; console.log('FALLA ' + e.stack); }
