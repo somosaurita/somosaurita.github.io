@@ -423,6 +423,11 @@ async function atender(req, env, ctx) {
   return Response.json(await (soloAdmin ? ADMIN : RUTAS)[clave](env, u, url.searchParams, cuerpo, url.origin));
 }
 
+/** Puerta de la oficina en vivo. Sin dirección pública: solo dice de quién es una sesión. */
+export class ParaOficina extends WorkerEntrypoint {
+  async quien(llave) { const u = await acceso.persona(this.env, await sha256(String(llave))); return u && { usuario: u.usuario, nombre: u.nombre, marcas: u.marcas }; }
+}
+
 /** Puerta de Informes. Sin dirección pública: solo la usa aurita-informes, que ya comprobó quién pregunta. */
 export class ParaInformes extends WorkerEntrypoint {
   atencion(marca, desde, hasta) { return informes.atencion(this.env, marca, desde, hasta); }
