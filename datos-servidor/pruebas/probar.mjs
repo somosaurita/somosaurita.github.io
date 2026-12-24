@@ -6,6 +6,7 @@ import almacen from '../src/almacen.js';
 import { catalogo } from '../src/catalogo.js';
 import { pedidos as paraRutas } from '../src/pedidos.js';
 import { informes } from '../src/informes.js';
+import { oficina } from '../src/oficina.js';
 import aura from '../marcas/aura.js';
 import italiana from '../marcas/italiana.js';
 let n = 0, mal = 0;
@@ -47,6 +48,13 @@ for (const [m, crear, llaves] of [['aura', aura, { HH_PANEL: 'clave2', HH_EQUIPO
   const antes = pedidos.length; await pide('datos'); ok(pedidos.length === antes, m + ': la segunda vez sale de la copia guardada');
   for (const [a, o] of [['vivo', { u: 'juanpablo' }], ['tareas', { u: 'juanpablo', op: 'ver' }], ['uso', { u: 'juanpablo' }], ['beast', { u: 'juanpablo' }], ['prod', {}], ['cuota', {}], ['ventas', { u: 'juanpablo', v: 'LY', m: '2026-12' }], ['desp', { u: 'juanpablo', op: 'ver' }]].concat(m === 'aura' ? [['logi', { u: 'juanpablo', op: 'ver' }]] : [['inv', {}], ['control', {}]])) {
     const r = await pide(a, o); const s = JSON.stringify(r); ok(r && !/is not|undefined|Promise|await|null \(/.test(r.error || ''), m + ' · ' + a + ': ' + s.slice(0, 90)); ok(!s.includes('{"it":{}') , m + ' · ' + a + ' no deja nada a medias'); }
+  // Oficina 3D: cada quien ve los GangaBeast de su marca y solo su propio porcentaje.
+  const ofi = async (u, t = 'clave2') => { x.reiniciar(); return oficina(m, { t, u }, (q) => x.manejar(q)); };
+  const uno = m === 'aura' ? 'raul' : 'yerson', otro = m === 'aura' ? 'yerson' : 'raul', o1 = await ofi(uno), o2 = await ofi('misael'), o3 = await ofi('Lucía');
+  ok(o1.ok && o1.todos.filter((q) => 'pct' in q).map((q) => q.u).join() === uno && !o1.todos.some((q) => q.u === otro) && (m === 'aura') === o1.todos.some((q) => q.u === 'thomas'), m + ': en la oficina cada asesor ve su marca y solo su porcentaje' + (o1.error || ''));
+  ok(o2.ok && o2.todos.every((q) => 'pct' in q) && !/"(v|meta|saldo)"/.test(JSON.stringify([o1, o2])), m + ': los supremos ven todos los porcentajes, sin montos');
+  ok(o3.ok && o3.todos.some((q) => q.u === 'lucia' && 'pct' in q), m + ': Lucía entra a las dos marcas');
+  ok(!(await ofi(uno, 'mala')).ok && !(await ofi(otro)).ok && !(await ofi('nadie')).ok, m + ': sin llave o de la otra marca, la oficina no contesta');
   const wix = async (u) => Response.json(u.includes('token') ? { access_token: 'x' } : { products: [{ name: 'Splash inventado', actualPriceRange: { minValue: { amount: '4.50' } }, inventory: { availabilityStatus: 'IN_STOCK' } }] });
   const cat = await catalogo(m, G, wix), cae = await catalogo(m, G, async () => { throw new Error('sin red'); });
   ok(cat.productos.length === d.inv.productos.length && cat.productos.every((x) => typeof x[2] === 'number' && x[3].length === (m === 'aura' ? 0 : 3)), m + ': la IA del CRM recibe productos y existencias' + (m === 'aura' ? ', sin los precios internos' : ' con sus tres precios'));

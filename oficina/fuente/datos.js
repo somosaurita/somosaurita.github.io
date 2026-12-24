@@ -1,29 +1,38 @@
 // Lee el CRM y los GangaBeast con la sesión ya abierta en Somos Aurita. Solo lectura: aquí no hay ninguna llamada que cambie algo.
 import { ALAS, TIPOS } from './plano.js';
-export const PRUEBA = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+import { PRUEBA, YO, COMO, JEFE, SIN_CRM, llave } from './yo.js';
+export { PRUEBA };
 const DATOS = 'https://aurita-datos.bodydear633.workers.dev/api/', L = localStorage;
 let crm = '';
 export async function pedir(ruta, otra) {
+  if (COMO && !otra) ruta += (ruta.includes('?') ? '&' : '?') + 'como=' + encodeURIComponent(COMO);
   const A = window.AccesoCrm;
   if (!crm) crm = (await (await fetch('../crm/config.json', { cache: 'no-store' })).json()).servidor.replace(/\/$/, '');
   const tenia = L.getItem(A.LLAVE);
-  if (!tenia) await A.conSesion(crm);
+  if (!tenia) try { await A.conSesion(crm); } catch (e) { throw Object.assign(e, { sin: !/conexión/.test(e.message) }); }
   let r; try { r = await fetch(crm + '/api/' + ruta, { headers: { authorization: 'Bearer ' + L.getItem(A.LLAVE) } }); } catch { throw new Error('Sin conexión. Revisa tu internet.'); }
   if (r.status === 401 && tenia && !otra) { if (L.getItem(A.LLAVE) === tenia) L.removeItem(A.LLAVE); return pedir(ruta, true); }
-  const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Algo falló. Intenta de nuevo.');
+  const j = await r.json(); if (!r.ok) throw Object.assign(new Error(j.error || 'Algo falló. Intenta de nuevo.'), { sin: r.status === 403 });
   return j;
 }
 const hex = async (t) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t))), (x) => x.toString(16).padStart(2, '0')).join('');
 export async function bichos() {
   if (PRUEBA) return inventados.bichos();
-  for (const [m, c] of [['italiana', 'ita_eq_k'], ['aura', 'aura_eq_k']]) {
-    if (!L.getItem(c)) continue;
+  const B = {};
+  await Promise.all(Object.keys(ALAS).map(async (m) => {
     try {
-      const r = await fetch(DATOS + m, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ a: 'beast', u: L.getItem('hub_usuario') || L.getItem(m === 'aura' ? 'aura_eq_u' : 'ita_eq_u'), op: 'todos', t: await hex(L.getItem(c)) }) }), d = await r.json();
-      if (d.ok) return Object.fromEntries(d.todos.map((t) => [t.u, { ...t.b, meta: (t.b ? t.b.meta : t.m) || null, tiene: !!t.b }]));
+      const r = await fetch(DATOS + m, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ a: 'beast', u: YO, op: 'oficina', t: await hex(llave(m)) }) }), d = await r.json();
+      if (d.ok) d.todos.forEach((t) => { B[t.u] = { ...t, meta: t.pct == null ? null : { pct: t.pct } }; }); else console.warn('oficina', m, d.error);
     } catch (e) { console.warn('gangabeast', e); }
-  }
-  return {};
+  }));
+  return B;
+}
+let mias = null;
+/** Las marcas de las que esta persona ve clientes en el CRM. Vacío si no atiende chats. */
+export async function conClientes() {
+  if (mias) return mias;
+  if (PRUEBA) return (mias = SIN_CRM ? [] : Object.keys(ALAS));
+  try { const y = await pedir('yo'); return (mias = Object.keys(ALAS).filter((m) => y.marcas.includes(m))); } catch (e) { if (e.sin) return (mias = []); throw e; }
 }
 const tipoDe = (c) => (c.estado === 'perdido' || c.estado === 'abandonado' ? '' : c.estado === 'ganado' ? 'fiesta' : (TIPOS.find((t) => t.etapas.includes(c.etapa)) || {}).id || '');
 /** Todo lo de una marca: los clientes que se dibujan (los más recientes de cada sala) y las cuentas completas de cada sala y persona. */
@@ -50,11 +59,11 @@ export const urgente = async () => (PRUEBA ? { esperan: 4, tareas: 2 } : pedir('
 // Datos inventados: solo para probar en esta computadora, nunca en la dirección publicada.
 const inventados = PRUEBA && (() => {
   let s = 7, n = 1; const az = (k) => Math.floor(((s = (s * 16807) % 2147483647) / 2147483647) * k), E = TIPOS.flatMap((t) => t.etapas), C = {};
-  for (const m in ALAS) C[m] = Array.from({ length: 90 }, () => ({ id: n++, nombre: 'Cliente de prueba ' + n, etapa: E[az(E.length)], estado: 'abierto', asignado: ALAS[m].equipo[az(3)], valor: az(40) * 10, tipo: ['whatsapp', 'instagram', 'facebook', 'tiktok'][m === 'aura' ? az(4) : 0], espera: az(4) ? 0 : Date.now() - az(90) * 60000, ultimo: Date.now() - az(9000) * 60000, ultimo_texto: 'Mensaje inventado' }));
+  for (const m in ALAS) C[m] = Array.from({ length: 90 }, () => ({ id: n++, nombre: 'Cliente de prueba ' + n, etapa: E[az(E.length)], estado: 'abierto', asignado: JEFE ? ALAS[m].equipo[az(3)] : az(3) ? YO : '', valor: az(40) * 10, tipo: ['whatsapp', 'instagram', 'facebook', 'tiktok'][m === 'aura' ? az(4) : 0], espera: az(4) ? 0 : Date.now() - az(90) * 60000, ultimo: Date.now() - az(9000) * 60000, ultimo_texto: 'Mensaje inventado' }));
   let v = 1;
   window.__mover = (m, i, etapa) => { C[m][i].etapa = etapa; v++; };
   return {
-    bichos: () => Object.fromEntries([['juanpablo', 15, 1, 'Bicho 1', { ca: 'navidad', gl: 'sol', cu: 'bufanda', ma: 'maletin' }], ['miller', 9, 0, 'Bicho 2', { ca: 'gorra', gl: 'sol', cu: 'panuelo', ma: 'maletin' }], ['misael', 18, 0, 'Bicho 3', { ca: 'gorra', gl: 'sol', cu: 'panuelo' }], ['lucia', 7, 0, 'Bicho 4', { ca: 'gorra' }], ['luis', 17, 0, 'Bicho 5', { gl: 'corazon' }], ['yerson', 0, 0, 'Bicho 6', { ca: 'navidad' }], ['gabriel', 4, 0, 'Bicho 7', { gl: 'sol' }], ['angeles', 2, 1, 'Bicho 8', { cu: 'bufanda' }], ['raul', 14, 1, 'Bicho 9', { ca: 'sombrero', gl: 'dorados' }], ['reyner', 19, 1, 'Bicho 10', { gl: 'sol' }], ['leonel', 8, 1, 'Bicho 11', { ca: 'navidad' }], ['mariaangela', 1, 0, 'Bicho 12', { gl: 'corazon' }]].map(([u, m, ev, nn, w]) => [u, { m, ev, n: nn, w, meta: { pct: 0.6 }, tiene: true }])),
+    bichos: () => Object.fromEntries([['thomas', 5, 0, 'Bicho 13', { ca: 'gorra' }]].concat([['juanpablo', 15, 1, 'Bicho 1', { ca: 'navidad', gl: 'sol', cu: 'bufanda', ma: 'maletin' }], ['miller', 9, 0, 'Bicho 2', { ca: 'gorra', gl: 'sol', cu: 'panuelo', ma: 'maletin' }], ['misael', 18, 0, 'Bicho 3', { ca: 'gorra', gl: 'sol', cu: 'panuelo' }], ['lucia', 7, 0, 'Bicho 4', { ca: 'gorra' }], ['luis', 17, 0, 'Bicho 5', { gl: 'corazon' }], ['yerson', 0, 0, 'Bicho 6', { ca: 'navidad' }], ['gabriel', 4, 0, 'Bicho 7', { gl: 'sol' }], ['angeles', 2, 1, 'Bicho 8', { cu: 'bufanda' }], ['raul', 14, 1, 'Bicho 9', { ca: 'sombrero', gl: 'dorados' }], ['reyner', 19, 1, 'Bicho 10', { gl: 'sol' }], ['leonel', 8, 1, 'Bicho 11', { ca: 'navidad' }], ['mariaangela', 1, 0, 'Bicho 12', { gl: 'corazon' }]]).map(([u, m, ev, nn, w]) => [u, { m, ev, n: nn, w, meta: JEFE || u === YO ? { pct: 0.6 } : null, tiene: true }])),
     marca: (m) => { const f = C[m].filter((c, i) => i % 11 === 0 && !c.espera); return [C[m], C[m].map((c) => ({ etapa: c.etapa, asignado: c.asignado, estado: c.estado, n: 1, valor: c.valor, esperan: c.espera ? 1 : 0 })), { retomar: f, porRetomar: f.length }]; },
     cambio: () => v,
   };

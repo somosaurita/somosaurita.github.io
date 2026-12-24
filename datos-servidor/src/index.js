@@ -8,6 +8,7 @@ import almacen from './almacen.js';
 import { catalogo } from './catalogo.js';
 import { pedidos } from './pedidos.js';
 import { informes } from './informes.js';
+import { oficina } from './oficina.js';
 import aura from '../marcas/aura.js';
 import italiana from '../marcas/italiana.js';
 
@@ -36,7 +37,7 @@ export class Marca extends DurableObject {
 
   async pedir(p) {
     this.m.reiniciar();
-    const r = await this.m.manejar(p);
+    const r = p.a === 'beast' && p.op === 'oficina' ? await oficina(this.nombre, p, (q) => this.m.manejar(q)) : await this.m.manejar(p);
     this.m.gastar();
     return JSON.stringify(r);
   }

@@ -1,7 +1,7 @@
 // El edificio: todo se une en pocas mallas para que corra bien en el celular.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { ALAS, SALAS, DESPACHOS, puesto } from './plano.js';
+import { ALAS, SALAS, DESPACHOS, LADOS, IZQ, DER, puesto } from './plano.js';
 
 export const pinta = (g, color) => {
   if (g.index) g = g.toNonIndexed();
@@ -40,15 +40,16 @@ export function edificio(escena) {
   const estante = (x, z, w = 2.4) => { for (const y of [0.42, 1, 1.58]) M(caja(w, 0.08, 0.45, MADERA, x, y, z)); M(caja(0.08, 1.62, 0.45, '#9a7049', x - w / 2, 0.81, z), caja(0.08, 1.62, 0.45, '#9a7049', x + w / 2, 0.81, z)); for (let f = 0; f < 3; f++) for (let i = 0, n = Math.floor(w / 0.34); i < n; i++) frasco(x - w / 2 + 0.22 + i * 0.33, 0.46 + f * 0.58, z + 0.04, tonos[(i + f * 2) % 6]); };
 
   // Base y pisos
-  M(caja(54.4, 0.5, 29.4, '#d8cbb6', 0, -0.27, 2.3), caja(53.8, 0.04, 28.8, '#fbf6ec', 0, 0, 2.3));
+  const W = DER - IZQ, CX = (DER + IZQ) / 2, puerta = (s, p) => (LADOS.includes(s) ? p : null);
+  M(caja(W + 0.6, 0.5, 29.4, '#d8cbb6', CX, -0.27, 2.3), caja(W, 0.04, 28.8, '#fbf6ec', CX, 0, 2.3));
   for (const s of [...SALAS, ...Object.values(DESPACHOS)]) M(caja(s.w, 0.05, s.d, s.piso, s.x, 0.02, s.z));
   // El camino que une la oficina de UX con todos
   const via = (x0, z0, x1, z1) => M(caja(Math.abs(x1 - x0) + 0.34, 0.02, Math.abs(z1 - z0) + 0.34, '#d98f68', (x0 + x1) / 2, 0.055, (z0 + z1) / 2));
   via(-3, -7, -3, 8.5);
-  for (const s of [-1, 1]) { via(0, 1.2, s * 6.1, 1.2); via(s * 6.1, -4.3, s * 6.1, 11.75); via(s * 6.1, -4.3, s * 25, -4.3); via(s * 6.1, 3.9, s * 23.2, 3.9); via(s * 6.1, 11.75, s * 10, 11.75); via(s * 6.1, -7, s * 6.1, -4.3); via(s * 5, -7, s * 6.1, -7); }
+  for (const s of LADOS) { via(0, 1.2, s * 6.1, 1.2); via(s * 6.1, -4.3, s * 6.1, 11.75); via(s * 6.1, -4.3, s * 25, -4.3); via(s * 6.1, 3.9, s * 23.2, 3.9); via(s * 6.1, 11.75, s * 10, 11.75); via(s * 6.1, -7, s * 6.1, -4.3); via(s * 5, -7, s * 6.1, -7); }
   // Muro del fondo con ventanas
-  M(caja(53.8, 2.6, 0.2, CLARO, 0, 1.3, -12), caja(0.2, 2.6, 6.4, CLARO, -26.8, 1.3, -8.9));
-  for (let i = 0; i < 9; i++) { const x = -23.6 + i * 5.9; M(caja(2.8, 1.3, 0.06, '#bcd3de', x, 1.55, -11.88), caja(3, 0.08, 0.14, TINTA, x, 0.86, -11.86)); }
+  M(caja(W, 2.6, 0.2, CLARO, CX, 1.3, -12), caja(0.2, 2.6, 6.4, CLARO, IZQ + 0.1, 1.3, -8.9));
+  for (let i = 0; i < 9; i++) { const x = -23.6 + i * 5.9; if (x - 1.5 > IZQ && x + 1.5 < DER) M(caja(2.8, 1.3, 0.06, '#bcd3de', x, 1.55, -11.88), caja(3, 0.08, 0.14, TINTA, x, 0.86, -11.86)); }
 
   // Salas de los clientes
   for (const s of SALAS) {
@@ -78,11 +79,11 @@ export function edificio(escena) {
   }
   // Misael: supervisor, con una puerta hacia cada ala de asesores
   const ms = DESPACHOS.misael, ux = DESPACHOS.juanpablo, jf = DESPACHOS.miller;
-  horiz(-5, 5, -4.6, -3); vert(-11.6, -4.6, -5, -7); vert(-11.6, -4.6, 5, -7);
+  horiz(-5, 5, -4.6, -3); vert(-11.6, -4.6, -5, puerta(-1, -7)); vert(-11.6, -4.6, 5, puerta(1, -7));
   escritorio(ms.puesto[0], -9.1, 2.6, MADERA); pantalla(ms.puesto[0] - 0.4, -9.1); pantalla(ms.puesto[0] + 0.5, -9.1);
   M(caja(3.2, 1.3, 0.08, CLARO, -2.6, 1.5, -11.8)); tonos.forEach((c, i) => M(caja(0.32, 0.3 + (i % 3) * 0.25, 0.04, c, -3.8 + i * 0.48, 1.05 + (0.3 + (i % 3) * 0.25) / 2, -11.74))); planta(4.4, -11, 0.9);
   // Juan Pablo: estudio de UX en el centro, con puertas a los cuatro lados
-  horiz(-5, 5, -3.6, -3); horiz(-5, 5, 4.4, -3); vert(-3.6, 4.4, -5, 1.2); vert(-3.6, 4.4, 5, 1.2);
+  horiz(-5, 5, -3.6, -3); horiz(-5, 5, 4.4, -3); vert(-3.6, 4.4, -5, puerta(-1, 1.2)); vert(-3.6, 4.4, 5, puerta(1, 1.2));
   escritorio(ux.puesto[0], -1.1, 3); M(caja(1.5, 0.62, 0.05, '#1c1a18', ux.puesto[0], 1.18, -0.95), caja(0.1, 0.14, 0.1, TINTA, ux.puesto[0], 0.83, -0.95), caja(0.5, 0.03, 0.36, '#57514a', ux.puesto[0] + 1, 0.8, -1.2));
   M(caja(2.8, 0.08, 1.3, CLARO, 2.4, 0.8, 3.1), caja(0.08, 0.78, 1.1, MADERA, 1.2, 0.39, 3.1), caja(0.08, 0.78, 1.1, MADERA, 3.6, 0.39, 3.1)); tonos.forEach((c, i) => M(caja(0.36, 0.02, 0.5, c, 1.4 + i * 0.4, 0.85, 3 + (i % 2) * 0.2, i * 0.2)));
   M(caja(0.1, 1.5, 2.4, CLARO, -4.8, 1.1, -1.7)); tonos.forEach((c, i) => M(caja(0.04, 0.36, 0.36, c, -4.72, 0.75 + (i % 3) * 0.45, -2.3 + Math.floor(i / 3) * 1)));

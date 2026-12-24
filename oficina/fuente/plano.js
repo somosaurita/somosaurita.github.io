@@ -1,8 +1,13 @@
 // Plano de la oficina: ala de AURA a la izquierda, ala de Italiana a la derecha y la jefatura en el medio. Medidas en metros; +x derecha, +z al frente.
+import { MIAS } from './yo.js';
 export const ALAS = {
-  aura: { s: -1, n: 'AURA MARKET', equipo: ['raul', 'reyner', 'leonel', 'mariaangela'], color: '#d98f68' },
+  aura: { s: -1, n: 'AURA MARKET', equipo: ['raul', 'reyner', 'leonel', 'mariaangela', 'thomas'], color: '#d98f68' },
   italiana: { s: 1, n: 'Italiana de Fragancias', equipo: ['luis', 'lucia', 'yerson', 'gabriel', 'angeles'], color: '#7f9a6a' },
 };
+// Cada quien ve solo el ala de sus marcas.
+for (const m of Object.keys(ALAS)) if (MIAS.length && !MIAS.includes(m)) delete ALAS[m];
+export const LADOS = Object.values(ALAS).map((a) => a.s);
+export const IZQ = LADOS.includes(-1) ? -26.9 : -5.6, DER = LADOS.includes(1) ? 26.9 : 5.6;
 export const TIPOS = [
   { id: 'entrada', n: 'Recién llegan', etapas: ['Lead entrante'], piso: '#f3cdb4', c: 0, f: 0 },
   { id: 'charla', n: 'Conversando', etapas: ['Diagnóstico y calificación'], piso: '#e6dac5', c: 1, f: 0 },
