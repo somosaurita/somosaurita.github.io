@@ -139,6 +139,7 @@ const PUENTE = '<script>(' + function (base, crm) {
         if (no) return Promise.resolve(new w.Response(JSON.stringify(no), { headers: { 'content-type': 'application/json' } }));
         return pedir.call(w, m ? base + (m[1] === 'AKfycbyIYV' ? 'aura' : 'italiana') + (String(u).split('?')[1] ? '?' + String(u).split('?')[1] : '') : u, o);
       };
+      w.setInterval(function () { oficina(w); }, 700);
       w.__datos = 1;
     } catch (e) {}
   }
@@ -158,8 +159,8 @@ const PUENTE = '<script>(' + function (base, crm) {
       c.parentNode.appendChild(f);
     } catch (e) {}
   }
-  setInterval(function () { oficina(window); for (var i = 0; i < window.frames.length; i++) oficina(window.frames[i]); }, 700);
-  function marcos() { for (var i = 0; i < window.frames.length; i++) { try { poner(window.frames[i]); } catch (e) {} } }
+  // El panel de AURA apaga los relojes de su página al arrancar: cada ventana lleva el suyo.
+  function marcos() { for (var i = 0; i < window.frames.length; i++) { try { poner(window.frames[i]); oficina(window.frames[i]); } catch (e) {} } }
   poner(window);
   ['appendChild', 'insertBefore'].forEach(function (f) {
     var v = Node.prototype[f];
