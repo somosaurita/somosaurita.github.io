@@ -129,7 +129,7 @@
       if (f.sentido === 'traslado' && !f.aqui && f.destino == null && f.nat === 'D') { f.destino = f.caja; f.caja = null; }
       var c = cruce(f) || '', num = c.replace(/\D/g, '');
       f.codigos = (num ? [c.replace(' ', '')].concat((ALIAS[f.tipo] || []).map(function (x) { return x + num; })) : []).join(' ').toLowerCase().split(' ').concat(f.factura === c ? [] : facturas(f.factura || '', f.detalle || '')).filter(Boolean);
-      f.texto = [f.documento, f.codigos.join(' '), LINEAS[f.linea], f.tercero, f.detalle, f.factura, f.referencia, f.asesor, f.nota, f.chat, f.valor / 100, f.bolivares && f.bolivares / 100].join(' ').toLowerCase();
+      f.texto = [f.documento, f.codigos.join(' '), LINEAS[f.linea], f.tercero, f.detalle, f.factura, f.referencia && 'ref. ' + f.referencia, f.asesor, f.nota, f.chat, usd(f.valor), monto(f), f.valor / 100, f.bolivares && f.bolivares / 100].join(' ').toLowerCase();
     });
     filas.sort(function (a, b) { return a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0; });
   }
@@ -227,7 +227,7 @@
         p.hidden = false; p.textContent = hay ? 'También hay en otros meses.' : 'No es de este mes.';
         var meses = {}; esta.forEach(function (x) { (meses[x.fecha.slice(0, 7)] = meses[x.fecha.slice(0, 7)] || []).push(x); });
         Object.keys(meses).sort().reverse().forEach(function (k) {
-          var l = meses[k], x = l[0], b = el('button', l.length > 1 ? 'Ver ' + l.length + ' movimientos de ' + new Date(k + '-15T12:00').toLocaleDateString('es', { month: 'long', year: 'numeric' }) : 'Ver ' + x.documento + ', del ' + dia(x.fecha), 'principal'); b.type = 'button';
+          var l = meses[k], x = l[0], b = el('button', l.length > 1 ? 'Ver ' + l.length + ' movimientos de ' + new Date(k + '-15T12:00').toLocaleDateString('es', { month: 'long', year: 'numeric' }) : 'Ver ' + [x.documento].concat(otros(x.documento)).join(' o ') + ', del ' + dia(x.fecha), 'principal'); b.type = 'button';
           b.onclick = function () { $('mes').value = x.fecha.slice(0, 7); $('caja').value = $('tipo').value = tarea = ''; vista = 'todo'; traer(true); };
           p.append(el('br'), b);
         });
@@ -242,6 +242,12 @@
     return r;
   }
 
+  /* Todo lo que se puede escribir en el buscador para llegar a este movimiento. */
+  function formas(f) {
+    var c = cruce(f), l = [propio(f.tercero)].concat(f.factura === c ? [] : facturas(f.factura || '', f.detalle || '').map(function (x) { return x.replace(/^([a-z]+)/, function (y) { return y.toUpperCase() + '\u00a0'; }); }), c, otros(c), f.referencia && 'ref.\u00a0' + f.referencia, monto(f), usd(f.valor));
+    return l.filter(function (x, i) { return x && l.indexOf(x) === i; });
+  }
+
   function donde(f) { return f.sentido === 'traslado' ? (f.caja ? caja(f.caja) : '…') + ' → ' + (f.destino ? caja(f.destino) : '…') : caja(f.caja); }
   function nombre(f) {
     if (f.sentido === 'traslado') return 'Pasó de ' + (f.caja ? caja(f.caja) : 'otra caja') + ' a ' + (f.destino ? caja(f.destino) : 'otra caja');
@@ -252,6 +258,8 @@
   }
   // «Cruce sistema» es como el equipo llama al número del documento en POS Gold. Un traslado anotado aquí lo trae en «factura».
   function cruce(f) { return f.aqui ? (f.tipo === 'TRC' ? f.factura : '') : f.documento; }
+  // Los otros nombres que el equipo le da a ese mismo número en su hoja: RCBS 3841 es su RCBN 3841.
+  function otros(doc) { var p = String(doc || '').split(' '); return p[1] ? (ALIAS[p[0]] || []).map(function (x) { return x + '\u00a0' + p[1]; }) : []; }
   function marca(f) {
     return f.aqui && f.tipo !== 'TRC' ? ['Falta en POS Gold'] : f.pendiente ? ['Sin identificar'] : f.revisar ? ['No cuadra'] : f.chat ? ['Cruzado', 'si'] : f.por_cruzar ? ['Por cruzar'] : null;
   }
@@ -273,7 +281,7 @@
     }
     var e = el('span', m ? m[0] : '', 'marca' + (m && m[1] ? ' ' + m[1] : '')); e.hidden = !m;
     var z = el('span', null, 'numeros');
-    [['Factura', f.factura !== cruce(f) && f.factura, 'factura'], ['Cruce sistema', cruce(f), 'cruce']].forEach(function (x) { var s = el('span', null, x[2] + (x[1] ? '' : ' sin')); s.append(el('small', x[0]), el('b', x[1] || '—')); z.append(s); });
+    [['Factura', f.factura !== cruce(f) && f.factura, 'factura'], ['Cruce sistema', cruce(f), 'cruce']].forEach(function (x) { var s = el('span', null, x[2] + (x[1] ? '' : ' sin')); s.append(el('small', x[0]), el('b', x[1] || '—')); var o = x[2] === 'cruce' ? otros(x[1]) : []; if (o[0]) s.append(el('span', o.map(function (y, i) { return i < o.length - 1 ? y.split('\u00a0')[0] : y; }).join(' · '), 'otro')); z.append(s); });
     b.append(q, e, n, z); li.append(b);
     return li;
   }
@@ -286,8 +294,8 @@
     var com = f.comision ? (f.moneda === 'USD' ? usd(f.comision) : f.moneda === 'COP' ? plata(f.comision, 'COP ') : bs(f.comision)) : '';
     $('cuentas').textContent = ecuacion(monto(f), f.tasa, com, usd(f.valor));
     var d = $('datos'); d.textContent = '';
-    [['Factura', f.factura !== cruce(f) && f.factura], ['Cruce sistema', cruce(f)], ['Tipo', (TIPOS[f.tipo] || [f.tipo])[0]], ['Fecha', dia(f.fecha)], ['Caja', donde(f)], ['Referencia', f.referencia], ['Asesor', f.asesor], ['Ingreso de', f.sentido === 'entra' && LINEAS[f.linea]], ['Pago completo', f.reparto > 1 && usd(f.valor_total) + ' en ' + f.reparto + ' recibos'],
-      ['Banco de origen', f.banco], ['Detalle', f.aqui ? '' : f.detalle], ['Tasa', f.aqui && f.tasa_tipo], ['Observación', f.nota], ['Anotó', f.aqui ? f.por : f.nota_por]].forEach(function (x) { if (x[1]) d.append(el('dt', x[0]), el('dd', x[1])); });
+    [['Factura', f.factura !== cruce(f) && f.factura], ['Cruce sistema', [cruce(f)].concat(otros(cruce(f))).filter(Boolean).join(' · ')], ['Tipo', (TIPOS[f.tipo] || [f.tipo])[0]], ['Fecha', dia(f.fecha)], ['Caja', donde(f)], ['Referencia', f.referencia], ['Asesor', f.asesor], ['Ingreso de', f.sentido === 'entra' && LINEAS[f.linea]], ['Pago completo', f.reparto > 1 && usd(f.valor_total) + ' en ' + f.reparto + ' recibos'],
+      ['Banco de origen', f.banco], ['Detalle', f.aqui ? '' : f.detalle], ['Tasa', f.aqui && f.tasa_tipo], ['Observación', f.nota], ['Anotó', f.aqui ? f.por : f.nota_por], ['Lo encuentras por', formas(f).join(' · ')]].forEach(function (x) { if (x[1]) d.append(el('dt', x[0]), el('dd', x[1])); });
     $('de-pos').hidden = !!f.aqui; $('de-aqui').hidden = !f.aqui; $('b-anular').hidden = !f.aqui;
     $('de-pos').open = !!f.revisar; pie();
     $('tasa-tipo').hidden = !f.tasa;
