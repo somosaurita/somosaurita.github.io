@@ -5,7 +5,7 @@
     GV: ['Gastos variables', 'sale'], GF: ['Gastos fijos', 'sale'], GP: ['Gastos de personal', 'sale'], PP: ['Pagos a proveedores', 'sale'], TRC: ['Traslado de cajas', 'traslado'] };
   var LINEAS = { italiana: 'Italiana', miller: 'Miller', ebc: 'EBC', maracaibo: 'Maracaibo' };
   // El equipo escribe RCBN, RCB y EBC en su hoja: buscar así también sirve.
-  var ALIAS = { RCBS: 'RCBN', RC: 'RCB', RCEBC: 'EBC' };
+  var ALIAS = { RCBS: ['RCBN'], RC: ['RCB', 'RCBN'], RCEBC: ['EBC'], TRC: ['TR'] };
   var CADA = 15000, PAGINA = 120;
   var datos = null, filas = [], vista = 'todo', tarea = '', cuantas = PAGINA, abierta = null, pedido = '', repetido = false, desfase = 0, fallo = '';
 
@@ -126,7 +126,7 @@
     });
     filas.forEach(function (f) {
       if (f.sentido === 'traslado' && !f.aqui && f.destino == null && f.nat === 'D') { f.destino = f.caja; f.caja = null; }
-      f.texto = [f.documento, f.documento.replace(' ', ''), (ALIAS[f.tipo] || '') + f.documento.replace(/\D/g, ''), LINEAS[f.linea], f.tercero, f.detalle, f.factura, f.referencia, f.asesor, f.nota, f.chat, f.valor / 100, f.bolivares && f.bolivares / 100].join(' ').toLowerCase();
+      f.texto = [f.documento, f.documento.replace(' ', ''), (ALIAS[f.tipo] || []).map(function (x) { return x + f.documento.replace(/\D/g, ''); }).join(' '), LINEAS[f.linea], f.tercero, f.detalle, f.factura, f.referencia, f.asesor, f.nota, f.chat, f.valor / 100, f.bolivares && f.bolivares / 100].join(' ').toLowerCase();
     });
     filas.sort(function (a, b) { return a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0; });
   }
@@ -165,7 +165,7 @@
   }
 
   function listar() {
-    var cual = Number($('caja').value), q = $('buscar').value.trim().toLowerCase();
+    var cual = Number($('caja').value), q = $('buscar').value.trim().toLowerCase().replace(/\b([a-z]{2,5})-(\d+)\b/g, '$1$2');
     var base = filas.filter(function (f) { return (!cual || f.caja === cual || f.destino === cual) && (!q || q.split(/\s+/).every(function (x) { return f.texto.indexOf(x) >= 0; })); });
     $('hacer').replaceChildren.apply($('hacer'), Object.keys(TAREAS).map(function (k) {
       var t = TAREAS[k], n = filas.filter(function (f) { return f.cuenta === 1 && t[2](f); }).length;
@@ -196,7 +196,7 @@
     $('lineas').textContent = Object.keys(LINEAS).filter(function (l) { return por[l]; }).map(function (l) { return LINEAS[l] + ' ' + usd(por[l]); }).join(' · ');
 
     var zona = $('lista'); zona.textContent = '';
-    if (!v.length) { zona.append(el('p', tarea && !q && !cual ? 'Listo, no queda nada de esto por hacer.' : filas.length ? 'Nada coincide con este filtro.' : datos.revisado ? 'No hay movimientos en este mes.' : 'Aquí aparecerán los movimientos cuando conectes POS Gold en Ajustes.', 'vacio')); return; }
+    if (!v.length) { zona.append(el('p', tarea && !q && !cual ? 'Listo, no queda nada de esto por hacer.' : filas.length ? 'Nada coincide con este filtro.' : datos.revisado ? 'No hay movimientos en este mes.' : 'Aquí aparecerán los movimientos cuando conectes POS Gold en Ajustes.', 'vacio')); otroMes(q, zona.firstChild); return; }
     var ul, ultimo = '', cab = el('div', null, 'cabeza'); cab.setAttribute('aria-hidden', 'true');
     cab.append(el('span', 'Movimiento'), el('span', 'Cruce sistema'), el('span', 'Estado'), el('span', 'Monto')); zona.append(cab);
     v.slice(0, cuantas).forEach(function (f) {
@@ -204,6 +204,28 @@
       ul.append(renglon(f, cual));
     });
     if (v.length > cuantas) { var m = el('button', 'Ver más'); m.id = 'mas'; m.onclick = function () { cuantas += PAGINA; listar(); }; zona.append(m); }
+  }
+
+  /* La lista es de un mes: si el cruce que buscan es de otro, se dice de cuál. */
+  var buscando = 0;
+  function otroMes(q, p) {
+    var mia = ++buscando;
+    if (!/^[a-z]{2,5}\s?\d+$/.test(q)) return;
+    setTimeout(async function () {
+      if (mia !== buscando || !p.isConnected) return;
+      try {
+        var r = await C.pedir('donde?q=' + encodeURIComponent(q));
+        if (mia !== buscando || !p.isConnected) return;
+        var esta = r.esta.filter(function (x) { return x.fecha.slice(0, 7) !== $('mes').value; });
+        if (!esta.length) { if (!r.esta.length && r.desde) p.textContent = 'No está. La plataforma tiene los movimientos desde el ' + dia(r.desde) + '; lo anterior se ve en POS Gold.'; return; }
+        p.textContent = 'No es de este mes.';
+        esta.forEach(function (x) {
+          var b = el('button', 'Ver ' + x.documento + ', del ' + dia(x.fecha), 'principal'); b.type = 'button';
+          b.onclick = function () { $('mes').value = x.fecha.slice(0, 7); $('caja').value = $('tipo').value = tarea = ''; vista = 'todo'; traer(true); };
+          p.append(el('br'), b);
+        });
+      } catch (e) { /* queda el aviso de que nada coincide */ }
+    }, 350);
   }
 
   function donde(f) { return f.sentido === 'traslado' ? (f.caja ? caja(f.caja) : '…') + ' → ' + (f.destino ? caja(f.destino) : '…') : caja(f.caja); }

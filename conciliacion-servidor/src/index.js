@@ -189,6 +189,14 @@ const RUTAS = {
   },
 
   // El pago y el chat de quien lo hizo.
+  // Un cruce que no es del mes en pantalla. En sus hojas el equipo escribe RCBN tanto para los recibos en bolívares como para los de dólares.
+  'GET donde': async (env, u, p) => {
+    const m = /^([A-Z]{2,5})[\s-]*(\d{1,9})$/.exec(texto(p.get('q'), 40).toUpperCase()), desde = (await env.DB.prepare('SELECT MIN(fecha) f FROM pos').first()).f;
+    if (!m) return { esta: [], desde };
+    const tipos = { RCBN: ['RCBS', 'RC'], RCB: ['RC'], EBC: ['RCEBC'], TR: ['TRC'] }[m[1]] || [m[1]], n = Number(m[2]);
+    const r = await env.DB.prepare(`SELECT documento, MAX(fecha) fecha FROM pos WHERE valor<>0 AND documento IN (?,?) GROUP BY documento`).bind(tipos[0] + ' ' + n, (tipos[1] || tipos[0]) + ' ' + n).all();
+    return { esta: r.results, desde };
+  },
   'GET cruce': (env, u, p) => cruces.ver(env, p.get('documento')),
   'GET chats': (env, u, p) => cruces.buscar(env, p.get('q')),
   'POST cruzar': async (env, u, p, b) => { const r = await cruces.cruzar(env, u, b); await subir(env).run(); return r; },

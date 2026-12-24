@@ -326,6 +326,9 @@ try {
     && (await api('anotar', ke, { ...otro, factura: 'IT 5' })).e === 400, 'un traslado guarda su número de POS Gold y no se anota dos veces');
   await api('saldo', ke, { caja: 51, real: 500000 });
   ok((await banco()).saldo_bs === 50000000 && !(await banco()).bs_auto, 'si alguien lo corrige con el banco a la vista, manda eso');
+  const busca = async (q) => (await api('donde?q=' + q, jp)).esta?.map((x) => x.documento).join();
+  ok(await busca('RCBN5806') === 'RC 5806' && await busca('rcbn-5003') === 'RCBS 5003' && await busca('TR236') === 'TRC 236' && await busca('RCBN4518') === '' && /^2026-/.test((await api('donde?q=x', jp)).desde), 'encuentra un cruce de cualquier mes, escrito como en la hoja');
+  ok((await api('donde?q=RC5806', '')).e === 401, 'sin entrar no se busca');
   await api('salir', ke, {});
   ok((await api('datos?mes=2026-12', ke)).e === 401, 'salir cierra la sesión');
   if (dejar) writeFileSync(aqui + 'pruebas/llave.txt', jp);
