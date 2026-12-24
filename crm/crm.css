@@ -131,9 +131,10 @@ td button.enlace{min-height:0;padding:0;font-weight:600;text-align:left}
 #c-cobro.espera{background:#fdf0d5}
 #c-cobro p{margin:0;padding:0 14px 9px}
 #c-cobro ul{margin:0;padding:0 14px 6px;list-style:none}
-#c-cobro li{display:flex;justify-content:space-between;gap:14px;padding:8px 0;border-top:1px solid #1b233022}
-#c-cobro li b,#c-cobro li small{display:block}
-#c-cobro small{color:#4a5567}
+.pagos{margin:0 0 12px;padding:0;list-style:none}
+#c-cobro li,.pagos li{display:flex;justify-content:space-between;gap:14px;padding:8px 0;border-top:1px solid #1b233022}
+#c-cobro li b,#c-cobro li small,.pagos b,.pagos small{display:block}
+#c-cobro small,.pagos small{color:#4a5567}
 .suceso{align-self:center;max-width:92%;padding:8px 16px;border-radius:12px;background:#e6f4ea;color:#1b5e34;font-size:13px;text-align:center;overflow-wrap:anywhere}
 .suceso b,.suceso small{display:block}
 .suceso small{font-size:11.5px;color:#4a5567}
@@ -206,6 +207,35 @@ dialog .fila:first-child{margin-top:0}
 dialog .principal{margin-left:auto}
 #d-foto img{display:block;max-width:100%;max-height:260px;border-radius:8px}
 .sin-pago .de-pago{display:none}
+#d-venta{width:min(900px,calc(100% - 20px));padding:0;overflow:hidden}
+#d-venta[open]{display:flex;flex-direction:column;height:min(700px,92dvh)}
+.v-cabeza{display:flex;align-items:center;gap:12px;padding:16px 18px 12px}
+.v-cabeza .quien{flex:1;min-width:0}
+.v-cabeza h2{font-size:18px;overflow-wrap:anywhere}
+.v-cabeza .suave{font-size:13px}
+#v-espera{font-size:12.5px;color:var(--suave)}
+.v-estado{padding:0 18px 14px;border-bottom:1px solid var(--linea)}
+#v-momento{margin:0 0 8px;font-weight:600}
+#v-camino{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px;margin:0;padding:0;list-style:none;font-size:11.5px;line-height:1.3;color:var(--suave)}
+#v-camino li{padding-top:7px;border-top:5px solid #d3dae4;overflow-wrap:anywhere}
+#v-camino .hecho{border-color:#9db8ec}
+#v-camino .aqui{border-color:var(--azul);color:var(--tinta);font-weight:700}
+#v-pago{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:baseline;margin-top:12px;padding:10px 14px;border-radius:8px;background:#e9edf2}
+#v-pago.bien{background:#e6f4ea;color:#1b5e34}
+#v-pago.espera{background:#fdf0d5;color:#5c3d00}
+#v-pago b{font-size:16px}
+.v-cuerpo{display:flex;flex:1;min-height:0}
+#v-pestanas{flex:0 0 160px;display:flex;flex-direction:column;gap:2px;padding:12px 8px;border-right:1px solid var(--linea)}
+#v-pestanas button{padding:0 12px;text-align:left;color:var(--suave)}
+#v-pestanas button:hover{background:var(--fondo)}
+#v-pestanas button[aria-selected=true]{background:var(--azul2);color:var(--azul)}
+#v-paneles{flex:1;min-width:0;overflow:auto;padding:6px 18px 18px}
+#v-tarjetas .op{cursor:pointer}
+#v-guardar{position:sticky;bottom:-18px;padding:12px 0;background:#fff}
+#v-ltareas .plano{min-height:32px;font-size:12.5px}
+#v-tareas .nota-nueva,#v-notas .nota-nueva{margin-top:10px}
+#v-ftarea .fila{margin-top:6px}
+#v-ftarea .plano{margin-top:0}
 
 .tres{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:14px}
 .tres h2 .cuenta{margin-left:2px}
@@ -246,6 +276,20 @@ dialog .principal{margin-left:auto}
   .pagina{padding:12px}
   .cifras{grid-template-columns:1fr 1fr}
   #lista{flex:1;border:0}
+  #d-venta[open]{height:92dvh;overflow:auto}
+  .v-cabeza{flex-wrap:wrap;gap:8px;padding:12px 12px 10px}
+  .v-cabeza .quien{flex:1 1 60%}
+  #v-cerrar{order:-1;margin-left:auto}
+  #v-cara{display:none}
+  .v-estado{padding:0 12px 12px}
+  #v-camino{font-size:0;line-height:0}
+  #v-camino li{padding:0}
+  .v-cuerpo{flex:none;flex-direction:column}
+  #v-pestanas{flex:none;flex-direction:row;overflow-x:auto;padding:8px;border-right:0;border-bottom:1px solid var(--linea)}
+  #v-pestanas button{flex:1 0 auto;padding:0 7px;font-size:13px;text-align:center}
+  #v-info .rejilla{grid-template-columns:minmax(0,1fr)}
+  #v-paneles{overflow:visible;padding:6px 12px 14px}
+  #v-guardar{bottom:0}
   #chat{display:none}
   .con-chat #lista{display:none}
   .con-chat #chat{display:block}

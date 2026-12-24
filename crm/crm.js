@@ -451,16 +451,23 @@
   function confirmado(p) { return ['Pago confirmado', p.bs ? plata(p.bs, 'Bs ') : plata(p.usd, '$'), p.referencia && 'ref. ' + p.referencia, p.por + ', ' + fecha(p.confirmado)].filter(Boolean).join(' · '); }
   /* Lo que Conciliación ya cruzó con este chat. Solo lo ve el equipo. */
   function pintarCobro() {
-    var k = abierta.cobro, d = $('c-cobro'), o = k && k.oportunidades, s = d.children[0], ul = d.children[2];
+    var k = abierta.cobro, d = $('c-cobro'), s = d.children[0], ul = d.children[2];
     d.hidden = !k;
     if (!k) return;
     if (d.dataset.chat !== String(abierta.id)) { d.open = false; d.dataset.chat = abierta.id; }
     var ya = k.pagos.filter(function (p) { return p.confirmado; }).sort(function (a, b) { return b.confirmado - a.confirmado; })[0];
     d.className = ya ? 'bien' : k.porConfirmar ? 'espera' : '';
     s.textContent = ya ? confirmado(ya) : k.porConfirmar ? 'Pago por confirmar en Conciliación' : 'Pagos y oportunidades';
-    d.children[1].textContent = [k.pagos.length ? 'Compró ' + o.compras + (o.compras === 1 ? ' vez' : ' veces') : 'Sin pagos cruzados todavía', o.abierta ? '1 oportunidad abierta (' + o.abierta + ')' : 'ninguna abierta', o.perdidas ? o.perdidas + (o.perdidas === 1 ? ' perdida' : ' perdidas') : 'ninguna perdida'].join(' · ');
+    d.children[1].textContent = resumenPagos(k);
+    listaPagos(ul, k.pagos);
+  }
+  function resumenPagos(k) {
+    var o = k.oportunidades;
+    return [k.pagos.length ? 'Compró ' + o.compras + (o.compras === 1 ? ' vez' : ' veces') : 'Sin pagos cruzados todavía', o.abierta ? '1 oportunidad abierta (' + o.abierta + ')' : 'ninguna abierta', o.perdidas ? o.perdidas + (o.perdidas === 1 ? ' perdida' : ' perdidas') : 'ninguna perdida'].join(' · ');
+  }
+  function listaPagos(ul, pagos) {
     ul.textContent = '';
-    k.pagos.forEach(function (p) {
+    pagos.forEach(function (p) {
       var a = con(crear('span'), crear('b', '', p.fecha.split('-').reverse().join('/')), crear('small', '', [p.factura, p.referencia && 'ref. ' + p.referencia, p.confirmado ? 'Confirmado' : ''].filter(Boolean).join(' · ')));
       ul.appendChild(con(crear('li'), a, con(crear('span', 'num'), crear('b', '', p.bs ? plata(p.bs, 'Bs ') : plata(p.usd, '$')), p.bs ? crear('small', '', plata(p.usd, '$')) : null)));
     });
@@ -520,11 +527,14 @@
     opciones($('p-motivo'), [['', 'Elegir']].concat(iguales(yo.motivos)), abierta.motivo);
     verMotivo();
     $('p-tarea').value = $('e-tarea').textContent = '';
-    var gente = companeros().map(function (p) { return [p.usuario, p.nombre]; });
-    if (abierta.asignado && !gente.some(function (g) { return g[0] === abierta.asignado; })) gente.push([abierta.asignado, abierta.asignado]);
-    opciones($('p-asignado'), [['', 'Sin asignar']].concat(gente), abierta.asignado);
+    opciones($('p-asignado'), quienAtiende(abierta.asignado), abierta.asignado);
     $('e-ficha').textContent = '';
     $('p-nota').value = '';
+  }
+  function quienAtiende(usuario) {
+    var gente = companeros().map(function (p) { return [p.usuario, p.nombre]; });
+    if (usuario && !gente.some(function (g) { return g[0] === usuario; })) gente.push([usuario, usuario]);
+    return [['', 'Sin asignar']].concat(gente);
   }
   function perdida() { return /perdido|abandonado/.test($('p-estado').value); }
   function verMotivo() { $('p-perdido').hidden = !perdida(); }
@@ -533,16 +543,18 @@
     var id = abierta.id;
     trabajar(this, $('e-enviar'), function () { return pedir('POST', 'atendido', { id: id }).then(function () { contarUrgente(); return Promise.all([abierta && abierta.id === id && abrir(id), cargarLista()]); }); });
   };
-  function pintarTareas(l) {
-    var id = abierta.id;
-    $('p-tareas').textContent = '';
+  function pintarTareas(l) { var id = abierta.id; ponerTareas($('p-tareas'), $('e-tarea'), id, l, function () { if (abierta && abierta.id === id) return abrir(id); }); }
+  function ponerTareas(ul, error, id, l, luego) {
+    ul.textContent = '';
     l.forEach(function (t) {
       var li = crear('li', 'tarea', t.texto), f = con(crear('div', 'fila'), cuando(t.vence));
-      if (!como) var b = boton(f, 'Hecha', function () { trabajar(b, $('e-tarea'), function () { return pedir('POST', 'tarea-hecha', { id: id, tarea: t.id }).then(function () { contarUrgente(); if (abierta && abierta.id === id) return abrir(id); }); }); });
-      $('p-tareas').appendChild(con(li, f));
+      if (!como) var b = boton(f, 'Hecha', function () { trabajar(b, error, function () { return pedir('POST', 'tarea-hecha', { id: id, tarea: t.id }).then(function () { contarUrgente(); return luego(); }); }); });
+      ul.appendChild(con(li, f));
     });
   }
-  opciones($('p-cuando'), [['0', 'Hoy'], ['1', 'Mañana'], ['3', 'En 3 días'], ['7', 'En una semana'], ['30', 'En un mes'], ['otro', 'Elegir día']], '1');
+  var CUANDO = [['0', 'Hoy'], ['1', 'Mañana'], ['3', 'En 3 días'], ['7', 'En una semana'], ['30', 'En un mes']];
+  opciones($('p-cuando'), CUANDO.concat([['otro', 'Elegir día']]), '1');
+  opciones($('v-cuando'), CUANDO, '1');
   $('p-cuando').onchange = function () { $('p-dia').hidden = this.value !== 'otro'; $('p-dia').min = dia(); if (!$('p-dia').hidden && !$('p-dia').value) $('p-dia').value = dia(1); };
   $('f-tarea').onsubmit = function (ev) {
     ev.preventDefault();
@@ -725,7 +737,7 @@
         var b = crear('button', 'op'), quien = ventas ? c.asignado && nombreDe(c.asignado) : c.asesor;
         b.draggable = true;
         b.ondragstart = function (ev) { ev.dataTransfer.setData('text/plain', String(c.id)); };
-        b.onclick = function () { if (ventas) irAlChat(c.id); else abrirTarjeta(c.id); };
+        b.onclick = function () { if (ventas) abrirVenta(c.id); else abrirTarjeta(c.id); };
         con(b, con(crear('span', 'fila'), crear('b', '', c.nombre || 'Cliente sin nombre'), quien ? cara(quien, true) : null));
         if (ventas) con(b, etiquetas(c.etiquetas), dato('Llegó por', origen(c)), dato('Valor', dinero(c.valor)), c.espera ? con(crear('p'), crear('span', '', 'Espera respuesta'), reloj(c.espera)) : null, fria(c) ? con(crear('p'), crear('span', '', 'Sin hablar'), crear('span', 'reloj tarde', duracion(Date.now() - c.ultimo))) : null, dato('Motivo', c.motivo));
         else con(b, dato('N° de OP', c.op), dato('Tipo de pago', c.tipo_pago), dato('Método', c.metodo), dato('Monto USD', dinero(c.valor)), dato('Monto Bs', c.monto_bs ? bolivares(c.monto_bs) : ''), dato('Recibo', c.recibo), dato('Notas', c.notas ? String(c.notas) : ''));
@@ -759,6 +771,104 @@
   $('o-estado').onchange = function () { cargarEmbudo().catch(avisar); };
   $('o-buscar').oninput = pintarEmbudo;
   $('o-nueva').onclick = function () { pintarTarjeta({ embudo: embudo, marca: marca, etapa: embudo === 'pagos' ? 'Por confirmar' : 'Terminado', asesor: yo.usuario ? yo.nombre : '', notas: [], repetidos: [] }); };
+
+  /* ---------- la oportunidad por dentro: en qué va, si pagó y quién es ---------- */
+  var venta = null;
+  function abrirVenta(id) {
+    return pedir('GET', 'conversacion?id=' + id).then(function (c) {
+      venta = c;
+      verVenta('info');
+      pintarVenta();
+      llenarVenta();
+      if (!$('d-venta').open) $('d-venta').showModal();
+      $('d-venta').scrollTop = $('v-paneles').scrollTop = 0;
+    }).catch(avisar);
+  }
+  // Tras una nota o una tarea se refresca lo que se ve, sin tocar lo que esté a medio escribir.
+  function refrescarVenta() { var id = venta.id; return pedir('GET', 'conversacion?id=' + id).then(function (c) { if (venta && venta.id === id) { venta = c; pintarVenta(); } }); }
+  function verVenta(cual) {
+    [].forEach.call($('v-pestanas').children, function (b) { b.setAttribute('aria-selected', b.dataset.v === cual); $('v-' + b.dataset.v).hidden = b.dataset.v !== cual; });
+  }
+  [].forEach.call($('v-pestanas').children, function (b) { b.onclick = function () { verVenta(b.dataset.v); }; });
+  function pagoDeVenta(k) {
+    var ya = k.pagos.filter(function (p) { return p.confirmado; }).sort(function (a, b) { return b.confirmado - a.confirmado; })[0];
+    if (ya) return ['bien', 'Sí pagó', [ya.bs ? plata(ya.bs, 'Bs ') : plata(ya.usd, '$'), ya.referencia && 'ref. ' + ya.referencia, 'confirmó ' + ya.por + ', ' + fecha(ya.confirmado), k.porConfirmar && 'tiene otro pago por confirmar'].filter(Boolean).join(' · ')];
+    if (k.porConfirmar || venta.etapa === 'Pago reportado') return ['espera', 'Reportó el pago', 'Falta que Conciliación lo confirme'];
+    return ['', 'Sin pago confirmado', venta.valor ? 'Por cobrar ' + dinero(venta.valor) : 'Todavía no tiene un monto puesto'];
+  }
+  function pintarVenta() {
+    var c = venta, k = c.cobro || { pagos: [], tarjetas: [], oportunidades: {} }, pasos = yo.embudos.ventas, va = pasos.indexOf(c.etapa), tarjetas = k.tarjetas || [];
+    $('v-cara').textContent = iniciales(c.nombre || '?');
+    $('v-nombre').textContent = c.nombre || 'Cliente sin nombre';
+    $('v-origen').textContent = origen(c) + (c.asignado ? ' · lo atiende ' + nombreDe(c.asignado) : ' · sin asignar');
+    $('v-camino').textContent = '';
+    pasos.forEach(function (p, i) { var li = crear('li', i < va ? 'hecho' : i === va ? 'aqui' : '', p); if (i === va) li.setAttribute('aria-current', 'step'); $('v-camino').appendChild(li); });
+    var nota = c.notas.filter(function (n) { return n.auto && n.texto.indexOf('Etapa: ' + c.etapa) >= 0; }).sort(function (a, b) { return b.fecha - a.fecha; })[0], desde = nota ? nota.fecha : va === 0 ? c.creado : 0;
+    $('v-momento').textContent = 'Paso ' + (va + 1) + ' de ' + pasos.length + ': ' + c.etapa + (desde ? ', desde hace ' + duracion(Date.now() - desde).replace('< 1 min', 'menos de 1 min') : '') + (c.estado === 'abierto' ? '' : ' · ' + ESTADOS[c.estado] + (c.motivo ? ': ' + c.motivo : ''));
+    var pago = pagoDeVenta(k);
+    $('v-pago').className = pago[0];
+    $('v-pago').textContent = '';
+    con($('v-pago'), crear('b', '', pago[1]), crear('span', '', pago[2]));
+    $('v-espera').textContent = '';
+    if (c.espera) con($('v-espera'), crear('span', '', 'Espera respuesta '), reloj(c.espera));
+    $('v-datos').textContent = '';
+    var ultimo = c.mensajes[c.mensajes.length - 1];
+    [['Entró', fecha(c.creado)], c.anuncio && ['Anuncio', c.anuncio], c.respuesta && ['Primera respuesta', duracion(c.respuesta)], ultimo && ['Último mensaje', (ultimo.entrante ? 'Cliente: ' : 'Nosotros: ') + (ultimo.texto || 'un archivo').slice(0, 160) + ' (' + fecha(ultimo.fecha) + ')']].filter(Boolean).forEach(function (x) { con($('v-datos'), crear('dt', '', x[0]), crear('dd', '', x[1])); });
+    $('v-etiquetas').textContent = '';
+    con($('v-etiquetas'), etiquetas(c.etiquetas));
+    $('v-resumen').textContent = resumenPagos(k);
+    listaPagos($('v-lpagos'), k.pagos);
+    $('v-tarjetas').textContent = '';
+    tarjetas.forEach(function (t) {
+      var b = crear('button', 'op');
+      b.type = 'button';
+      b.onclick = function () { $('d-venta').close(); abrirTarjeta(t.id); };
+      con(b, con(crear('span', 'fila'), crear('b', '', EMBUDOS[t.embudo]), crear('span', 'cuenta', t.etapa)), dato('N° de OP', t.op), dato('Método', t.metodo), dato('Referencia', t.referencia), dato('Monto USD', t.valor ? dinero(t.valor) : ''), dato('Monto Bs', t.monto_bs ? bolivares(t.monto_bs) : ''));
+      $('v-tarjetas').appendChild(b);
+    });
+    ponerTareas($('v-ltareas'), $('v-etarea'), c.id, c.tareas, refrescarVenta);
+    pintarNotas($('v-lnotas'), c.notas);
+    [['pagos', 'Pagos', k.pagos.length], ['tareas', 'Tareas', c.tareas.length], ['notas', 'Notas', c.notas.filter(function (n) { return !n.auto; }).length]].forEach(function (x) { $('v-pestanas').querySelector('[data-v=' + x[0] + ']').textContent = x[1] + (x[2] ? ' (' + x[2] + ')' : ''); });
+    $('v-guardar').hidden = $('v-ftarea').hidden = $('v-fnota').hidden = !!como;
+  }
+  function llenarVenta() {
+    var c = venta;
+    ['nombre', 'telefono', 'correo'].forEach(function (k) { $('v-c-' + k).value = c[k] || ''; });
+    $('v-c-valor').value = c.valor || '';
+    opciones($('v-c-etapa'), iguales(yo.embudos.ventas), c.etapa);
+    opciones($('v-c-estado'), yo.estados.map(function (e) { return [e, ESTADOS[e]]; }), c.estado);
+    opciones($('v-c-motivo'), [['', 'Elegir']].concat(iguales(yo.motivos)), c.motivo);
+    opciones($('v-c-asignado'), quienAtiende(c.asignado), c.asignado);
+    $('v-tarea').value = $('v-nota').value = $('v-error').textContent = $('v-etarea').textContent = $('v-enota').textContent = '';
+    ventaPerdida();
+  }
+  function ventaPerdida() { var x = /perdido|abandonado/.test($('v-c-estado').value); $('v-perdido').hidden = !x; return x; }
+  $('v-c-estado').onchange = ventaPerdida;
+  $('v-cerrar').onclick = function () { $('d-venta').close(); };
+  $('d-venta').onclick = function (ev) { if (ev.target === this) this.close(); };
+  $('v-chat').onclick = function () { $('d-venta').close(); irAlChat(venta.id); };
+  $('v-info').onsubmit = function (ev) {
+    ev.preventDefault();
+    var n = { id: venta.id, valor: Number($('v-c-valor').value) }, x = ventaPerdida();
+    ['nombre', 'telefono', 'correo', 'etapa', 'estado', 'asignado'].forEach(function (k) { n[k] = $('v-c-' + k).value; });
+    n.motivo = x ? $('v-c-motivo').value : '';
+    trabajar(ev.submitter, $('v-error'), function () {
+      if (x && !n.motivo) return Promise.reject(new Error('Elige por qué se perdió.'));
+      return pedir('POST', 'ficha', n).then(function (r) {
+        $('d-venta').close();
+        if (r.creada) avisar({ message: 'Se creó su tarjeta en ' + EMBUDOS[r.creada] + '.' });
+        return cargarEmbudo();
+      });
+    });
+  };
+  $('v-ftarea').onsubmit = function (ev) {
+    ev.preventDefault();
+    trabajar(ev.submitter, $('v-etarea'), function () { return pedir('POST', 'tarea', { id: venta.id, texto: $('v-tarea').value, dia: dia(Number($('v-cuando').value)) }).then(function () { $('v-tarea').value = ''; contarUrgente(); return refrescarVenta(); }); });
+  };
+  $('v-fnota').onsubmit = function (ev) {
+    ev.preventDefault();
+    trabajar(ev.submitter, $('v-enota'), function () { return pedir('POST', 'nota', { id: venta.id, texto: $('v-nota').value }).then(function () { $('v-nota').value = ''; return refrescarVenta(); }); });
+  };
 
   var CAMPOS = ['nombre', 'op', 'tipo_pago', 'metodo', 'referencia', 'asesor', 'recibo'], MONTOS = ['valor', 'tasa', 'monto_bs', 'comision'];
   function abrirTarjeta(id) { return pedir('GET', 'tarjeta?id=' + id).then(pintarTarjeta).catch(avisar); }

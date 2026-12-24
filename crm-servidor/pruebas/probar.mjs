@@ -690,6 +690,9 @@ try {
   sql(`INSERT INTO pagos (documento, conv_id, fecha, bs, usd, referencia, factura, confirmado, por) VALUES ('RCBS 1', ${igV.id}, '2026-12-22', 11000000, 10000, '7001', 'IT 8001 · EBC 1801', ${Date.now()}, 'Kelwin'), ('RCBS 2', ${igV.id}, '2026-12-10', 0, 2000, '', 'IT 8001', 0, '')`);
   const conPagos = (await api(deAura, 'GET', 'conversacion?id=' + igV.id)).j.cobro;
   ok(conPagos.pagos.length === 2 && conPagos.pagos[0].por === 'Kelwin' && conPagos.oportunidades.compras === 2, 'quien atiende ve los pagos del chat y cuántas veces compró');
+  sql(`INSERT INTO tarjetas (marca, embudo, etapa, conv_id, nombre, op, tipo_pago, metodo, referencia, asesor, recibo, valor, tasa, monto_bs, comision, creado, cambio) VALUES ('aura', 'pagos', 'Por confirmar', ${igV.id}, 'Cliente', 'OP-77', '', 'Pago móvil', '7002', '', '', 45, 0, 0, 0, 1, 1), ('aura', 'logistica', 'En ruta', ${igV.id}, 'Cliente', 'OP-70', '', '', '', '', '', 100, 0, 0, 0, 1, 1)`);
+  const suyas = (await api(deAura, 'GET', 'conversacion?id=' + igV.id)).j.cobro;
+  ok(suyas.porConfirmar && suyas.tarjetas.length === 2 && suyas.tarjetas.some((t) => t.embudo === 'logistica' && t.etapa === 'En ruta'), 'la oportunidad muestra en qué va su pago y su pedido');
   ok((await api(deIta, 'GET', 'conversacion?id=' + igV.id)).e === 404, 'quien no atiende ese chat no ve sus pagos');
   sql(lleno.map(([k, o, t]) => `CREATE TRIGGER ${k} BEFORE ${o} ON ${t} BEGIN SELECT RAISE(ABORT, 'exceeded daily row write limit'); END;`).join('\n'));
   await new Promise((r) => setTimeout(r, 1700));

@@ -79,12 +79,12 @@ function compras(pagos) {
 
 /** Lo que ve en el chat quien atiende al cliente. */
 export async function deChat(env, c) {
-  const [pagos, perdidas, espera] = (await env.DB.batch([
+  const [pagos, perdidas, tarjetas] = (await env.DB.batch([
     env.DB.prepare('SELECT documento, fecha, bs, usd, referencia, factura, confirmado, por FROM pagos WHERE conv_id=? ORDER BY fecha DESC, documento DESC').bind(c.id),
     env.DB.prepare(`SELECT COUNT(*) n FROM notas WHERE de='lead' AND ref=? AND auto=1 AND ${PERDIO}`).bind(c.id),
-    env.DB.prepare("SELECT 1 FROM tarjetas WHERE conv_id=? AND embudo='pagos' AND activa=1 AND etapa='Por confirmar' LIMIT 1").bind(c.id),
+    env.DB.prepare('SELECT id, embudo, etapa, op, metodo, referencia, valor, monto_bs FROM tarjetas WHERE conv_id=? AND activa=1 ORDER BY id DESC LIMIT 10').bind(c.id),
   ])).map((x) => x.results);
-  return { pagos, porConfirmar: espera.length > 0, oportunidades: {
+  return { pagos, tarjetas, porConfirmar: tarjetas.some((t) => t.embudo === 'pagos' && t.etapa === 'Por confirmar'), oportunidades: {
     compras: compras(pagos),
     abierta: c.estado === 'abierto' ? c.etapa : '',
     perdidas: Math.max(perdidas[0].n, /perdido|abandonado/.test(c.estado) ? 1 : 0),

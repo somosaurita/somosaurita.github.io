@@ -224,6 +224,56 @@
   </div>
 </div>
 
+<dialog id="d-venta" aria-labelledby="v-nombre">
+  <header class="v-cabeza">
+    <span id="v-cara" class="cara"></span>
+    <div class="quien"><h2 id="v-nombre"></h2><span id="v-origen" class="suave"></span></div>
+    <span id="v-espera"></span>
+    <button type="button" id="v-chat" class="plano">Abrir chat</button>
+    <button type="button" id="v-cerrar" class="plano" aria-label="Cerrar">✕</button>
+  </header>
+  <div class="v-estado">
+    <p id="v-momento"></p>
+    <ol id="v-camino"></ol>
+    <div id="v-pago"></div>
+  </div>
+  <div class="v-cuerpo">
+    <div id="v-pestanas" role="tablist" aria-label="Partes de la oportunidad">
+      <button type="button" role="tab" data-v="info">Información</button>
+      <button type="button" role="tab" data-v="pagos">Pagos</button>
+      <button type="button" role="tab" data-v="tareas">Tareas</button>
+      <button type="button" role="tab" data-v="notas">Notas</button>
+    </div>
+    <div id="v-paneles">
+      <form id="v-info" role="tabpanel">
+        <div class="rejilla">
+          <div><label for="v-c-nombre">Nombre</label><input id="v-c-nombre" maxlength="120"></div>
+          <div><label for="v-c-telefono">Teléfono</label><input id="v-c-telefono" maxlength="40" inputmode="tel"></div>
+          <div><label for="v-c-correo">Correo</label><input id="v-c-correo" maxlength="120" inputmode="email"></div>
+          <div><label for="v-c-asignado">Lo atiende</label><select id="v-c-asignado"></select></div>
+          <div><label for="v-c-etapa">Etapa</label><select id="v-c-etapa"></select></div>
+          <div><label for="v-c-estado">Estado</label><select id="v-c-estado"></select></div>
+          <div id="v-perdido" class="ancho" hidden><label for="v-c-motivo">¿Por qué se perdió?</label><select id="v-c-motivo"></select></div>
+          <div><label for="v-c-valor">Valor en USD</label><input id="v-c-valor" type="number" min="0" step="0.01" inputmode="decimal"></div>
+        </div>
+        <dl id="v-datos"></dl>
+        <div id="v-etiquetas" class="etiquetas"></div>
+        <p id="v-error" class="error" role="alert"></p>
+        <div id="v-guardar" class="fila"><button class="principal">Guardar</button></div>
+      </form>
+      <div id="v-pagos" role="tabpanel" hidden><p id="v-resumen"></p><ul id="v-lpagos" class="pagos"></ul><div id="v-tarjetas"></div></div>
+      <div id="v-tareas" role="tabpanel" hidden>
+        <form id="v-ftarea" class="nota-nueva"><input id="v-tarea" maxlength="200" placeholder="Qué hay que hacer" aria-label="Tarea nueva" required><div class="fila"><select id="v-cuando" aria-label="Para cuándo"></select><button class="plano">Añadir</button></div></form>
+        <p id="v-etarea" class="error" role="alert"></p><ul id="v-ltareas" class="notas"></ul>
+      </div>
+      <div id="v-notas" role="tabpanel" hidden>
+        <form id="v-fnota" class="nota-nueva"><textarea id="v-nota" rows="2" maxlength="2000" placeholder="Escribe una nota para el equipo" aria-label="Nota nueva" required></textarea><button class="plano">Añadir nota</button></form>
+        <p id="v-enota" class="error" role="alert"></p><ul id="v-lnotas" class="notas"></ul>
+      </div>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="d-tarjeta" aria-labelledby="d-titulo">
   <form id="f-tarjeta">
     <div class="fila"><h2 id="d-titulo"></h2><button type="button" id="d-cerrar" class="plano" aria-label="Cerrar">✕</button></div>
