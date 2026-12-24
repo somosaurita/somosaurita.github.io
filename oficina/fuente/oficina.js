@@ -1,11 +1,14 @@
 // Oficina 3D de Somos Aurita: cada cliente está en la sala de su etapa del CRM y cada persona del equipo tiene al lado a su GangaBeast.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { ALAS, SALAS, DESPACHOS, IZQ, DER, puesto, camino, cerca, nodos } from './plano.js';
+import { ALAS, SALAS, DESPACHOS, SALA, SOLO_SALA, IZQ, DER, puesto, camino, cerca, nodos } from './plano.js';
 import { edificio, pinta, caja, bola, mate, unir } from './edificio.js';
 import { GB3, gbPose, GBM, GBF, OBJ, ropa, archivo, mini, objetos, RM } from './gangabeast.js';
 import * as datos from './datos.js';
-import { YO, JEFE } from './yo.js';
+import { ruta } from './suelo.js';
+import { YO, JEFE, INVITADO } from './yo.js';
+import { juntos } from './juntos.js';
+import { zona, LEJOS } from './zonas.js';
 
 const $ = (id) => document.getElementById(id), chico = innerWidth < 760, CUPO = chico ? 6 : 8;
 const REDES = { whatsapp: 'WhatsApp', instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok' };
@@ -73,6 +76,7 @@ const etiqueta = (m, clase) => {
   const r = document.createElement('span'), i = document.createElement('i'), n = document.createElement('b'); i.style.cssText = `width:${Math.min(100, p)}%;background:${p >= 100 ? '#3ddc84' : p >= 60 ? '#ffc04d' : '#ff7a6b'}`; n.textContent = p + '%'; r.append(i); n.style.color = i.style.backgroundColor; m.et.append(n, r); m.et.classList.add('meta');
 };
 const marcar = (m) => { m.raiz.traverse((o) => { o.userData.m = m; }); vivos.add(m.raiz); };
+let sala = null; // la oficina en vivo
 function poner(u, casa, sale, lugar, nodo, marca, b) {
   const f = b && b.tiene ? bicho(b) : null, g = { tipo: 'equipo', u, marca, nombre: NOMBRES[u], raiz: f ? f.raiz : new THREE.Group(), f, b, lugar, casa, sale, nodo, en: nodo, ruta: [] };
   g.raiz.position.set(casa[0], 0, casa[1]); if (f) g.g = g; marcar(g); equipo.push(g); etiqueta(g, 'asesor');
@@ -81,6 +85,15 @@ function ponerEquipo(B) {
   for (const [u, d] of Object.entries(DESPACHOS)) poner(u, d.puesto, d.sale, d.cargo, d.nodo, '', B[u]);
   for (const [m, a] of Object.entries(ALAS)) a.equipo.forEach((u, j) => { const x = puesto(m, j); poner(u, [x, -10], [x + 1.75, -9.4], CARGO[u] || 'Asesor', 'p.' + u, m, B[u]); });
 }
+// Alguien que entró en vivo y no tiene su lugar dibujado: invitados, y el equipo visto desde la sala de reuniones.
+function crear(p) {
+  const f = p.bicho ? bicho(p.bicho) : null, n = [...(p.nombre || 'a')].reduce((s, c) => (s * 31 + c.charCodeAt(0)) >>> 0, 7), g = { tipo: 'equipo', prestado: true, invitado: !!p.invitado, u: p.u || '', marca: '', nombre: p.nombre || NOMBRES[p.u] || p.u, raiz: f ? f.raiz : new THREE.Group(), f, b: p.bicho || null, lugar: '', ruta: [] };
+  if (!f) { g.malla = new THREE.Mesh(persona(n, 'pie', { largo: /a$/i.test(g.nombre.split(' ')[0]) }), mate); g.malla.castShadow = true; g.raiz.add(g.malla); g.raiz.scale.setScalar(1.28); }
+  g.g = g; marcar(g); equipo.push(g); etiqueta(g, 'asesor'); if (p.tu && !g.u) g.et.firstChild.textContent = g.nombre + ' · tú'; return g;
+}
+function quitar(g) { vivos.remove(g.raiz); g.et.remove(); equipo.splice(equipo.indexOf(g), 1); if (g.malla) g.malla.geometry.dispose(); if (elegido === g) { elegido = null; ficha(); } if (sobre === g) sobre = null; }
+// Al desconectarse, el GangaBeast regresa solo a su escritorio.
+function volver(g) { const p = g.raiz.position; g.ruta = [...(ruta([p.x, p.z], g.sale) || []), g.casa]; g.en = g.nodo; g.vuelve = true; g.hasta = 0; }
 // Al salir y al volver rodea su escritorio.
 const deja = (g) => (g.en === g.nodo ? [g.sale] : []);
 
@@ -107,7 +120,7 @@ function aplicar(m, r, primero) {
     c.malla.geometry.dispose(); c.malla.geometry = persona(d.id, poseDe(d.sala), { largo: /a$/i.test(String(d.nombre).trim().split(' ')[0]) });
     if (d.sala === 'fiesta') c.festeja = true;
     aviso(c.nombre + ' pasó a «' + s.n + '»');
-    const a = equipo.find((e) => e.u === d.asignado); if (a && a.g && !a.g.ruta.length && a.g.en === a.g.nodo) visitar(a.g, c);
+    const a = equipo.find((e) => e.u === d.asignado); if (a && a.g && !a.vivo && !sala.dentro() && !a.g.ruta.length && a.g.en === a.g.nodo) visitar(a.g, c);
   }
   pintar();
 }
@@ -119,17 +132,19 @@ const cartel = (x, z, clase, ir, y = 0) => { const b = document.createElement('b
 for (const s of SALAS) s.cartel = cartel(s.x, s.id === 'jardin' ? s.z + 1.9 : s.z + (s.f ? -1.7 : 2.7), 'sala', () => enfocar(s.x, s.z, 3.4 * K));
 for (const [u, d] of Object.entries(DESPACHOS)) { const k = cartel(d.x - 2.6, d.z + 0.2, 'jefe', () => enfocar(d.x, d.z, 2.8 * K)); k.b.innerHTML = `<span>${d.cargo === 'UX' ? 'Estudio UX' : d.cargo}</span>`; }
 for (const [m, a] of Object.entries(ALAS)) { const k = cartel(a.s > 0 ? 11.5 : -16.6, -11.9, 'ala', () => vista(m), 5); k.b.textContent = a.n; }
+{ const k = cartel(-2.4, 23.4, 'jefe', () => enfocar(SALA.x, SALA.z, 2.8 * K)); k.b.innerHTML = '<span>Sala de reuniones</span>'; }
 function pintar() {
   for (const s of SALAS) if (info[s.marca]) { const n = info[s.marca].total[s.id]; s.cartel.b.hidden = false; s.cartel.b.innerHTML = `<i style="background:${s.piso}"></i><span>${s.n}</span> <b>${n.toLocaleString('es-VE')}</b>`; }
   $('hora').textContent = 'Al día · ' + new Date().toLocaleTimeString('es-VE', { hour: 'numeric', minute: '2-digit' });
   if (elegido) ficha();
 }
 function ficha() {
-  const m = elegido; $('ficha').hidden = !m; if (!m) return;
+  const m = elegido; $('ficha').hidden = !m; document.body.classList.toggle('conficha', !!m); if (!m) return;
   let filas, sub;
   if (m.tipo === 'cliente') {
     const d = m.d; sub = ALAS[d.marca].n + ' · ' + REDES[d.tipo];
     filas = [['Etapa', d.etapa], ['Lo atiende', NOMBRES[d.asignado] || (d.asignado ? d.asignado : 'Nadie todavía')], ...(d.valor ? [['Pedido', dinero(d.valor)]] : []), ['Último mensaje', hace(d.ultimo)], ...(d.espera ? [['Espera respuesta', hace(d.espera).replace('hace ', '')]] : [])];
+  } else if (m.prestado) { sub = m.invitado ? 'Invitado a la reunión' : 'Del equipo'; filas = [['Micrófono', m.vivo && m.vivo.mic ? 'Encendido' : 'Apagado']];
   } else {
     const b = m.b, g = Object.values(info).reduce((r, x) => { const y = x.gente[m.u]; return y ? { chats: r.chats + y.chats, esperan: r.esperan + y.esperan, cobrar: r.cobrar + y.cobrar } : r; }, { chats: 0, esperan: 0, cobrar: 0 });
     sub = m.marca ? m.lugar + ' · ' + ALAS[m.marca].n : DESPACHOS[m.u].cargo === 'UX' ? 'Área de UX' : DESPACHOS[m.u].cargo;
@@ -149,11 +164,11 @@ addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (elegido
 /* ---------- cámara y luz ---------- */
 const lienzo = $('lienzo'), rnd = new THREE.WebGLRenderer({ canvas: lienzo, antialias: true, powerPreference: 'high-performance' });
 rnd.setPixelRatio(Math.min(devicePixelRatio, chico ? 1.6 : 2)); rnd.shadowMap.enabled = true; rnd.shadowMap.type = THREE.PCFSoftShadowMap;
-const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 260), ctl = new OrbitControls(cam, lienzo), C0 = [MEDIO, 1.2];
+const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 260), ctl = new OrbitControls(cam, lienzo), C0 = [MEDIO + 1.3, 2.5];
 cam.position.set(C0[0] + 50, 55, C0[1] + 50); ctl.target.set(C0[0], 0, C0[1]);
 Object.assign(ctl, { enableDamping: true, screenSpacePanning: false, enableRotate: false, minZoom: 0.8, maxZoom: 7 * K, zoomToCursor: true, mouseButtons: { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }, touches: { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN } });
 escena.add(new THREE.HemisphereLight('#fffaf0', '#c9b79c', 1.9));
-const sol = new THREE.DirectionalLight('#fff0dc', 2.4); sol.position.set(-18, 36, 22); sol.castShadow = true; sol.shadow.mapSize.setScalar(chico ? 2048 : 4096); Object.assign(sol.shadow.camera, { left: -32, right: 32, top: 24, bottom: -24, near: 1, far: 100 }); sol.shadow.normalBias = 0.05; escena.add(sol);
+const sol = new THREE.DirectionalLight('#fff0dc', 2.4); sol.position.set(-18, 36, 22); sol.castShadow = true; sol.shadow.mapSize.setScalar(chico ? 2048 : 4096); Object.assign(sol.shadow.camera, { left: -32, right: 32, top: 24, bottom: -30, near: 1, far: 100 }); sol.shadow.normalBias = 0.05; escena.add(sol);
 // Dentro del panel la rueda baja la página. En el celular el dedo mueve el mapa y dos dedos lo acercan (orden de Juan Pablo, 24-dic-2026); la página se baja por fuera.
 const marco = window.frameElement && window.frameElement.dataset.oficina ? window.frameElement : null; let grande = !marco;
 function agrandar(si) {
@@ -163,19 +178,22 @@ function agrandar(si) {
 }
 $('grande').hidden = !marco; document.body.classList.toggle('dentro', !!marco); $('grande').onclick = () => agrandar(!grande); if (marco) agrandar(false);
 for (const [id, q] of [['mas', 1.5], ['menos', 1 / 1.5]]) $(id).onclick = () => enfocar(ctl.target.x, ctl.target.z, Math.max(ctl.minZoom, Math.min(ctl.maxZoom, cam.zoom * q)));
-const C1 = marco ? [C0[0] - 1.8, C0[1] - 1.8, 0.9] : [...C0, 1]; if (marco) { ctl.target.set(C1[0], 0, C1[1]); cam.position.set(C1[0] + 50, 55, C1[1] + 50); cam.zoom = C1[2]; }
+const C1 = SOLO_SALA ? [SALA.x, SALA.z, chico ? 1.5 : 2.1] : marco ? [C0[0] - 1.8, C0[1] - 1.8, 0.9] : [...C0, 1]; if (marco || SOLO_SALA) { ctl.target.set(C1[0], 0, C1[1]); cam.position.set(C1[0] + 50, 55, C1[1] + 50); cam.zoom = C1[2]; }
 let foco = null; const enfocar = (x, z, zoom) => { foco = { x, z, zoom }; };
 const vistas = { todo: C1, aura: [-16, 1.5, 1.75], italiana: [16, 1.5, 1.75], jefatura: [0, 0.8, 2 * K] };
 for (const b of document.querySelectorAll('#vistas button')) b.hidden = b.dataset.v in { aura: 1, italiana: 1 } && !(b.dataset.v in ALAS && Object.keys(ALAS).length > 1);
 function vista(k) { const [x, z, q] = vistas[k]; enfocar(x, z, chico && k !== 'todo' ? q * 1.25 : q); document.querySelectorAll('#vistas button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === k)); }
 document.querySelectorAll('#vistas button').forEach((b) => { b.onclick = () => vista(b.dataset.v); });
-function medir() { const w = lienzo.clientWidth, h = lienzo.clientHeight; if (!w || !h) return; const a = w / h, alto = Math.max(Math.max(39 * K, 31), 61 * K / a); rnd.setSize(w, h, false); Object.assign(cam, { left: -alto * a / 2, right: alto * a / 2, top: alto / 2, bottom: -alto / 2 }); cam.updateProjectionMatrix(); }
+function medir() { const w = lienzo.clientWidth, h = lienzo.clientHeight; if (!w || !h) return; const a = w / h, alto = Math.max(Math.max(42 * K, 33), 63 * K / a); rnd.setSize(w, h, false); Object.assign(cam, { left: -alto * a / 2, right: alto * a / 2, top: alto / 2, bottom: -alto / 2 }); cam.updateProjectionMatrix(); }
 new ResizeObserver(medir).observe(lienzo); medir();
 const rayo = new THREE.Raycaster(), pt = new THREE.Vector2(); let baja = null;
 const tocar = (e) => { const r = lienzo.getBoundingClientRect(); pt.set((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2); rayo.setFromCamera(pt, cam); const l = rayo.intersectObjects(vivos.children, true); for (const h of l) { const m = h.object.userData.m; if (h.object.isSprite && m.f) { const d = m.f.x.getImageData(h.uv.x * VW, (1 - h.uv.y) * VH, 1, 1).data; if (d[3] < 40) continue; } return m; } return null; };
 lienzo.addEventListener('pointerdown', (e) => { baja = [e.clientX, e.clientY]; foco = null; });
 let ultimo = 0; lienzo.addEventListener('pointermove', (e) => { if (e.buttons || e.pointerType === 'touch' || e.timeStamp - ultimo < 60) return; ultimo = e.timeStamp; sobre = tocar(e); lienzo.style.cursor = sobre ? 'pointer' : 'grab'; });
-lienzo.addEventListener('pointerup', (e) => { if (baja && Math.hypot(e.clientX - baja[0], e.clientY - baja[1]) < 7) { elegido = tocar(e); ficha(); } });
+lienzo.addEventListener('pointerup', (e) => { if (baja && Math.hypot(e.clientX - baja[0], e.clientY - baja[1]) < 7) { const m = tocar(e); if (!m && sala.dentro() && !elegido && rayo.ray.intersectPlane(suelo, meta)) { destello.position.set(meta.x, 0.09, meta.z); if (sala.ir(meta.x, meta.z)) destello.t = 1; return; } elegido = m; ficha(); } });
+const suelo = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), meta = new THREE.Vector3(), destello = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.32, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#1c1a18', transparent: true })); destello.t = 0; escena.add(destello);
+// Hasta dónde se oye tu voz cuando estás en un lugar abierto.
+const alcance = new THREE.Mesh(new THREE.RingGeometry(LEJOS - 0.12, LEJOS, 72).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#c2512f', transparent: true, opacity: 0.5, depthWrite: false })); alcance.position.y = 0.07; alcance.visible = false; escena.add(alcance);
 const anillo = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.68, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#1c1a18' })); escena.add(anillo);
 
 /* ---------- vida ---------- */
@@ -196,8 +214,18 @@ function simular(dt) {
     else if (t === 'fiesta' && !RM) { const s = Math.sin(reloj * 6 + c.fase); m.position.y = Math.abs(s) * 0.12; m.rotation.z = s * 0.08; }
     let g = c.gira - c.raiz.rotation.y; g = Math.atan2(Math.sin(g), Math.cos(g)); c.raiz.rotation.y += g * Math.min(1, dt * 10);
   }
+  const tecla = sala.simular(dt), conmigo = sala.dentro();
   for (const e of equipo) {
     const g = e.g; if (!g) continue;
+    if (g.f) g.f.sp.material.opacity = conmigo && !g.vivo ? 0.45 : 1;
+    if (g.vivo) {
+      const yo = g === sala.mio(), q = g.raiz.position, falta = yo ? 0 : Math.hypot(g.vivo.x - q.x, g.vivo.z - q.z); if (falta > 8) { q.x = g.vivo.x; q.z = g.vivo.z; g.ruta = []; }
+      const anda = andar(g, dt, yo ? 3.8 : Math.max(3.8, falta * 3)) || (yo && tecla); if (yo && anda) seguir();
+      if (g.f) { g.f.E.anda = anda ? 1 : 0; const l = (g.dx || 0) - (g.dz || 0); if (anda && Math.abs(l) > 0.0001) g.f.E.mg = l > 0 ? 1 : -1; if (g.f.E.mg) g.f.E.mira += (g.f.E.mg - g.f.E.mira) * Math.min(1, dt * 10); }
+      else if (g.malla) { const s = Math.sin(reloj * 11); g.malla.position.y = anda && !RM ? Math.abs(s) * 0.07 : 0; g.malla.rotation.z = anda && !RM ? s * 0.1 : 0; if (anda) { let r = Math.atan2(g.dx || 0, g.dz || 1) - g.raiz.rotation.y; r = Math.atan2(Math.sin(r), Math.cos(r)); g.raiz.rotation.y += r * Math.min(1, dt * 10); } }
+      continue;
+    }
+    if (conmigo && g.en !== g.nodo && !g.ruta.length) g.hasta = 0.001;
     const antes = g.ruta.length; if (andar(g, dt, 3.8)) { g.f.E.anda = 1; const l = (g.dx || 0) - (g.dz || 0); if (Math.abs(l) > 0.05) g.f.E.mg = l > 0 ? 1 : -1; } else g.f.E.anda = 0;
     if (antes && !g.ruta.length) { if (g.vuelve) g.vuelve = false; else g.hasta = reloj + 4; }
     if (g.f.E.mg) g.f.E.mira += (g.f.E.mg - g.f.E.mira) * Math.min(1, dt * 10);
@@ -208,7 +236,8 @@ function simular(dt) {
 }
 // Cada GangaBeast sale a ver a los clientes de su dueño; primero a los que esperan respuesta. Los de la jefatura pasan por las oficinas.
 function decidir() {
-  const quietos = equipo.filter((e) => e.g && !e.g.ruta.length && e.g.en === e.g.nodo && !e.g.hasta); if (!quietos.length || equipo.filter((e) => e.g && e.g.en !== e.g.nodo).length > 4) return;
+  if (sala.dentro()) return; // con gente de verdad caminando, los que no están esperan en su escritorio
+  const quietos = equipo.filter((e) => e.g && !e.vivo && !e.g.ruta.length && e.g.en === e.g.nodo && !e.g.hasta); if (!quietos.length || equipo.filter((e) => e.g && e.g.en !== e.g.nodo).length > 4) return;
   const e = quietos[Math.floor(Math.random() * quietos.length)], g = e.g;
   if (!e.marca) { const todos = e.u === 'juanpablo' ? ['misael', 'miller', 'aura.sala', 'italiana.sala', 'aura.cruce', 'italiana.cruce'] : e.u === 'misael' ? ['aura.sala', 'italiana.sala', 'p.raul', 'p.lucia', 'ux'] : ['ux', 'misael']; const van = todos.filter((n) => nodos[n]); return pasear(g, van[Math.floor(Math.random() * van.length)]); }
   const suyos = [...clientes.values()].filter((c) => c.d.asignado === e.u && !c.ruta.length), l = suyos.filter((c) => c.d.espera > 0), x = l.length ? l : suyos;
@@ -222,9 +251,10 @@ const ubicar = (el, x, y, z) => { v.set(x, y, z).project(cam); const ve = Math.a
 function cuadro(ahora) {
   requestAnimationFrame(cuadro); const dt = Math.min(cola.getDelta(), 0.05); if (!lienzo.clientWidth) return; simular(dt);
   if (foco) { const k = 1 - Math.exp(-dt * 6), dx = (foco.x - ctl.target.x) * k, dz = (foco.z - ctl.target.z) * k; ctl.target.x += dx; ctl.target.z += dz; cam.position.x += dx; cam.position.z += dz; cam.zoom += (foco.zoom - cam.zoom) * k; cam.updateProjectionMatrix(); if (Math.abs(dx) + Math.abs(dz) + Math.abs(foco.zoom - cam.zoom) < 0.004) foco = null; }
-  const tx = Math.max(IZQ, Math.min(DER, ctl.target.x)), tz = Math.max(-11, Math.min(15, ctl.target.z)); cam.position.x += tx - ctl.target.x; cam.position.z += tz - ctl.target.z; ctl.target.x = tx; ctl.target.z = tz; ctl.update();
-  vez++; equipo.forEach((e, i) => { if (e.g && (e.g.f.nuevo || (vez + i) % (chico ? 4 : 2) === 0)) dibujar(e.g.f, ahora || performance.now()); });
+  const tx = Math.max(IZQ, Math.min(DER, ctl.target.x)), tz = Math.max(-11, Math.min(21, ctl.target.z)); cam.position.x += tx - ctl.target.x; cam.position.z += tz - ctl.target.z; ctl.target.x = tx; ctl.target.z = tz; ctl.update();
+  vez++; equipo.forEach((e, i) => { if (e.g && e.g.f && (e.g.f.nuevo || (vez + i) % (chico ? 4 : 2) === 0)) dibujar(e.g.f, ahora || performance.now()); });
   anillo.visible = !!elegido; if (elegido) anillo.position.set(elegido.raiz.position.x, 0.08, elegido.raiz.position.z);
+  { const m = sala.mio(); alcance.visible = !!m && !zona(m.raiz.position.x, m.raiz.position.z); if (m) { alcance.position.x = m.raiz.position.x; alcance.position.z = m.raiz.position.z; } destello.t = Math.max(0, destello.t - dt * 1.6); destello.visible = destello.t > 0; destello.material.opacity = destello.t; destello.scale.setScalar(2 - destello.t); }
   rnd.render(escena, cam);
   const px = lienzo.clientHeight * cam.zoom / (cam.top - cam.bottom); document.body.classList.toggle('lejos', px < 24); document.body.classList.toggle('minimo', px < 10);
   for (const k of carteles) ubicar(k.b, k.x, k.y, k.z);
@@ -247,9 +277,18 @@ async function refrescar(primero) {
   } catch (e) { $('error').textContent = e.message || 'No se pudo cargar.'; $('error').hidden = false; }
   finally { ocupado = false; $('cargando').hidden = true; }
 }
+// La cámara acompaña a tu GangaBeast mientras camina, sin cambiar lo cerca que estás.
+let cerquita = 0;
+function seguir(entra) { const m = sala.mio(); if (!m) return; if (SOLO_SALA) { if (entra) vista('todo'); return; } if (entra) cerquita = Math.max(cam.zoom, Math.min(ctl.maxZoom, (chico ? 3.4 : 2.6) * K)); const p = m.raiz.position; enfocar(p.x, p.z, entra ? cerquita : foco ? foco.zoom : cam.zoom); }
+let B0 = {};
+sala = juntos({
+  buscar: (u) => u && equipo.find((m) => m.u === u), crear, quitar, volver, seguir, aviso, visible: () => !!lienzo.clientWidth && !document.hidden, dejar: () => { destello.t = 0; if (!SOLO_SALA) vista('todo'); },
+  llave: datos.sesion, miBicho: () => { const b = B0[YO]; return b && b.tiene ? { m: b.m, ev: b.ev, w: b.w } : null; },
+});
 cuadro();
-datos.bichos().then(ponerEquipo).catch((e) => { console.warn(e); ponerEquipo({}); });
+if (INVITADO) { document.body.classList.add('visita'); $('cargando').hidden = true; vista('todo'); sala.abrir(); }
+else datos.bichos().catch((e) => { console.warn(e); return {}; }).then((B) => { B0 = B; ponerEquipo(B); sala.abrir(); });
 let listo = false; const empezar = async () => { if (await refrescar(!listo)) listo = true; };
-empezar(); setInterval(() => { if (!document.hidden && lienzo.clientWidth) empezar(); }, 20000);
-if (chico) { const d = DESPACHOS[YO], m = Object.keys(ALAS).find((k) => ALAS[k].equipo.includes(YO)); if (m) enfocar(puesto(m, ALAS[m].equipo.indexOf(YO)), -7, 2.6 * K); else vista('jefatura'); }
+if (!INVITADO) empezar(); setInterval(() => { if (INVITADO) return; if (!document.hidden && lienzo.clientWidth) empezar(); }, 20000);
+if (chico && !INVITADO) { const d = DESPACHOS[YO], m = Object.keys(ALAS).find((k) => ALAS[k].equipo.includes(YO)); if (m) enfocar(puesto(m, ALAS[m].equipo.indexOf(YO)), -7, 2.6 * K); else vista('jefatura'); }
 if (datos.PRUEBA) window.__oficina = { clientes, equipo, simular, cam, vista, info: () => rnd.info.render, elegir: (m) => { elegido = m; ficha(); }, refrescar: () => { pedido = 0; return refrescar(); } };

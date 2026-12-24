@@ -27,6 +27,11 @@ export async function bichos() {
   }));
   return B;
 }
+/** La sesión de Somos Aurita, para entrar a la oficina en vivo. */
+export async function sesion() {
+  if (PRUEBA) return hex('prueba').then((h) => Array.from(YO, (c) => c.charCodeAt(0).toString(16)).join('').padEnd(64, '0').slice(0, 64) || h);
+  await pedir('toca'); return L.getItem(window.AccesoCrm.LLAVE);
+}
 let mias = null;
 /** Las marcas de las que esta persona ve clientes en el CRM. Vacío si no atiende chats. */
 export async function conClientes() {

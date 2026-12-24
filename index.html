@@ -728,7 +728,7 @@
     f.id = 'marco-' + id;
     f.title = nombre;
     f.hidden = true;
-    f.allow = 'clipboard-read; clipboard-write; camera; web-share';
+    f.allow = 'clipboard-read; clipboard-write; camera; microphone; autoplay; web-share';
     f.src = url;
     $('marcos').appendChild(f);
     return f;
@@ -813,11 +813,32 @@
     f = d.createElement('iframe');
     f.title = 'Oficina del equipo';
     f.dataset.oficina = '1';
+    f.allow = 'microphone; autoplay; clipboard-write';
     f.style.cssText = 'display:block;width:100%;height:100%;border:0';
     f.src = location.origin + '/oficina/?v=' + Date.now();
     c.parentNode.appendChild(f);
   }
   setInterval(function () { IDS.forEach(function (id) { var w = panel(id); try { if (w) ponerOficina(w); } catch (x) {} }); }, 700);
+  // Con la oficina detrás de otra pantalla: recuerda que el micrófono sigue encendido o que un invitado está esperando.
+  window.hubVoz = function (o) {
+    var c = $('hub-voz');
+    if (!o) { if (c) c.remove(); return; }
+    if (!c) {
+      c = document.createElement('div');
+      c.id = 'hub-voz';
+      c.setAttribute('role', 'status');
+      c.style.cssText = 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:2147483000;display:flex;align-items:center;gap:12px;padding:8px 8px 8px 16px;border-radius:16px;background:#1f7a4a;color:#fff;font:600 14px Montserrat,system-ui,sans-serif;max-width:calc(100vw - 24px)';
+      c.appendChild(document.createElement('span'));
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.style.cssText = 'min-height:44px;padding:0 16px;border:0;border-radius:12px;background:#fff;color:#1c1a18;font:inherit;cursor:pointer;white-space:nowrap';
+      c.appendChild(b);
+      document.body.appendChild(c);
+    }
+    if (c.firstChild.textContent !== o.texto) c.firstChild.textContent = o.texto;
+    if (c.lastChild.textContent !== o.boton) c.lastChild.textContent = o.boton;
+    c.lastChild.onclick = o.al;
+  };
   // Desde la oficina 3D (GangaBeast, «Todo el equipo») se abre el chat de un cliente en el CRM.
   window.hubChat = function (marca, id) {
     abrirCrm();

@@ -1,11 +1,12 @@
 // Plano de la oficina: ala de AURA a la izquierda, ala de Italiana a la derecha y la jefatura en el medio. Medidas en metros; +x derecha, +z al frente.
-import { MIAS } from './yo.js';
+import { MIAS, INVITADO } from './yo.js';
+export const SOLO_SALA = !!INVITADO;
 export const ALAS = {
   aura: { s: -1, n: 'AURA MARKET', equipo: ['raul', 'reyner', 'leonel', 'mariaangela', 'thomas'], color: '#d98f68' },
   italiana: { s: 1, n: 'Italiana de Fragancias', equipo: ['luis', 'lucia', 'yerson', 'gabriel', 'angeles'], color: '#7f9a6a' },
 };
 // Cada quien ve solo el ala de sus marcas.
-for (const m of Object.keys(ALAS)) if (MIAS.length && !MIAS.includes(m)) delete ALAS[m];
+for (const m of Object.keys(ALAS)) if (SOLO_SALA || (MIAS.length && !MIAS.includes(m))) delete ALAS[m];
 export const LADOS = Object.values(ALAS).map((a) => a.s);
 export const IZQ = LADOS.includes(-1) ? -26.9 : -5.6, DER = LADOS.includes(1) ? 26.9 : 5.6;
 export const TIPOS = [
@@ -26,6 +27,10 @@ export const DESPACHOS = {
   juanpablo: { n: 'Juan Pablo', cargo: 'UX', x: 0, z: 0.4, w: 10, d: 8, piso: '#f7dccb', puesto: [1.4, -2.5], sale: [-1.1, -2.3], nodo: 'ux' },
   miller: { n: 'Miller', cargo: 'Jefe', x: 0, z: 9.6, w: 10, d: 8.4, piso: '#cbb79c', puesto: [1, 6.5], sale: [-1.7, 6.6], nodo: 'miller' },
 };
+if (SOLO_SALA) for (const u of Object.keys(DESPACHOS)) delete DESPACHOS[u];
+// Sala de reuniones: al frente, con una puerta. Las sillas también sirven para repartir a los que van llegando.
+export const SALA = { x: 0, z: 19.4, w: 10, d: 8, piso: '#d3dbe6' };
+export const SILLAS = [[-1.8, 17.4], [0, 17.4], [1.8, 17.4], [-1.8, 21.4], [0, 21.4], [1.8, 21.4], [-3.6, 19.4], [3.6, 19.4]];
 export const puesto = (marca, i) => { const a = ALAS[marca], p = 19.4 / a.equipo.length; return a.s * (6.9 + p * (i + 0.5)); };
 
 // Caminos: nadie atraviesa una pared, se entra y se sale por las puertas.
