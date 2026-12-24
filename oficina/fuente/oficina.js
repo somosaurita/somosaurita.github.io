@@ -154,10 +154,10 @@ cam.position.set(C0[0] + 50, 55, C0[1] + 50); ctl.target.set(C0[0], 0, C0[1]);
 Object.assign(ctl, { enableDamping: true, screenSpacePanning: false, enableRotate: false, minZoom: 0.8, maxZoom: 7 * K, zoomToCursor: true, mouseButtons: { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }, touches: { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN } });
 escena.add(new THREE.HemisphereLight('#fffaf0', '#c9b79c', 1.9));
 const sol = new THREE.DirectionalLight('#fff0dc', 2.4); sol.position.set(-18, 36, 22); sol.castShadow = true; sol.shadow.mapSize.setScalar(chico ? 2048 : 4096); Object.assign(sol.shadow.camera, { left: -32, right: 32, top: 24, bottom: -24, near: 1, far: 100 }); sol.shadow.normalBias = 0.05; escena.add(sol);
-// Dentro del panel la rueda y el dedo bajan la página; para acercar están los botones, dos dedos o la pantalla grande.
+// Dentro del panel la rueda baja la página. En el celular el dedo mueve el mapa y dos dedos lo acercan (orden de Juan Pablo, 24-dic-2026); la página se baja por fuera.
 const marco = window.frameElement && window.frameElement.dataset.oficina ? window.frameElement : null; let grande = !marco;
 function agrandar(si) {
-  grande = si; ctl.enableZoom = si || matchMedia('(pointer:coarse)').matches; ctl.touches.ONE = si ? THREE.TOUCH.PAN : -1; lienzo.style.touchAction = si ? 'none' : 'pan-y';
+  grande = si; ctl.enableZoom = si || matchMedia('(pointer:coarse)').matches;
   if (!marco) return; const k = marco.parentNode; if (si) { k.dataset.antes = k.style.cssText; k.style.cssText += ';position:fixed;inset:0;height:auto;z-index:2147483000;border-radius:0'; } else if (k.dataset.antes != null) k.style.cssText = k.dataset.antes;
   $('grande').textContent = si ? 'Cerrar' : 'Ver en grande';
 }

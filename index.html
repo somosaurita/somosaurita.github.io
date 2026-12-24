@@ -809,7 +809,7 @@
       if (t) t.textContent = 'La oficina la ve todo el equipo. La lista de abajo, donde se cambian las metas, solo Juan Pablo y Miller.';
     }
     c.style.display = 'none';
-    c.parentNode.style.cssText += ';height:clamp(480px,78vh,760px);background:#efe7da;box-shadow:none;touch-action:auto';
+    c.parentNode.style.cssText += ';height:' + (w.matchMedia('(max-width:760px)').matches ? 'clamp(340px,60vh,540px)' : 'clamp(480px,78vh,760px)') + ';background:#efe7da;box-shadow:none;touch-action:auto';
     f = d.createElement('iframe');
     f.title = 'Oficina del equipo';
     f.dataset.oficina = '1';
