@@ -110,7 +110,7 @@ export function juntos(e) {
   let ton = null; function timbre() { try { ton = ton || new AudioContext(); [660, 880].forEach((f, i) => { const o = ton.createOscillator(), g = ton.createGain(), t = ton.currentTime + i * 0.18; o.frequency.value = f; g.gain.setValueAtTime(0.08, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.3); o.connect(g).connect(ton.destination); o.start(t); o.stop(t + 0.32); }); } catch { /* sin sonido, queda el aviso */ } }
 
   /* ---------- barra ---------- */
-  $('j-entrar').onclick = () => { voz.despertar(); if (INVITADO) return; entrar(); pinta(); };
+  $('j-entrar').onclick = () => { voz.despertar(); if (INVITADO) return; e.entra(); entrar(); pinta(); };
   $('j-mic').onclick = () => microfono(!voz.encendido());
   $('j-salir').onclick = () => { if (INVITADO) { linea.cerrar(); irse(); portada('Saliste de la reunión.', true); } else irse(); };
   $('j-invitar').onclick = () => linea.di({ t: 'pase' });

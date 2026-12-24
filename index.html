@@ -813,12 +813,24 @@
     f = d.createElement('iframe');
     f.title = 'Oficina del equipo';
     f.dataset.oficina = '1';
-    f.allow = 'microphone; autoplay; clipboard-write';
+    f.allow = 'microphone; autoplay; clipboard-write; fullscreen';
     f.style.cssText = 'display:block;width:100%;height:100%;border:0';
     f.src = location.origin + '/oficina/?v=' + Date.now();
     c.parentNode.appendChild(f);
   }
   setInterval(function () { IDS.forEach(function (id) { var w = panel(id); try { if (w) ponerOficina(w); } catch (x) {} }); }, 700);
+  // Pantalla grande de la oficina: el panel cubre también la barra y el menú. Si la oficina desaparece, vuelve solo a su tamaño.
+  window.hubGrande = function (f, si) {
+    clearInterval(window.hubGrande.reloj);
+    f.style.cssText = f.style.cssText.replace(/;?\s*position:\s*fixed[^]*$/, '');
+    if (!si) return;
+    f.style.cssText += ';position:fixed;inset:0;width:100vw;height:100dvh;z-index:2147482000';
+    window.hubGrande.reloj = setInterval(function () {
+      var w = f.contentWindow, d = w && w.document, i = d && d.getElementById('aura-equipo');
+      if (i) d = i.contentWindow.document;
+      if (f.hidden || !d || !d.querySelector('[data-oficina]')) window.hubGrande(f, false);
+    }, 700);
+  };
   // Con la oficina detrás de otra pantalla: recuerda que el micrófono sigue encendido o que un invitado está esperando.
   window.hubVoz = function (o) {
     var c = $('hub-voz');

@@ -171,12 +171,21 @@ escena.add(new THREE.HemisphereLight('#fffaf0', '#c9b79c', 1.9));
 const sol = new THREE.DirectionalLight('#fff0dc', 2.4); sol.position.set(-18, 36, 22); sol.castShadow = true; sol.shadow.mapSize.setScalar(chico ? 2048 : 4096); Object.assign(sol.shadow.camera, { left: -32, right: 32, top: 24, bottom: -30, near: 1, far: 100 }); sol.shadow.normalBias = 0.05; escena.add(sol);
 // Dentro del panel la rueda baja la página. En el celular el dedo mueve el mapa y dos dedos lo acercan (orden de Juan Pablo, 24-dic-2026); la página se baja por fuera.
 const marco = window.frameElement && window.frameElement.dataset.oficina ? window.frameElement : null; let grande = !marco;
+// Pantalla grande: también cubre la barra y el menú de Somos Aurita, y donde se puede, la barra del navegador.
+function hubGrande(si) {
+  let w = window, f = null; while (w !== w.parent) { f = w.frameElement; w = w.parent; if (w.hubGrande) { w.hubGrande(f, si); break; } }
+  const d = w.document; if (!chico) return;
+  if (si && d.documentElement.requestFullscreen) { d.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => { d.onfullscreenchange = () => { if (d.fullscreenElement) return; d.onfullscreenchange = null; if (grande) agrandar(false); }; }).catch(() => {}); }
+  else if (!si && d.fullscreenElement) { d.onfullscreenchange = null; d.exitFullscreen().catch(() => {}); }
+}
 function agrandar(si) {
+  const cambia = si !== grande;
   grande = si; ctl.enableZoom = si || matchMedia('(pointer:coarse)').matches;
   if (!marco) return; const k = marco.parentNode; if (si) { k.dataset.antes = k.style.cssText; k.style.cssText += ';position:fixed;inset:0;height:auto;z-index:2147483000;border-radius:0'; } else if (k.dataset.antes != null) k.style.cssText = k.dataset.antes;
-  $('grande').textContent = si ? 'Cerrar' : 'Ver en grande';
+  $('grande').textContent = chico ? (si ? 'Quitar pantalla grande' : 'Pantalla grande') : si ? 'Cerrar' : 'Ver en grande';
+  if (cambia) hubGrande(si);
 }
-$('grande').hidden = !marco; document.body.classList.toggle('dentro', !!marco); $('grande').onclick = () => agrandar(!grande); if (marco) agrandar(false);
+$('grande').hidden = !marco; document.body.classList.toggle('dentro', !!marco); $('grande').onclick = () => agrandar(!grande); if (marco) { grande = false; agrandar(false); }
 for (const [id, q] of [['mas', 1.5], ['menos', 1 / 1.5]]) $(id).onclick = () => enfocar(ctl.target.x, ctl.target.z, Math.max(ctl.minZoom, Math.min(ctl.maxZoom, cam.zoom * q)));
 const C1 = SOLO_SALA ? [SALA.x, SALA.z, chico ? 1.5 : 2.1] : marco ? [C0[0] - 1.8, C0[1] - 1.8, 0.9] : [...C0, 1]; if (marco || SOLO_SALA) { ctl.target.set(C1[0], 0, C1[1]); cam.position.set(C1[0] + 50, 55, C1[1] + 50); cam.zoom = C1[2]; }
 let foco = null; const enfocar = (x, z, zoom) => { foco = { x, z, zoom }; };
@@ -188,9 +197,18 @@ function medir() { const w = lienzo.clientWidth, h = lienzo.clientHeight; if (!w
 new ResizeObserver(medir).observe(lienzo); medir();
 const rayo = new THREE.Raycaster(), pt = new THREE.Vector2(); let baja = null;
 const tocar = (e) => { const r = lienzo.getBoundingClientRect(); pt.set((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2); rayo.setFromCamera(pt, cam); const l = rayo.intersectObjects(vivos.children, true); for (const h of l) { const m = h.object.userData.m; if (h.object.isSprite && m.f) { const d = m.f.x.getImageData(h.uv.x * VW, (1 - h.uv.y) * VH, 1, 1).data; if (d[3] < 40) continue; } return m; } return null; };
-lienzo.addEventListener('pointerdown', (e) => { baja = [e.clientX, e.clientY]; foco = null; });
+let dedos = 0; // 1 si hubo dos dedos: acercar el mapa no es tocar
+lienzo.addEventListener('pointerdown', (e) => { dedos = e.isPrimary ? 0 : 1; if (e.isPrimary) baja = [e.clientX, e.clientY]; foco = null; });
 let ultimo = 0; lienzo.addEventListener('pointermove', (e) => { if (e.buttons || e.pointerType === 'touch' || e.timeStamp - ultimo < 60) return; ultimo = e.timeStamp; sobre = tocar(e); lienzo.style.cursor = sobre ? 'pointer' : 'grab'; });
-lienzo.addEventListener('pointerup', (e) => { if (baja && Math.hypot(e.clientX - baja[0], e.clientY - baja[1]) < 7) { const m = tocar(e); if (!m && sala.dentro() && !elegido && rayo.ray.intersectPlane(suelo, meta)) { destello.position.set(meta.x, 0.09, meta.z); if (sala.ir(meta.x, meta.z)) destello.t = 1; return; } elegido = m; ficha(); } });
+lienzo.addEventListener('pointerup', (e) => { if (baja && Math.hypot(e.clientX - baja[0], e.clientY - baja[1]) < (e.pointerType === 'touch' ? 14 : 7) && !dedos) { const m = tocar(e); if (sala.dentro() && camina(m)) return; elegido = m; ficha(); } });
+// Dentro de la oficina, tocar es ir: al piso, o al lado de la persona tocada. En el celular la ficha sale solo si ya estás a su lado, para que no tape.
+function camina(m) {
+  const yo = sala.mio(); if (m === yo) return true; const p = yo.raiz.position; let x, z;
+  if (m) { const q = m.raiz.position, d = Math.hypot(q.x - p.x, q.z - p.z); if (d < 2.4) return false; x = q.x + (p.x - q.x) / d * 1.4; z = q.z + (p.z - q.z) / d * 1.4; }
+  else { if (!rayo.ray.intersectPlane(suelo, meta)) return true; x = meta.x; z = meta.z; }
+  if (sala.ir(x, z)) { destello.position.set(x, 0.09, z); destello.t = 1; }
+  if (m && !chico) return false; if (elegido) { elegido = null; ficha(); } return true;
+}
 const suelo = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), meta = new THREE.Vector3(), destello = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.32, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#1c1a18', transparent: true })); destello.t = 0; escena.add(destello);
 // Hasta dónde se oye tu voz cuando estás en un lugar abierto.
 const alcance = new THREE.Mesh(new THREE.RingGeometry(LEJOS - 0.12, LEJOS, 72).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#c2512f', transparent: true, opacity: 0.5, depthWrite: false })); alcance.position.y = 0.07; alcance.visible = false; escena.add(alcance);
@@ -282,6 +300,7 @@ let cerquita = 0;
 function seguir(entra) { const m = sala.mio(); if (!m) return; if (SOLO_SALA) { if (entra) vista('todo'); return; } if (entra) cerquita = Math.max(cam.zoom, Math.min(ctl.maxZoom, (chico ? 3.4 : 2.6) * K)); const p = m.raiz.position; enfocar(p.x, p.z, entra ? cerquita : foco ? foco.zoom : cam.zoom); }
 let B0 = {};
 sala = juntos({
+  entra: () => { if (chico && marco && !grande) agrandar(true); },
   buscar: (u) => u && equipo.find((m) => m.u === u), crear, quitar, volver, seguir, aviso, visible: () => !!lienzo.clientWidth && !document.hidden, dejar: () => { destello.t = 0; if (!SOLO_SALA) vista('todo'); },
   llave: datos.sesion, miBicho: () => { const b = B0[YO]; return b && b.tiene ? { m: b.m, ev: b.ev, w: b.w } : null; },
 });
