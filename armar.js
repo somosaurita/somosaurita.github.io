@@ -214,6 +214,7 @@ function escribir(salida, aura, italiana, cerrados = {}) {
   poner('conciliacion/index.html', conc.replace(/(src|href)="((?:conciliacion|acceso)\.(?:js|css))(?:\?v=\d+)?"/g, '$1="$2?v=' + Date.now() + '"'));
   fs.cpSync(path.join(__dirname, 'rutas'), path.join(salida, 'rutas'), { recursive: true });
   fs.cpSync(path.join(__dirname, 'visitas'), path.join(salida, 'visitas'), { recursive: true });
+  for (const f of ['index.html', 'oficina.js']) poner('oficina/' + f, fs.readFileSync(path.join(__dirname, 'oficina', f), 'utf8').replace(/(src)="((?:\.\.\/crm\/acceso|oficina)\.js)"/g, '$1="$2?v=' + version + '"'));
   fs.cpSync(path.join(__dirname, 'informes'), path.join(salida, 'informes'), { recursive: true });
   const rutas = fs.readFileSync(path.join(__dirname, 'rutas/index.html'), 'utf8');
   poner('rutas/index.html', rutas.replace(/(src|href)="((?:\.\.\/conciliacion\/)?(?:rutas|acceso|cruce)\.(?:js|css))(?:\?v=\d+)?"/g, '$1="$2?v=' + Date.now() + '"'));

@@ -1255,6 +1255,14 @@
   document.addEventListener('visibilitychange', alDia);
   $('zona').addEventListener('click', function () { $('aviso').hidden = true; }, true);
 
+  // La oficina 3D pide abrir un chat. Devuelve falso mientras el CRM todavía está entrando.
+  window.abrirChat = function (m, id) {
+    if (!yo || $('app').hidden) return false;
+    if (m !== marca && yo.marcas.indexOf(m) >= 0) elegirMarca(m);
+    irAlChat(id).catch(avisar);
+    return true;
+  };
+
   /* ---------- inicio ---------- */
   function entrar(repetida) {
     if (!servidor) return puerta();
