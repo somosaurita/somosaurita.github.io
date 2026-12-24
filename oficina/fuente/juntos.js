@@ -6,7 +6,7 @@ import { ruta, pisable } from './suelo.js';
 import { conectar } from './vivo.js';
 import { crearVoz } from './voz.js';
 
-const $ = (id) => document.getElementById(id), LUGAR = { misael: 'La oficina de Misael', juanpablo: 'El estudio de UX', miller: 'La oficina de Miller', reunion: 'La sala de reuniones' };
+const CHICO = innerWidth < 760, $ = (id) => document.getElementById(id), LUGAR = { misael: 'La oficina de Misael', juanpablo: 'El estudio de UX', miller: 'La oficina de Miller', reunion: 'La sala de reuniones' };
 const lista = (l) => (l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + (/^h?i/i.test(l[l.length - 1]) ? ' e ' : ' y ') + l[l.length - 1]);
 const TECLAS = { ArrowUp: [-1, -1], KeyW: [-1, -1], ArrowDown: [1, 1], KeyS: [1, 1], ArrowLeft: [-1, 1], KeyA: [-1, 1], ArrowRight: [1, -1], KeyD: [1, -1] };
 
@@ -19,6 +19,7 @@ export function juntos(e) {
 
   /* ---------- quién está ---------- */
   function alta(p) {
+    if (dentro && p.u && p.u === YO) return; // soy yo, saliendo del otro aparato
     baja(p.id); const m = e.buscar(p.u) || e.crear(p);
     m.vivo = { id: p.id, x: p.x, z: p.z, mic: p.mic, habla: false }; m.ruta = []; m.raiz.position.set(p.x, 0, p.z); gente.set(p.id, m); marca(m);
   }
@@ -61,6 +62,7 @@ export function juntos(e) {
     linea = conectar({ hola: async () => ({ llave: await e.llave(), bicho: e.miBicho() }), recibir, alCaer: () => { $('j-estado').textContent = 'Se cortó la conexión. Volviendo…'; } });
   }
   function entrar() {
+    for (const [id, m] of [...gente]) if (m.u === YO) { gente.delete(id); if (m.prestado) e.quitar(m); } // estaba desde otro aparato: ahora estoy aquí
     if (!mio) { mio = e.buscar(YO) || e.crear({ u: YO, nombre: '', tu: true }); }
     asiento(mio.raiz.position.x, mio.raiz.position.z); linea.di({ t: 'entrar', x: mio.vivo.x, z: mio.vivo.z, bicho: e.miBicho() });
   }
@@ -121,12 +123,12 @@ export function juntos(e) {
   function pinta() {
     if (!voz) return; const on = voz.encendido();
     $('j-entrar').hidden = dentro; for (const i of ['j-mic', 'j-salir']) $(i).hidden = !dentro; $('j-sala').hidden = !dentro || api.zona() === 'reunion'; $('j-invitar').hidden = !dentro || !jefe;
-    $('j-mic').setAttribute('aria-pressed', on); $('j-mic-t').textContent = on ? 'Micrófono encendido' : 'Micrófono apagado';
+    $('j-mic').setAttribute('aria-pressed', on); $('j-mic-t').textContent = CHICO ? (on ? 'Encendido' : 'Apagado') : on ? 'Micrófono encendido' : 'Micrófono apagado'; $('j-mic').setAttribute('aria-label', on ? 'Micrófono encendido. Toca para apagarlo' : 'Micrófono apagado. Toca para encenderlo'); $('j-sala').textContent = CHICO ? 'Sala' : 'Ir a la sala'; document.body.classList.toggle('adentro', dentro);
     let t; const otros = [...gente.values()];
     if (!dentro) t = otros.length ? lista(otros.map((m) => m.nombre)) + (otros.length > 1 ? ' están' : ' está') + ' en la oficina' : 'Entra para caminar y hablar con tu equipo';
     else {
       const p = pos(mio), z = zona(p.x, p.z), cerca = otros.filter((m) => volumen(p, m.vivo) > 0), n = lista(cerca.map((m) => m.nombre)), mal = voz.sinLinea().map((id) => gente.get(id)).filter(Boolean);
-      t = voz.trabado() ? 'Toca la pantalla para oír a los demás' : mal.length ? 'No se pudo conectar la voz con ' + lista(mal.map((m) => m.nombre)) : cerca.length ? (on ? (cerca.length > 1 ? 'Te oyen ' : 'Te oye ') : 'Estás con ') + n + (z ? ' · privado' : '') : z ? LUGAR[z] + ' es privada: solo se oyen los de adentro' : 'Nadie cerca. Acércate a alguien para hablar';
+      t = voz.trabado() ? 'Toca la pantalla para oír a los demás' : mal.length ? 'No se pudo conectar la voz con ' + lista(mal.map((m) => m.nombre)) : cerca.length ? (on ? (cerca.length > 1 ? 'Te oyen ' : 'Te oye ') : 'Estás con ') + n + (z ? ' · privado' : '') : z ? LUGAR[z] + ': solo se oyen los de adentro' : 'Nadie cerca. Acércate a alguien para hablar';
     }
     if (t !== dicho) $('j-estado').textContent = dicho = t;
     const k = JSON.stringify([...tocan]); if (k !== pinta.k) { pinta.k = k; $('tocan').hidden = !tocan.size; $('tocan').replaceChildren(...[...tocan].map(([id, n]) => { const d = document.createElement('div'), s = document.createElement('span'), a = document.createElement('button'), b = document.createElement('button'); s.textContent = n + ' quiere entrar a la reunión'; a.type = b.type = 'button'; a.className = 'si'; a.textContent = 'Dejar pasar'; b.textContent = 'Ahora no'; a.onclick = () => admitir(id, true); b.onclick = () => admitir(id, false); d.append(s, a, b); return d; })); }

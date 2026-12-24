@@ -183,7 +183,7 @@ function agrandar(si) {
   grande = si; ctl.enableZoom = si || matchMedia('(pointer:coarse)').matches;
   if (!marco) return; const k = marco.parentNode; if (si) { k.dataset.antes = k.style.cssText; k.style.cssText += ';position:fixed;inset:0;height:auto;z-index:2147483000;border-radius:0'; } else if (k.dataset.antes != null) k.style.cssText = k.dataset.antes;
   $('grande').textContent = chico ? (si ? 'Quitar pantalla grande' : 'Pantalla grande') : si ? 'Cerrar' : 'Ver en grande';
-  if (cambia) hubGrande(si);
+  document.body.classList.toggle('grande', si && !!marco); if (cambia) hubGrande(si);
 }
 $('grande').hidden = !marco; document.body.classList.toggle('dentro', !!marco); $('grande').onclick = () => agrandar(!grande); if (marco) { grande = false; agrandar(false); }
 for (const [id, q] of [['mas', 1.5], ['menos', 1 / 1.5]]) $(id).onclick = () => enfocar(ctl.target.x, ctl.target.z, Math.max(ctl.minZoom, Math.min(ctl.maxZoom, cam.zoom * q)));
