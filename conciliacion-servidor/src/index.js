@@ -45,8 +45,8 @@ const TRASLADOS_BS = `COALESCE((SELECT SUM(CASE WHEN a.destino=c.id THEN a.monto
   WHERE a.tipo='TRC' AND a.moneda='VES' AND a.documento IS NULL AND a.anulado IS NULL AND (a.caja=c.id OR a.destino=c.id) AND a.fecha<=p.fecha), 0)`;
 const SALDO = `c.saldo + ${TRASLADOS('dolares')}`;
 // Con el saldo calculado solo (bs_auto): una caja no puede deber dinero. Si sale en negativo, eso salió del banco en un traslado que POS Gold no entrega,
-// y se descuenta a la última tasa hasta que lo anoten.
-const SIN_ANOTAR = `CASE WHEN c.bs_auto=1 THEN CAST(ROUND(COALESCE((SELECT SUM(-s) FROM (SELECT ${SALDO} s FROM cajas c WHERE c.bolivares=0) WHERE s<0), 0)
+// y se descuenta a la última tasa hasta que lo anoten. Menos de $1 son centavos de una caja vieja, no un traslado.
+const SIN_ANOTAR = `CASE WHEN c.bs_auto=1 THEN CAST(ROUND(COALESCE((SELECT SUM(-s) FROM (SELECT ${SALDO} s FROM cajas c WHERE c.bolivares=0) WHERE s<-100), 0)
   * COALESCE((SELECT tasa FROM pos WHERE tasa>0 AND bolivares>0 ORDER BY fecha DESC, id DESC LIMIT 1), 0)) AS INTEGER) ELSE 0 END`;
 
 const RUTAS = {
@@ -238,7 +238,7 @@ const RUTAS = {
     const cajas = new Set((await env.DB.prepare('SELECT id FROM cajas').all()).results.map((c) => c.id));
     for (const x of filas) {
       const doc = `${x.tipo} ${x.numero}`, valor = centavos(x.nat === 'C' ? Math.abs(x.valor) : x.valor), signo = x.nat === 'D' ? 1 : -1;
-      exigir(cajas.has(x.caja) && Number.isSafeInteger(x.id) && Object.hasOwn(SENTIDO, x.tipo) && Number.isSafeInteger(x.numero) && /^[DC]$/.test(x.nat) && fechaReal(String(x.fecha)) && entero(valor) && valor > 0, 400, `No entiendo ${doc}.`);
+      exigir(cajas.has(x.caja) && Number.isSafeInteger(x.id) && Object.hasOwn(SENTIDO, x.tipo) && Number.isSafeInteger(x.numero) && /^[DC]$/.test(x.nat) && fechaReal(String(x.fecha)) && entero(valor) && (valor > 0 || (valor === 0 && x.tipo !== 'TRC')), 400, `No entiendo ${doc}.`);
       if (x.tipo === 'TRC') {
         // El saldo en bolívares parte del cierre del 21-dic: un traslado anterior ya está contado ahí.
         exigir(x.fecha > '2026-12-21', 400, `${doc} es anterior al 22 de diciembre.`);
@@ -248,8 +248,8 @@ const RUTAS = {
           env.DB.prepare(`INSERT INTO pos (${k}) SELECT ${k.map(() => '?')} WHERE ${falta}`).bind(...Object.values(f), doc, x.caja),
           env.DB.prepare("UPDATE anotados SET documento=? WHERE tipo='TRC' AND factura=? AND documento IS NULL AND anulado IS NULL").bind(doc, doc));
       } else {
-        // La API redondea al entero: solo se corrigen los centavos, nunca otro monto.
-        const uno = '(SELECT COUNT(*) FROM pos WHERE documento=?1 AND caja=?2 AND nat=?3)=1 AND (SELECT ABS(valor-?4) FROM pos WHERE documento=?1 AND caja=?2) BETWEEN 1 AND 99';
+        // La API redondea al entero: se corrigen los centavos (hasta $1), nunca otro monto. En cero = lo anularon en POS Gold después de leerlo.
+        const uno = '(SELECT COUNT(*) FROM pos WHERE documento=?1 AND caja=?2 AND nat=?3)=1 AND (SELECT ABS(valor-?4) FROM pos WHERE documento=?1 AND caja=?2) BETWEEN 1 AND ' + (valor ? 100 : 1e15);
         pasos.push(env.DB.prepare(`UPDATE cajas SET saldo=saldo+?5*(?4-(SELECT valor FROM pos WHERE documento=?1 AND caja=?2)) WHERE id=?2 AND ${uno}`).bind(doc, x.caja, x.nat, valor, signo),
           env.DB.prepare(`UPDATE pos SET valor=?4 WHERE documento=?1 AND caja=?2 AND ${uno}`).bind(doc, x.caja, x.nat, valor));
       }

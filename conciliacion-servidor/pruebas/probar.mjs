@@ -349,6 +349,9 @@ try {
   await api('cuadrar', jp, { filas: [seis] }); await api('cuadrar', jp, { filas: [seis, { ...seis, valor: 90 }] });
   const k2 = await cajasDe();
   ok(k2[49].saldo === k1[49].saldo + 20 && (await api('datos?mes=2026-12', jp)).pos.find((x) => x.documento === 'RC 5806').valor === 4320, 'corrige los centavos que redondea la API y nada más');
+  await api('cuadrar', jp, { filas: [{ ...seis, valor: 0 }] }); await api('cuadrar', jp, { filas: [{ ...seis, valor: 0 }] });
+  const k3 = await cajasDe();
+  ok(k3[49].saldo === k2[49].saldo - 4320 && !(await api('datos?mes=2026-12', jp)).pos.some((x) => x.documento === 'RC 5806'), 'lo que anularon en POS Gold deja de contar, una sola vez');
   const lista = (await busca('IT6780')).split(','), viejos = (await busca('it 4000')).split(',');
   ok(lista.join() === 'RC 5805' && viejos.join() === 'RCBS 901' && await busca('4000') === 'RCBS 901' && await busca('IT400') === '' && (await busca('IT 8001')).split(',').sort().join() === 'RCBS 5001,RCBS 5003', 'por el número de factura salen todos sus pagos, de cualquier mes');
   await api('salir', ke, {});
