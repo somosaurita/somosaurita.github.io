@@ -77,3 +77,13 @@ export function filaApi(documento, x, caja) {
   const calculado = o.tasa && o.bolivares ? [o.bolivares / 100 / o.tasa].find(cerca) : null;
   return { documento, tipo, nat: /^RC/.test(tipo) ? 'D' : 'C', fecha: x.fecha, tercero: x.tercero.slice(0, 160), valor: Math.sign(x.neto || 1) * centavos(exacto ?? calculado ?? neto), exacto: exacto != null, ...o };
 }
+
+/** Una factura por elemento: «IT 4581 - 4789 · EBC 188» son IT4581, IT4789 y EBC188. Sin letras es IT. Las de envases (IYC) vienen en el detalle. */
+export function facturas(factura, detalle = '') {
+  let de = 'IT';
+  const r = [];
+  for (const [x, letras] of (factura + ' ' + (detalle.match(/IYC[\s\d,/-]*/gi) || []).join(' ')).toUpperCase().matchAll(/(IYC|IT|EBC)[\s:-]*(?=\d)|\d{3,}/g)) {
+    if (letras) de = letras; else if (/^\d/.test(x)) r.push(de + x);
+  }
+  return r;
+}

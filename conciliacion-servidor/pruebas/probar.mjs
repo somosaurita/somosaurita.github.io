@@ -8,7 +8,7 @@ import { writeFileSync, rmSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
-import { observacion, numero, filaApi } from '../src/leer.js';
+import { observacion, numero, filaApi, facturas } from '../src/leer.js';
 import { unir } from '../src/api.js';
 import { documento } from '../src/pdf.js';
 
@@ -337,6 +337,9 @@ try {
   ok((await api('historia', jp, { filas: viejas })).nuevas === 3 && (await api('historia', jp, { filas: viejas })).nuevas === 0 && await cuadro() === antesH, 'cargar meses viejos no mueve ningún saldo ni duplica');
   const sep = (await api('datos?mes=2026-09', jp)).pos;
   ok(sep.length === 3 && sep.find((x) => x.documento === 'RCBS 901').bolivares === 2000000 && await busca('RCBN4518') === 'RC 4518', 'los meses viejos se ven y se encuentran');
+  ok(facturas('IT 4581 - 4789 · EBC 188').join() === 'IT4581,IT4789,EBC188' && facturas('4581').join() === 'IT4581' && facturas('IT 5578/5579').join() === 'IT5578,IT5579' && facturas('', 'IYC4571 ROLLO 24').join() === 'IYC4571' && !facturas('IT').length, 'separa las facturas escritas de cualquier forma');
+  const lista = (await busca('IT6780')).split(','), viejos = (await busca('it 4000')).split(',');
+  ok(lista.join() === 'RC 5805' && viejos.join() === 'RCBS 901' && await busca('4000') === 'RCBS 901' && await busca('IT400') === '' && (await busca('IT 8001')).split(',').sort().join() === 'RCBS 5001,RCBS 5003', 'por el número de factura salen todos sus pagos, de cualquier mes');
   await api('salir', ke, {});
   ok((await api('datos?mes=2026-12', ke)).e === 401, 'salir cierra la sesión');
   if (dejar) writeFileSync(aqui + 'pruebas/llave.txt', jp);

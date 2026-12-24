@@ -4,7 +4,7 @@
 import * as acceso from './acceso.js';
 import { Falla, exigir } from './falla.js';
 import { leido, comparar, unir } from './api.js';
-import { observacion } from './leer.js';
+import { observacion, facturas } from './leer.js';
 import * as cruces from './cruces.js';
 
 const SENTIDO = { RC: 'entra', RCBS: 'entra', RCEBC: 'entra', GV: 'sale', GF: 'sale', GP: 'sale', PP: 'sale', TRC: 'traslado' };
@@ -190,13 +190,16 @@ const RUTAS = {
   },
 
   // El pago y el chat de quien lo hizo.
-  // Un cruce que no es del mes en pantalla. En sus hojas el equipo escribe RCBN tanto para los recibos en bolívares como para los de dólares.
+  // Los pagos de una factura (IT, EBC, IYC) o de un número de cruce, sean del mes que sean.
+  // En sus hojas el equipo escribe RCBN tanto para los recibos en bolívares como para los de dólares.
   'GET donde': async (env, u, p) => {
-    const m = /^([A-Z]{2,5})[\s-]*(\d{1,9})$/.exec(texto(p.get('q'), 40).toUpperCase()), desde = (await env.DB.prepare('SELECT MIN(fecha) f FROM pos').first()).f;
-    if (!m) return { esta: [], desde };
-    const tipos = { RCBN: ['RCBS', 'RC'], RCB: ['RC'], EBC: ['RCEBC'], TR: ['TRC'] }[m[1]] || [m[1]], n = Number(m[2]);
-    const r = await env.DB.prepare(`SELECT documento, MAX(fecha) fecha FROM pos WHERE valor<>0 AND documento IN (?,?) GROUP BY documento`).bind(tipos[0] + ' ' + n, (tipos[1] || tipos[0]) + ' ' + n).all();
-    return { esta: r.results, desde };
+    const m = /^([A-Z]{2,5})?[\s:-]*(\d{1,9})$/.exec(texto(p.get('q'), 40).toUpperCase()), desde = (await env.DB.prepare('SELECT MIN(fecha) f FROM pos').first()).f;
+    if (!m || (!m[1] && m[2].length < 3)) return { esta: [], desde };
+    const [, letras, n] = m, tipos = letras ? { RCBN: ['RCBS', 'RC'], RCB: ['RC'], EBC: ['RCEBC'], TR: ['TRC'] }[letras] || [letras] : Object.keys(SENTIDO), deFactura = !letras || ['IT', 'EBC', 'IYC'].includes(letras);
+    const r = (await env.DB.prepare(`SELECT documento, MAX(fecha) fecha, factura, detalle FROM pos WHERE valor<>0 AND (documento IN (SELECT value FROM json_each(?1)) ${deFactura ? "OR factura LIKE ?2 OR detalle LIKE '%IYC'||?2" : ''}) GROUP BY documento ORDER BY fecha DESC`)
+      .bind(JSON.stringify(tipos.map((t) => t + ' ' + Number(n))), ...(deFactura ? [`%${n}%`] : [])).all()).results;
+    const es = (x) => tipos.some((t) => x.documento === t + ' ' + Number(n)) || (deFactura && facturas(x.factura, x.detalle).some((f) => (letras ? f === letras + n : f.endsWith(n) && f.length - n.length <= 3 && /^[A-Z]+$/.test(f.slice(0, -n.length)))));
+    return { esta: r.filter(es).slice(0, 60).map(({ documento, fecha }) => ({ documento, fecha })), desde };
   },
   'GET cruce': (env, u, p) => cruces.ver(env, p.get('documento')),
   'GET chats': (env, u, p) => cruces.buscar(env, p.get('q')),

@@ -6,6 +6,7 @@
   var LINEAS = { italiana: 'Italiana', miller: 'Miller', ebc: 'EBC', maracaibo: 'Maracaibo' };
   // El equipo escribe RCBN, RCB y EBC en su hoja: buscar así también sirve.
   var ALIAS = { RCBS: ['RCBN'], RC: ['RCB', 'RCBN'], RCEBC: ['EBC'], TRC: ['TR'] };
+  var CODIGO = /^(it|ebc|iyc|rcbn|rcbs|rcebc|rcb|rc|trc|tr|gv|gf|gp|pp)?[\s:-]*(\d+)$/;
   var CADA = 15000, PAGINA = 120;
   var datos = null, filas = [], vista = 'todo', tarea = '', cuantas = PAGINA, abierta = null, pedido = '', repetido = false, desfase = 0, fallo = '';
 
@@ -126,7 +127,9 @@
     });
     filas.forEach(function (f) {
       if (f.sentido === 'traslado' && !f.aqui && f.destino == null && f.nat === 'D') { f.destino = f.caja; f.caja = null; }
-      f.texto = [f.documento, f.documento.replace(' ', ''), (ALIAS[f.tipo] || []).map(function (x) { return x + f.documento.replace(/\D/g, ''); }).join(' '), LINEAS[f.linea], f.tercero, f.detalle, f.factura, f.referencia, f.asesor, f.nota, f.chat, f.valor / 100, f.bolivares && f.bolivares / 100].join(' ').toLowerCase();
+      var c = cruce(f) || '', num = c.replace(/\D/g, '');
+      f.codigos = (num ? [c.replace(' ', '')].concat((ALIAS[f.tipo] || []).map(function (x) { return x + num; })) : []).join(' ').toLowerCase().split(' ').concat(f.factura === c ? [] : facturas(f.factura || '', f.detalle || '')).filter(Boolean);
+      f.texto = [f.documento, f.codigos.join(' '), LINEAS[f.linea], f.tercero, f.detalle, f.factura, f.referencia, f.asesor, f.nota, f.chat, f.valor / 100, f.bolivares && f.bolivares / 100].join(' ').toLowerCase();
     });
     filas.sort(function (a, b) { return a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0; });
   }
@@ -165,8 +168,10 @@
   }
 
   function listar() {
-    var cual = Number($('caja').value), q = $('buscar').value.trim().toLowerCase().replace(/\b([a-z]{2,5})-(\d+)\b/g, '$1$2');
-    var base = filas.filter(function (f) { return (!cual || f.caja === cual || f.destino === cual) && (!q || q.split(/\s+/).every(function (x) { return f.texto.indexOf(x) >= 0; })); });
+    var cual = Number($('caja').value), q = $('buscar').value.trim().toLowerCase(), num = CODIGO.exec(q);
+    // «IT 6884» o «RCBN-3841» es un número completo: no se busca «it» por un lado y «6884» por otro.
+    if (num && num[1]) q = num[1] + num[2]; else num = null;
+    var base = filas.filter(function (f) { return (!cual || f.caja === cual || f.destino === cual) && (!q || (num ? f.codigos.some(function (x) { return x.indexOf(q) === 0; }) : q.split(/\s+/).every(function (x) { return f.texto.indexOf(x) >= 0; }))); });
     $('hacer').replaceChildren.apply($('hacer'), Object.keys(TAREAS).map(function (k) {
       var t = TAREAS[k], n = filas.filter(function (f) { return f.cuenta === 1 && t[2](f); }).length;
       if (!n && k === 'falta' && tarea !== k) return null;
@@ -196,36 +201,45 @@
     $('lineas').textContent = Object.keys(LINEAS).filter(function (l) { return por[l]; }).map(function (l) { return LINEAS[l] + ' ' + usd(por[l]); }).join(' · ');
 
     var zona = $('lista'); zona.textContent = '';
-    if (!v.length) { zona.append(el('p', tarea && !q && !cual ? 'Listo, no queda nada de esto por hacer.' : filas.length ? 'Nada coincide con este filtro.' : datos.revisado ? 'No hay movimientos en este mes.' : 'Aquí aparecerán los movimientos cuando conectes POS Gold en Ajustes.', 'vacio')); otroMes(q, zona.firstChild); return; }
+    if (!v.length) { zona.append(el('p', tarea && !q && !cual ? 'Listo, no queda nada de esto por hacer.' : filas.length ? 'Nada coincide con este filtro.' : datos.revisado ? 'No hay movimientos en este mes.' : 'Aquí aparecerán los movimientos cuando conectes POS Gold en Ajustes.', 'vacio')); otroMes(q, zona.firstChild, false); return; }
     var ul, ultimo = '', cab = el('div', null, 'cabeza'); cab.setAttribute('aria-hidden', 'true');
-    cab.append(el('span', 'Movimiento'), el('span', 'Cruce sistema'), el('span', 'Estado'), el('span', 'Monto')); zona.append(cab);
+    cab.append(el('span', 'Movimiento'), el('span', 'Estado'), el('span', 'Monto', 'num'), el('span', 'Factura'), el('span', 'Cruce sistema')); zona.append(cab);
     v.slice(0, cuantas).forEach(function (f) {
       if (f.fecha !== ultimo) { ultimo = f.fecha; ul = el('ul'); zona.append(el('h3', diaLargo(f.fecha)), ul); }
       ul.append(renglon(f, cual));
     });
     if (v.length > cuantas) { var m = el('button', 'Ver más'); m.id = 'mas'; m.onclick = function () { cuantas += PAGINA; listar(); }; zona.append(m); }
+    var tambien = el('p', '', 'vacio'); tambien.hidden = true; zona.append(tambien); otroMes(q, tambien, true);
   }
 
-  /* La lista es de un mes: si el cruce que buscan es de otro, se dice de cuál. */
+  /* La lista es de un mes: si la factura o el cruce que buscan tiene pagos en otros, se dice cuáles. */
   var buscando = 0;
-  function otroMes(q, p) {
+  function otroMes(q, p, hay) {
     var mia = ++buscando;
-    if (!/^[a-z]{2,5}\s?\d+$/.test(q)) return;
+    if (!CODIGO.test(q) || q.replace(/\D/g, '').length < 3) return;
     setTimeout(async function () {
       if (mia !== buscando || !p.isConnected) return;
       try {
         var r = await C.pedir('donde?q=' + encodeURIComponent(q));
         if (mia !== buscando || !p.isConnected) return;
         var esta = r.esta.filter(function (x) { return x.fecha.slice(0, 7) !== $('mes').value; });
-        if (!esta.length) { if (!r.esta.length && r.desde) p.textContent = 'No está. La plataforma tiene los movimientos desde el ' + dia(r.desde) + '; lo anterior se ve en POS Gold.'; return; }
-        p.textContent = 'No es de este mes.';
-        esta.forEach(function (x) {
-          var b = el('button', 'Ver ' + x.documento + ', del ' + dia(x.fecha), 'principal'); b.type = 'button';
+        if (!esta.length) { if (!hay && !r.esta.length && r.desde) p.textContent = 'No está. La plataforma tiene los movimientos desde el ' + dia(r.desde) + '; lo anterior se ve en POS Gold.'; return; }
+        p.hidden = false; p.textContent = hay ? 'También hay en otros meses.' : 'No es de este mes.';
+        var meses = {}; esta.forEach(function (x) { (meses[x.fecha.slice(0, 7)] = meses[x.fecha.slice(0, 7)] || []).push(x); });
+        Object.keys(meses).sort().reverse().forEach(function (k) {
+          var l = meses[k], x = l[0], b = el('button', l.length > 1 ? 'Ver ' + l.length + ' de ' + new Date(k + '-15T12:00').toLocaleDateString('es', { month: 'long', year: 'numeric' }) : 'Ver ' + x.documento + ', del ' + dia(x.fecha), 'principal'); b.type = 'button';
           b.onclick = function () { $('mes').value = x.fecha.slice(0, 7); $('caja').value = $('tipo').value = tarea = ''; vista = 'todo'; traer(true); };
           p.append(el('br'), b);
         });
       } catch (e) { /* queda el aviso de que nada coincide */ }
     }, 350);
+  }
+
+  /* Una factura por elemento: «IT 4581 - 4789 · EBC 188» son it4581, it4789 y ebc188. Sin letras es IT. Las de envases (IYC) vienen en el detalle. */
+  function facturas(factura, detalle) {
+    var de = 'it', r = [];
+    (factura + ' ' + (detalle.match(/IYC[\s\d,\/-]*/gi) || []).join(' ')).toLowerCase().replace(/(iyc|it|ebc)[\s:-]*(?=\d)|\d{3,}/g, function (x, letras) { if (letras) de = letras; else if (/^\d/.test(x)) r.push(de + x); return x; });
+    return r;
   }
 
   function donde(f) { return f.sentido === 'traslado' ? (f.caja ? caja(f.caja) : '…') + ' → ' + (f.destino ? caja(f.destino) : '…') : caja(f.caja); }
@@ -245,7 +259,7 @@
     var li = el('li'), b = el('button'), q = el('span', null, 'que'), n = el('span', null, 'cuanto num'), m = marca(f), signo = f.sentido === 'entra' ? '+' : f.sentido === 'sale' ? '−' : '';
     b.type = 'button'; b.onclick = function () { detalle(f); };
     q.append(el('b', nombre(f)));
-    q.append(el('small', [f.sentido !== 'traslado' && caja(f.caja), f.referencia && 'ref.\u00a0' + f.referencia, f.factura !== cruce(f) && f.factura, f.sentido === 'entra' ? f.asesor : f.tipo === 'TRC' ? '' : f.detalle ? f.detalle[0] + f.detalle.slice(1).toLowerCase() : (TIPOS[f.tipo] || [''])[0]].filter(Boolean).join(' · ')));
+    q.append(el('small', [f.sentido !== 'traslado' && caja(f.caja), f.referencia && 'ref.\u00a0' + f.referencia, f.sentido === 'entra' ? f.asesor : f.tipo === 'TRC' ? '' : f.detalle ? f.detalle[0] + f.detalle.slice(1).toLowerCase() : (TIPOS[f.tipo] || [''])[0]].filter(Boolean).join(' · ')));
     if (f.revisar) q.append(el('small', bs(f.bolivares) + ' entre ' + n4.format(f.tasa) + ' da ' + usd(f.bolivares / f.tasa)));
     if (f.nota) q.append(el('small', '“' + f.nota + '”'));
     // Un pago en varios recibos: cada renglón es su parte, para no ver los mismos bolívares dos veces.
@@ -258,8 +272,9 @@
       if (x && !f.aqui) n.append(el('small', 'Quedó en ' + (x.saldo_bs != null && !datos.cajas.some(function (c) { return c.sin_anotar; }) ? bs(x.saldo_bs) : usd(x.saldo))));
     }
     var e = el('span', m ? m[0] : '', 'marca' + (m && m[1] ? ' ' + m[1] : '')); e.hidden = !m;
-    var z = el('span', null, 'cruce'); z.append(el('small', 'Cruce sistema'), el('b', cruce(f) || '—')); if (!cruce(f)) z.classList.add('sin');
-    b.append(q, z, e, n); li.append(b);
+    var z = el('span', null, 'numeros');
+    [['Factura', f.factura !== cruce(f) && f.factura, 'factura'], ['Cruce sistema', cruce(f), 'cruce']].forEach(function (x) { var s = el('span', null, x[2] + (x[1] ? '' : ' sin')); s.append(el('small', x[0]), el('b', x[1] || '—')); z.append(s); });
+    b.append(q, e, n, z); li.append(b);
     return li;
   }
 
@@ -271,7 +286,7 @@
     var com = f.comision ? (f.moneda === 'USD' ? usd(f.comision) : f.moneda === 'COP' ? plata(f.comision, 'COP ') : bs(f.comision)) : '';
     $('cuentas').textContent = ecuacion(monto(f), f.tasa, com, usd(f.valor));
     var d = $('datos'); d.textContent = '';
-    [['Cruce sistema', cruce(f)], ['Tipo', (TIPOS[f.tipo] || [f.tipo])[0]], ['Fecha', dia(f.fecha)], ['Caja', donde(f)], ['Factura', f.factura !== cruce(f) && f.factura], ['Referencia', f.referencia], ['Asesor', f.asesor], ['Ingreso de', f.sentido === 'entra' && LINEAS[f.linea]], ['Pago completo', f.reparto > 1 && usd(f.valor_total) + ' en ' + f.reparto + ' recibos'],
+    [['Factura', f.factura !== cruce(f) && f.factura], ['Cruce sistema', cruce(f)], ['Tipo', (TIPOS[f.tipo] || [f.tipo])[0]], ['Fecha', dia(f.fecha)], ['Caja', donde(f)], ['Referencia', f.referencia], ['Asesor', f.asesor], ['Ingreso de', f.sentido === 'entra' && LINEAS[f.linea]], ['Pago completo', f.reparto > 1 && usd(f.valor_total) + ' en ' + f.reparto + ' recibos'],
       ['Banco de origen', f.banco], ['Detalle', f.aqui ? '' : f.detalle], ['Tasa', f.aqui && f.tasa_tipo], ['Observación', f.nota], ['Anotó', f.aqui ? f.por : f.nota_por]].forEach(function (x) { if (x[1]) d.append(el('dt', x[0]), el('dd', x[1])); });
     $('de-pos').hidden = !!f.aqui; $('de-aqui').hidden = !f.aqui; $('b-anular').hidden = !f.aqui;
     $('de-pos').open = !!f.revisar; pie();
