@@ -12,7 +12,7 @@ export async function pedir(ruta, otra) {
   if (!tenia) try { await A.conSesion(crm); } catch (e) { throw Object.assign(e, { sin: !/conexión/.test(e.message) }); }
   let r; try { r = await fetch(crm + '/api/' + ruta, { headers: { authorization: 'Bearer ' + L.getItem(A.LLAVE) } }); } catch { throw new Error('Sin conexión. Revisa tu internet.'); }
   if (r.status === 401 && tenia && !otra) { if (L.getItem(A.LLAVE) === tenia) L.removeItem(A.LLAVE); return pedir(ruta, true); }
-  const j = await r.json(); if (!r.ok) throw Object.assign(new Error(j.error || 'Algo falló. Intenta de nuevo.'), { sin: r.status === 403 });
+  const j = await r.json(); if (!r.ok) throw Object.assign(new Error(j.error || 'Algo falló. Intenta de nuevo.'), { sin: r.status === 403 || r.status === 404 });
   return j;
 }
 const hex = async (t) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t))), (x) => x.toString(16).padStart(2, '0')).join('');

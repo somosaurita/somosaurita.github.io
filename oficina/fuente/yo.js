@@ -8,5 +8,6 @@ export const COMO = c && c.u ? c.u : '';
 export const YO = q.get('u') || limpio(COMO || L.getItem('hub_usuario') || L.getItem('aura_eq_u') || L.getItem('ita_eq_u')) || (PRUEBA ? 'juanpablo' : '');
 export const JEFE = ['juanpablo', 'miller', 'misael'].includes(YO);
 export const SIN_CRM = q.has('sincrm');
-export const llave = (m) => L.getItem(LLAVES[m]);
-export const MIAS = PRUEBA ? (q.get('marcas') || 'aura,italiana').split(',') : Object.keys(LLAVES).filter((m) => llave(m) && (!COMO || (c.marcas || []).includes(m)));
+// Los GangaBeast de AURA piden la llave del panel; Italiana tiene una sola.
+export const llave = (m) => L.getItem(m === 'aura' ? 'aura_eq_kp' : LLAVES[m]) || '';
+export const MIAS = PRUEBA ? (q.get('marcas') || 'aura,italiana').split(',') : Object.keys(LLAVES).filter((m) => L.getItem(LLAVES[m]) && (!COMO || (c.marcas || []).includes(m)));
