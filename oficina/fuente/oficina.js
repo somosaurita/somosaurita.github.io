@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { ALAS, SALAS, DESPACHOS, puesto, camino, cerca, nodos } from './plano.js';
-import { edificio } from './edificio.js';
+import { edificio, pinta, caja, bola, mate, unir } from './edificio.js';
 import { GB3, gbPose, GBM, GBF, OBJ, ropa, archivo, mini, objetos, RM } from './gangabeast.js';
 import * as datos from './datos.js';
 
@@ -16,18 +16,22 @@ const escena = new THREE.Scene(); escena.background = new THREE.Color('#efe7da')
 edificio(escena);
 const vivos = new THREE.Group(); escena.add(vivos);
 
-/* ---------- clientes: un globo de chat con sus iniciales y el color de su red ---------- */
-const COLOR = { whatsapp: '#1f8a4c', instagram: '#b8336f', facebook: '#2a62c4', tiktok: '#1c1a18' };
-const iniciales = (n) => { const p = String(n || '').replace(/[^\p{L}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean); return p.length ? ((p[0][0] || '') + (p.length > 1 ? p[1][0] : '')).toUpperCase() : '…'; };
-function globo(d, tx) {
-  const c = tx ? tx.image : document.createElement('canvas'); c.width = c.height = 128;
-  const x = c.getContext('2d'); x.fillStyle = COLOR[d.tipo] || '#57514a'; x.beginPath(); x.roundRect(6, 16, 104, 80, 30); x.fill();
-  x.beginPath(); x.moveTo(40, 90); x.lineTo(58, 124); x.lineTo(76, 90); x.fill();
-  x.fillStyle = '#fff'; x.font = '700 44px Montserrat,sans-serif'; x.textAlign = 'center'; x.fillText(iniciales(d.nombre), 58, 72, 88);
-  if (d.espera > 0) { x.fillStyle = '#fffdf9'; x.beginPath(); x.arc(103, 24, 24, 0, 7); x.fill(); x.fillStyle = '#c2512f'; x.beginPath(); x.arc(103, 24, 20, 0, 7); x.fill(); x.fillStyle = '#fff'; x.font = '800 30px Montserrat,sans-serif'; x.fillText('!', 103, 35); }
-  if (!tx) { tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; } tx.needsUpdate = true; return tx;
+/* ---------- clientes: personajes, una sola malla cada una ---------- */
+const PIEL = ['#f0c8a0', '#d9a57a', '#b57b52', '#8a5a3b'], PELO = ['#2b1d14', '#5a3a22', '#1c1a18', '#a8743f', '#6b2f22'], ROPA = ['#d98f68', '#6f8fae', '#8fae7a', '#b48ac0', '#e0b64f', '#c96f6f', '#5f9a96', '#e9e0d0'];
+const cap = (r, l, c, x, y, z, rx = 0, rz = 0) => pinta(new THREE.CapsuleGeometry(r, l, 3, 8).rotateX(rx).rotateZ(rz).translate(x, y, z), c);
+function persona(num, pose, op = {}) {
+  const toma = (l, k) => l[Math.abs(Math.floor(num / k)) % l.length], piel = toma(PIEL, 1), pelo = toma(PELO, 5), tela = op.tela || toma(ROPA, 3);
+  const g = [cap(0.17, 0.24, tela, 0, 0.64, 0), bola(0.21, piel, 0, 1.06, 0, 1.02, 2), pinta(new THREE.SphereGeometry(0.225, 14, 8, 0, 6.3, 0, 1.45).rotateX(-0.28).translate(0, 1.08, -0.01), pelo), bola(0.024, '#1c1a18', -0.075, 1.07, 0.195, 1.3, 0), bola(0.024, '#1c1a18', 0.075, 1.07, 0.195, 1.3, 0)];
+  if (op.largo) g.push(cap(0.17, 0.16, pelo, 0, 0.95, -0.12));
+  {
+    g.push(cap(0.075, 0.24, '#4a4550', -0.09, 0.24, 0), cap(0.075, 0.24, '#4a4550', 0.09, 0.24, 0), caja(0.14, 0.08, 0.22, '#fffdf9', -0.09, 0.05, 0.04), caja(0.14, 0.08, 0.22, '#fffdf9', 0.09, 0.05, 0.04));
+    if (pose === 'fiesta') g.push(cap(0.055, 0.24, tela, -0.3, 1, 0, 0, 0.5), cap(0.055, 0.24, tela, 0.3, 1, 0, 0, -0.5), pinta(new THREE.ConeGeometry(0.13, 0.3, 12).translate(0, 1.38, 0), '#f1c98b'));
+    else if (pose === 'paquete') g.push(cap(0.055, 0.22, tela, -0.22, 0.72, 0.14, 1.2), cap(0.055, 0.22, tela, 0.22, 0.72, 0.14, 1.2), caja(0.34, 0.26, 0.26, '#c99d6b', 0, 0.68, 0.34), caja(0.35, 0.04, 0.27, '#fffdf9', 0, 0.69, 0.34));
+    else g.push(cap(0.055, 0.22, tela, -0.24, 0.66, 0, 0, -0.14), cap(0.055, 0.22, tela, 0.24, 0.66, 0, 0, 0.14));
+  }
+  return unir(g);
 }
-const pisaG = new THREE.CircleGeometry(0.3, 18).rotateX(-Math.PI / 2);
+const poseDe = (t) => (t === 'fiesta' ? 'fiesta' : t === 'despacho' ? 'paquete' : 'pie');
 function sitio(s, i) {
   if (s.id === 'jardin') return [s.x + ALAS[s.marca].s * -1 * (8 - i * 2.05), s.z - 0.75 + (i % 2) * 0.6];
   const q = s.f ? 1 : -1; return [s.x - 2.2 + (i % 4) * 1.45, s.z + q * (0.85 - Math.floor(i / 4) * 1.5 + (i % 2) * 0.35)];
@@ -77,22 +81,25 @@ const deja = (g) => (g.en === g.nodo ? [g.sale] : []);
 
 /* ---------- clientes ---------- */
 const libre = (s) => { const u = new Set(); for (const c of clientes.values()) if (c.s === s) u.add(c.i); let i = 0; while (u.has(i)) i++; return i; };
+const avisoT = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); x.fillStyle = '#c2512f'; x.beginPath(); x.arc(32, 32, 30, 0, 7); x.fill(); x.fillStyle = '#fff'; x.font = '800 44px Montserrat,sans-serif'; x.textAlign = 'center'; x.fillText('!', 32, 48); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return new THREE.SpriteMaterial({ map: t }); })();
 function llega(d, primero) {
-  const s = salaDe(d.marca, d.sala), i = libre(s), malla = new THREE.Sprite(new THREE.SpriteMaterial({ map: globo(d), transparent: true, alphaTest: 0.3 })), pisa = new THREE.Mesh(pisaG, sombraM), raiz = new THREE.Group();
-  malla.center.set(0.45, 0); malla.scale.setScalar(1.3); malla.position.y = 0.25; pisa.position.y = 0.07; raiz.add(pisa, malla);
-  const c = { tipo: 'cliente', d, s, i, raiz, malla, nombre: d.nombre || 'Sin nombre', ruta: [], fase: d.id % 6 }, [x, z] = sitio(s, i);
+  const s = salaDe(d.marca, d.sala), i = libre(s), malla = new THREE.Mesh(persona(d.id, poseDe(d.sala), { largo: /a$/i.test(String(d.nombre).trim().split(' ')[0]) }), mate); malla.castShadow = true;
+  const raiz = new THREE.Group(), bola2 = new THREE.Sprite(avisoT); raiz.add(malla, bola2); raiz.scale.setScalar(1.28); bola2.position.y = 1.62; bola2.scale.setScalar(0.34);
+  const c = { tipo: 'cliente', d, s, i, raiz, malla, ojo: bola2, nombre: d.nombre || 'Sin nombre', ruta: [], fase: d.id % 6, gira: (d.id % 9) / 9 - 0.2 }, [x, z] = sitio(s, i);
   if (primero) raiz.position.set(x, 0, z); else { const n = d.marca + '.cruce'; raiz.position.set(nodos[n][0], 0, nodos[n][1]); c.ruta = [...camino(n, s.k), [x, z]]; }
-  clientes.set(d.id, c); marcar(c); etiqueta(c, 'cliente');
+  clientes.set(d.id, c); marcar(c); etiqueta(c, 'cliente'); pulso(c);
 }
-function seVa(c) { vivos.remove(c.raiz); c.malla.material.map.dispose(); c.malla.material.dispose(); c.et.remove(); clientes.delete(c.d.id); if (elegido === c) { elegido = null; ficha(); } if (sobre === c) sobre = null; }
+const pulso = (c) => { c.ojo.visible = c.d.espera > 0; };
+function seVa(c) { vivos.remove(c.raiz); c.malla.geometry.dispose(); c.et.remove(); clientes.delete(c.d.id); if (elegido === c) { elegido = null; ficha(); } if (sobre === c) sobre = null; }
 function aplicar(m, r, primero) {
   info[m] = r; const estan = new Set(r.clientes.map((d) => d.id));
   for (const c of [...clientes.values()]) if (c.d.marca === m && !estan.has(c.d.id)) seVa(c);
   for (const d of r.clientes) {
     const c = clientes.get(d.id); if (!c) { llega(d, primero); continue; }
-    const antes = c.d; c.d = d; if (antes.espera > 0 !== d.espera > 0 || antes.nombre !== d.nombre) { c.nombre = c.et.textContent = d.nombre || 'Sin nombre'; globo(d, c.malla.material.map); }
+    const antes = c.d; c.d = d; c.nombre = c.et.textContent = d.nombre || 'Sin nombre'; pulso(c);
     if (antes.sala === d.sala) continue;
     const s = salaDe(m, d.sala), de = c.ruta.length ? cerca(c.raiz.position.x, c.raiz.position.z) : c.s.k; c.s = null; c.i = libre(s); c.s = s; c.ruta = [...camino(de, s.k), sitio(s, c.i)];
+    c.malla.geometry.dispose(); c.malla.geometry = persona(d.id, poseDe(d.sala), { largo: /a$/i.test(String(d.nombre).trim().split(' ')[0]) });
     if (d.sala === 'fiesta') c.festeja = true;
     aviso(c.nombre + ' pasó a «' + s.n + '»');
     const a = equipo.find((e) => e.u === d.asignado); if (a && a.g && !a.g.ruta.length && a.g.en === a.g.nodo) visitar(a.g, c);
@@ -166,9 +173,10 @@ function pasear(g, nodo) { g.ruta = [...deja(g), ...camino(g.en, nodo)]; g.en = 
 function simular(dt) {
   reloj += dt;
   for (const c of clientes.values()) {
-    const m = c.malla, anda = andar(c, dt, 4.2);
-    if (!RM) m.position.y = 0.25 + Math.abs(Math.sin(reloj * (anda ? 9 : c.d.sala === 'fiesta' ? 5 : 1.6) + c.fase)) * (anda || c.d.sala === 'fiesta' ? 0.22 : 0.07);
-    if (anda && !c.ruta.length && c.festeja) { c.festeja = false; if (!RM) confeti(c.raiz.position); }
+    const anda = andar(c, dt, 4.2), t = c.d.sala, m = c.malla;
+    if (anda) { c.gira = Math.atan2(c.dx || 0, c.dz || 1); if (!RM) { const s = Math.sin(reloj * 11 + c.fase); m.rotation.z = s * 0.1; m.position.y = Math.abs(s) * 0.07; } if (!c.ruta.length) { m.rotation.z = m.position.y = 0; c.gira = (c.d.id % 9) / 9 - 0.2; if (c.festeja) { c.festeja = false; if (!RM) confeti(c.raiz.position); } } }
+    else if (t === 'fiesta' && !RM) { const s = Math.sin(reloj * 6 + c.fase); m.position.y = Math.abs(s) * 0.12; m.rotation.z = s * 0.08; }
+    let g = c.gira - c.raiz.rotation.y; g = Math.atan2(Math.sin(g), Math.cos(g)); c.raiz.rotation.y += g * Math.min(1, dt * 10);
   }
   for (const e of equipo) {
     const g = e.g; if (!g) continue;
@@ -203,7 +211,7 @@ function cuadro(ahora) {
   const px = lienzo.clientHeight * cam.zoom / (cam.top - cam.bottom); document.body.classList.toggle('lejos', px < 24); document.body.classList.toggle('minimo', px < 12);
   for (const k of carteles) ubicar(k.b, k.x, k.y, k.z);
   for (const e of equipo) { const m = e.g || e; ubicar(m.et, m.raiz.position.x, m.f ? (m.b.ev === 1 ? 3.15 : 2.65) : 2.2, m.raiz.position.z); }
-  for (const c of clientes.values()) { const ve = c === sobre || c === elegido || px > 62; c.et.hidden = !ve; if (ve) ubicar(c.et, c.raiz.position.x, 1.75, c.raiz.position.z); }
+  for (const c of clientes.values()) { const ve = c === sobre || c === elegido || px > 62; c.et.hidden = !ve; if (ve) ubicar(c.et, c.raiz.position.x, 1.95, c.raiz.position.z); }
 }
 
 /* ---------- arranque y puesta al día ---------- */
