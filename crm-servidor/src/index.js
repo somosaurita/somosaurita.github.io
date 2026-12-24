@@ -13,6 +13,8 @@ import * as seguimiento from './seguimiento.js';
 import * as avisos from './avisos.js';
 import * as informes from './informes.js';
 import * as pagos from './pagos.js';
+import * as ventas from './ventas.js';
+import * as contactos from './contactos.js';
 import * as meta from './meta.js';
 import * as whatsapp from './whatsapp.js';
 import * as tiktok from './tiktok.js';
@@ -48,7 +50,11 @@ async function acotar(env, u) {
 /** Lo que cada quien puede ver: su marca y, si no administra, sus leads y los que nadie atiende todavía. */
 function alcance(u) {
   const f = [`c.marca IN (${huecos(u.marcas)})`, 'c.activo=1'], v = [...u.marcas];
-  if (!u.admin) { f.push("v.asignado IN ('',?)", suyo(u)); v.push(u.usuario, u.usuario); }
+  if (!u.admin) {
+    // Un chat que también va por WhatsApp solo lo ve quien atiende ese número.
+    f.push("v.asignado IN ('',?)", suyo(u), "NOT EXISTS (SELECT 1 FROM rutas r JOIN canales k ON k.id=r.canal_id WHERE r.conv_id=v.id AND instr(','||k.atiende||',', ','||?||',')=0)");
+    v.push(u.usuario, u.usuario, u.usuario);
+  }
   return { f, v };
 }
 
@@ -79,7 +85,7 @@ async function buscarCanal(env, u, cual, valor) {
 }
 
 const ultimos = async (env, conv, n) =>
-  (await env.DB.prepare('SELECT id, entrante, texto, adjunto, autor, fecha FROM mensajes WHERE conv_id=? ORDER BY fecha DESC, id DESC LIMIT ?').bind(conv, n).all()).results.reverse();
+  (await env.DB.prepare('SELECT id, entrante, texto, adjunto, autor, fecha, via FROM mensajes WHERE conv_id=? ORDER BY fecha DESC, id DESC LIMIT ?').bind(conv, n).all()).results.reverse();
 
 async function atiendeMarca(env, usuario, marca) {
   const x = await env.DB.prepare('SELECT marcas FROM personas WHERE usuario=? AND activo=1').bind(usuario).first();
@@ -96,7 +102,7 @@ const RUTAS = {
   // Lo de hoy: quién espera, qué tareas tocan y a quién conviene retomar.
   'GET hoy': (env, u, p) => seguimiento.hoy(env, alcance(u), p),
   'GET pendientes': (env, u, p) => seguimiento.pendientes(env, alcance(u), p),
-  'POST tarea': async (env, u, p, b) => seguimiento.crear(env, u, await buscarConversacion(env, u, b.id), b),
+  'POST tarea': async (env, u, p, b) => seguimiento.crear(env, u, await ventas.deVez(env, await buscarConversacion(env, u, b.id), b.vez), b),
   'POST tarea-hecha': async (env, u, p, b) => seguimiento.terminar(env, u, await buscarConversacion(env, u, b.id), b.tarea),
   'POST atendido': async (env, u, p, b) => seguimiento.atendido(env, u, await buscarConversacion(env, u, b.id)),
 
@@ -122,9 +128,11 @@ const RUTAS = {
   'GET cambio': async (env) => ({ cambio: (await env.DB.prepare('SELECT MAX(IFNULL((SELECT MAX(cambio) FROM conversaciones),0), IFNULL((SELECT MAX(cambio) FROM tarjetas),0)) AS n').first()).n }),
 
   'GET conversaciones': async (env, u, p) => {
+    // «o» es la oportunidad: la más nueva está en el mismo chat; las anteriores, en «ventas».
+    const pedir = async (o) => {
     const { f: filtros, v } = alcance(u);
-    if (p.get('movidas')) filtros.push("v.etapa<>'Lead entrante'");
-    for (const [k, col] of [['marca', 'c.marca'], ['tipo', 'c.tipo'], ['canal', 'c.id'], ['etapa', 'v.etapa'], ['estado', 'v.estado'], ['asignado', 'v.asignado']])
+    if (p.get('movidas')) filtros.push(o + ".etapa<>'Lead entrante'");
+    for (const [k, col] of [['marca', 'c.marca'], ['tipo', 'c.tipo'], ['canal', 'c.id'], ['etapa', o + '.etapa'], ['estado', o + '.estado'], ['asignado', 'v.asignado']])
       if (p.get(k)) { filtros.push(col + '=?'); v.push(p.get(k)); }
     if (p.get('etiqueta')) { filtros.push('EXISTS (SELECT 1 FROM json_each(v.etiquetas) WHERE value=?)'); v.push(p.get('etiqueta')); }
     if (p.get('sinleer')) filtros.push('v.sin_leer>0');
@@ -132,24 +140,34 @@ const RUTAS = {
     const b = (p.get('buscar') || '').toLowerCase();
     if (b) { filtros.push('(instr(lower(v.nombre),?)>0 OR instr(lower(v.ultimo_texto),?)>0)'); v.push(b, b); }
     if (Number(p.get('antes'))) { filtros.push('v.ultimo<?'); v.push(Number(p.get('antes'))); }
-    const filas = (await env.DB.prepare(`SELECT v.id, v.nombre, v.etiquetas, v.etapa, v.asignado, v.sin_leer, v.ultimo, v.ultimo_texto, v.creado, v.valor, v.anuncio, v.estado, v.telefono, v.espera, v.motivo, c.tipo, c.marca, c.nombre AS canal
-      FROM conversaciones v JOIN canales c ON c.id=v.canal_id WHERE ${filtros.join(' AND ')} ORDER BY v.ultimo DESC LIMIT ${p.get('muchas') ? 300 : 50}`).bind(...v).all()).results;
-    return filas.map((c) => ({ ...c, etiquetas: JSON.parse(c.etiquetas) }));
+    return (await env.DB.prepare(`SELECT v.id, v.nombre, v.etiquetas, ${o}.vez, ${o}.etapa, v.asignado, ${o === 'v' ? 'v.sin_leer' : '0 AS sin_leer'}, v.ultimo, v.ultimo_texto, v.creado, ${o}.valor, v.anuncio, ${o}.estado, v.telefono, ${o === 'v' ? 'v.espera' : '0 AS espera'}, ${o}.motivo, c.tipo, c.marca, c.nombre AS canal
+      FROM ${o === 'v' ? 'conversaciones v' : 'ventas o CROSS JOIN conversaciones v ON v.id=o.conv_id'} CROSS JOIN canales c ON c.id=v.canal_id WHERE ${filtros.join(' AND ')} ORDER BY v.ultimo DESC LIMIT ${p.get('muchas') ? 300 : 50}`).bind(...v).all()).results;
+    };
+    return (await Promise.all([pedir('v'), p.get('todas') ? pedir('o') : []])).flat().map((c) => ({ ...c, etiquetas: JSON.parse(c.etiquetas) }));
   },
+
+  'GET contactos': (env, u, p) => contactos.lista(env, alcance(u), p),
 
   // Un solo resumen del que la pantalla saca el embudo, los leads por origen y los de cada persona.
   'GET tablero': async (env, u, p) => {
     const { f, v } = alcance(u), dias = Number(p.get('dias'));
     if (p.get('marca')) { f.push('c.marca=?'); v.push(p.get('marca')); }
     if (dias) { f.push('v.creado>=?'); v.push(Date.now() - dias * 86400000); }
-    return (await env.DB.prepare(`SELECT c.tipo, c.nombre AS canal, v.anuncio, v.etapa, v.asignado, v.estado, COUNT(*) AS n, SUM(v.valor) AS valor,
+    const [ultimas, anteriores] = await env.DB.batch([env.DB.prepare(`SELECT c.tipo, c.nombre AS canal, v.anuncio, v.etapa, v.asignado, v.estado, COUNT(*) AS n, SUM(v.valor) AS valor,
         SUM(v.espera>0) AS esperan, SUM(v.espera>0 AND v.espera<${Date.now() - 900000}) AS atrasados, SUM(v.respuesta) AS respuesta, SUM(v.respuesta>0) AS respondidos
-      FROM conversaciones v JOIN canales c ON c.id=v.canal_id WHERE ${f.join(' AND ')} GROUP BY 1,2,3,4,5,6`).bind(...v).all()).results;
+      FROM conversaciones v JOIN canales c ON c.id=v.canal_id WHERE ${f.join(' AND ')} GROUP BY 1,2,3,4,5,6`).bind(...v),
+    // Las compras anteriores suman en el embudo y en lo vendido, pero no son otro cliente.
+    env.DB.prepare(`SELECT c.tipo, c.nombre AS canal, v.anuncio, o.etapa, v.asignado, o.estado, COUNT(*) AS n, SUM(o.valor) AS valor, 0 AS esperan, 0 AS atrasados, 0 AS respuesta, 0 AS respondidos, 1 AS otra
+      FROM ventas o CROSS JOIN conversaciones v ON v.id=o.conv_id CROSS JOIN canales c ON c.id=v.canal_id WHERE ${f.join(' AND ')} GROUP BY 1,2,3,4,5,6`).bind(...v)]);
+    return ultimas.results.concat(anteriores.results);
   },
 
   'GET conversacion': async (env, u, p, b, origen) => {
-    const { datos, canal_ext, ext_id, atiende, ...c } = await buscarConversacion(env, u, p.get('id'));
-    return { ...c, etiquetas: JSON.parse(c.etiquetas), mensajes: await conArchivos(env, origen, c.tipo, await ultimos(env, c.id, 80)), notas: await notasDe(env, 'lead', c.id), tareas: await seguimiento.tareasDe(env, c.id), cobro: await pagos.deChat(env, c) };
+    // Con «vez» se ve una sola compra; sin él, el chat completo con lo de todas.
+    const chat = await buscarConversacion(env, u, p.get('id')), vez = p.get('vez') ? Number(p.get('vez')) : 0;
+    const { datos, canal_ext, ext_id, atiende, ...c } = await ventas.deVez(env, chat, vez), lista = await ventas.todas(env, chat), l = await ultimos(env, c.id, 80);
+    return { ...c, usuario: contactos.usuarioDe(c), numeros: contactos.numeros(l), vias: await contactos.vias(env, c), otros: await contactos.otros(env, alcance(u), c),
+      ventas: lista, etiquetas: JSON.parse(c.etiquetas), mensajes: await conArchivos(env, origen, c.tipo, l), notas: await notasDe(env, 'lead', c.id, vez), tareas: await seguimiento.tareasDe(env, c.id, vez), cobro: await pagos.deChat(env, c, lista, vez) };
   },
 
   // Archivos que entraron antes de que el CRM supiera abrirlos.
@@ -165,10 +183,30 @@ const RUTAS = {
     return { ok: true };
   },
 
-  'POST ficha': async (env, u, p, b) => {
+  // El cliente dio su teléfono en otra red: se sigue por WhatsApp en el mismo chat.
+  'POST a-whatsapp': async (env, u, p, b) => {
     const c = await buscarConversacion(env, u, b.id);
-    const n = { etapa: c.etapa, estado: c.estado, asignado: c.asignado, nombre: c.nombre, telefono: c.telefono, correo: c.correo, motivo: c.motivo };
+    return contactos.aWhatsapp(env, u, c, b, (id) => buscarConversacion(env, u, id).then(() => true, () => false));
+  },
+
+  // El cliente vuelve a pedir: otra compra desde cero, sin tocar la anterior.
+  'POST oportunidad': async (env, u, p, b) => {
+    const c = await buscarConversacion(env, u, b.id);
+    exigir(c.estado !== 'abierto' || c.etapa !== ETAPAS[0] || c.valor, 409, 'Este cliente ya tiene una oportunidad sin empezar. Usa esa.');
+    const vez = (!b.vez || Number(b.vez) === c.vez) && await ventas.empezar(env, c, u.nombre);
+    exigir(vez, 409, 'Alguien ya le abrió otra oportunidad. Ciérrala y vuelve a abrir para verla.');
+    return { ok: true, vez };
+  },
+
+  'POST ficha': async (env, u, p, b) => {
+    const chat = await buscarConversacion(env, u, b.id), c = await ventas.deVez(env, chat, b.vez);
+    const n = { etapa: c.etapa, estado: c.estado, asignado: c.asignado, nombre: c.nombre, telefono: c.telefono, correo: c.correo, motivo: c.motivo, genero: c.genero, red: c.red };
     for (const k in n) if (typeof b[k] === 'string') n[k] = b[k].trim().slice(0, 120);
+    exigir(!n.genero || contactos.GENEROS.includes(n.genero), 400, 'Elige hombre o mujer.');
+    exigir(!n.red || contactos.REDES[n.red], 400, 'Esa red no existe.');
+    // El celular se guarda siempre igual, para reconocer al mismo cliente en otra red.
+    n.telefono = contactos.telefono(n.telefono) || n.telefono;
+    const usuario = contactos.usuarioDe(c), persona = n.nombre === c.nombre ? c.persona : n.nombre.split(' · ')[0].replace(/^[@+].*/, '');
     exigir(ESTADOS.includes(n.estado), 400, 'Ese estado no existe.');
     exigir(ETAPAS.includes(n.etapa), 400, 'Esa etapa no existe.');
     // Una venta abierta o ganada no tiene motivo de pérdida.
@@ -179,10 +217,18 @@ const RUTAS = {
     exigir(valor >= 0 && valor < 1e7, 400, 'Revisa el monto.');
     if (n.asignado && n.asignado !== c.asignado && c.tipo === 'whatsapp') exigir(c.atiende.split(',').includes(n.asignado), 400, 'Ese chat es de un WhatsApp que esa persona no atiende. Primero agrégala en «Quién atiende».');
     if (n.asignado && n.asignado !== c.asignado) exigir(await atiendeMarca(env, n.asignado, c.marca), 400, 'Esa persona no atiende esta marca.');
-    await env.DB.prepare('UPDATE conversaciones SET etapa=?, estado=?, asignado=?, nombre=?, telefono=?, correo=?, valor=?, motivo=?, cerrado=?, cambio=?, fijo=? WHERE id=?')
-      .bind(n.etapa, n.estado, n.asignado, n.nombre, n.telefono, n.correo, valor, n.motivo, cerrado, Date.now(), n.etapa !== c.etapa ? Date.now() : c.fijo, c.id).run();
+    if (n.asignado !== c.asignado) exigir(await contactos.puedeRecibir(env, c, n.asignado), 400, 'Este chat también va por un WhatsApp que esa persona no atiende. Primero agrégala en «Quién atiende».');
+    // El nombre, el teléfono y quién atiende son del cliente; lo demás, de esa compra.
+    // Si justo en este momento empezó otra compra, no se guarda encima de ella.
+    const r = c.vez === chat.vez ? await env.DB.prepare('UPDATE conversaciones SET etapa=?, estado=?, asignado=?, nombre=?, telefono=?, correo=?, genero=?, red=?, usuario=?, persona=?, valor=?, motivo=?, cerrado=?, cambio=?, fijo=? WHERE id=? AND vez=?')
+      .bind(n.etapa, n.estado, n.asignado, n.nombre, n.telefono, n.correo, n.genero, n.red, usuario, persona, valor, n.motivo, cerrado, Date.now(), n.etapa !== c.etapa ? Date.now() : c.fijo, c.id, c.vez).run()
+      : (await env.DB.batch([
+        env.DB.prepare('UPDATE ventas SET etapa=?, estado=?, valor=?, motivo=?, cerrado=? WHERE conv_id=? AND vez=?').bind(n.etapa, n.estado, valor, n.motivo, cerrado, c.id, c.vez),
+        env.DB.prepare('UPDATE conversaciones SET asignado=?, nombre=?, telefono=?, correo=?, genero=?, red=?, usuario=?, persona=?, cambio=? WHERE id=?').bind(n.asignado, n.nombre, n.telefono, n.correo, n.genero, n.red, usuario, persona, Date.now(), c.id),
+      ]))[0];
+    exigir(r.meta.changes, 409, 'Este cliente acaba de empezar otra compra. Cierra y vuelve a abrir.');
     const cambios = [n.etapa !== c.etapa && `Etapa: ${n.etapa}`, n.estado !== c.estado && `Estado: ${n.estado}`, n.motivo && n.motivo !== c.motivo && `Motivo: ${n.motivo}`, n.asignado !== c.asignado && `Lo atiende: ${n.asignado || 'nadie'}`].filter(Boolean);
-    if (cambios.length) await anotar(env, 'lead', c.id, u.nombre, cambios.join(' · '), 1);
+    if (cambios.length) await anotar(env, 'lead', c.id, u.nombre, cambios.join(' · '), 1, c.vez);
     // Como en Next: al reportar el pago nace su cruce, y al preparar el pedido nace su logística.
     const nace = n.etapa !== c.etapa && { 'Pago reportado': 'pagos', 'Preparación y logística': 'logistica' }[n.etapa];
     if (nace) return { ok: true, creada: await tarjetas.nacer(env, u, nace, { ...c, ...n, valor }) };
@@ -192,8 +238,8 @@ const RUTAS = {
   'POST nota': async (env, u, p, b) => {
     const texto = String(b.texto || '').trim().slice(0, 2000);
     exigir(texto, 400, 'Escribe la nota.');
-    const ref = b.de === 'tarjeta' ? (await tarjetas.buscar(env, u, b.id)).id : (await buscarConversacion(env, u, b.id)).id;
-    await anotar(env, b.de === 'tarjeta' ? 'tarjeta' : 'lead', ref, u.nombre, texto);
+    const x = b.de === 'tarjeta' ? { id: (await tarjetas.buscar(env, u, b.id)).id } : await ventas.deVez(env, await buscarConversacion(env, u, b.id), b.vez);
+    await anotar(env, b.de === 'tarjeta' ? 'tarjeta' : 'lead', x.id, u.nombre, texto, 0, x.vez);
     return { ok: true };
   },
 
@@ -204,7 +250,7 @@ const RUTAS = {
   'POST comprobante': tarjetas.ponerComprobante,
 
   'POST enviar': async (env, u, p, b, origen) => {
-    const c = await buscarConversacion(env, u, b.id), texto = String(b.texto || '').trim(), f = b.foto;
+    const c = await contactos.via(env, await buscarConversacion(env, u, b.id), b.via), texto = String(b.texto || '').trim(), f = b.foto;
     exigir((texto || f) && texto.length <= 1000, 400, 'Escribe un mensaje de hasta 1000 letras.');
     let id, foto = null;
     if (f) {
@@ -228,7 +274,7 @@ const RUTAS = {
     await env.DB.prepare("UPDATE mensajes SET autor=? WHERE conv_id=? AND ext_id=? AND autor=''").bind(u.nombre, c.id, id).run();
     // Un lead sin dueño queda con la primera persona que le responde.
     // En un WhatsApp ajeno no: si un administrador ayuda a responder, el chat sigue siendo de quien atiende ese número.
-    if (u.usuario && (c.tipo !== 'whatsapp' || c.atiende.split(',').includes(u.usuario))) await env.DB.prepare("UPDATE conversaciones SET asignado=? WHERE id=? AND asignado=''").bind(u.usuario, c.id).run();
+    if (u.usuario && (c.tipo !== 'whatsapp' || Number(b.via) || c.atiende.split(',').includes(u.usuario))) await env.DB.prepare("UPDATE conversaciones SET asignado=? WHERE id=? AND asignado=''").bind(u.usuario, c.id).run();
     } catch (e) {
       console.error(e.message);
       return { ok: true, aviso: 'El mensaje sí salió, no lo mandes otra vez. Aparecerá aquí más tarde.' };

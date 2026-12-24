@@ -283,33 +283,56 @@
     $('x-chats').replaceChildren.apply($('x-chats'), lista.map(function (c) {
       var l = el('label', null, 'opcion'), i = el('input'), s = el('span');
       i.type = 'radio'; i.name = 'chat'; i.value = c.id; i.checked = c.id === cual;
+      i.onchange = function () { compras(lista); };
       s.append(el('b', c.nombre || 'Sin nombre'), el('small', deDonde(c))); l.append(i, s); return l;
     }));
+    compras(lista);
+  }
+  /* Si ese cliente tiene varias compras, hay que decir de cuál es el pago. */
+  function compras(lista) {
+    var c = lista.find(function (x) { return x.id === elegido(); }), l = c && c.compras || [], z = $('x-compras'), esperan = l.filter(function (x) { return x.espera; });
+    z.textContent = ''; z.hidden = l.length < 2;
+    if (z.hidden) return;
+    var va = c.cruzada || (esperan.length === 1 ? esperan[0].vez : 0);
+    z.append(el('legend', '¿De cuál compra es este pago?'));
+    l.forEach(function (x) {
+      var e = el('label', null, 'opcion'), i = el('input'), s = el('span');
+      i.type = 'radio'; i.name = 'compra'; i.value = x.vez; i.checked = x.vez === va;
+      s.append(el('b', 'Compra ' + x.vez + ' · ' + (x.estado === 'ganado' ? 'ganada' : x.etapa)), el('small', [x.valor && usd(Math.round(x.valor * 100)), 'empezó el ' + dia(new Date(x.empezo - 14400000).toISOString().slice(0, 10)), x.espera && 'espera un pago'].filter(Boolean).join(' · ')));
+      e.append(i, s); z.append(e);
+    });
+  }
+  function deCompra() {
+    if ($('x-compras').hidden) return 0;
+    var i = document.querySelector('[name=compra]:checked');
+    if (!i) throw new Error('Elige de cuál compra es este pago.');
+    return Number(i.value);
   }
   function elegido() { var i = document.querySelector('[name=chat]:checked'); return i ? Number(i.value) : 0; }
   function chat(f, listo) {
     var mia = ++vuelta, es = !f.aqui && f.sentido === 'entra' && /^RC/.test(f.tipo) && !f.pendiente;
     $('chat').hidden = !es;
-    $('x-chats').textContent = $('x-botones').textContent = $('e-chat').textContent = ''; $('x-busca').hidden = $('x-historial').hidden = true;
+    $('x-chats').textContent = $('x-botones').textContent = $('e-chat').textContent = ''; $('x-busca').hidden = $('x-historial').hidden = $('x-compras').hidden = true;
     if (!es) return;
     $('x-estado').textContent = 'Buscando su chat…';
     C.pedir('cruce?documento=' + encodeURIComponent(f.documento)).then(function (k) { if (mia === vuelta) pintarChat(f, k, listo); }, function (e) { if (mia === vuelta) { $('x-estado').textContent = ''; $('e-chat').textContent = e.message; } });
   }
   function pintarChat(f, k, listo) {
     var z = $('x-botones'), e = $('x-estado');
-    z.textContent = $('x-chats').textContent = ''; $('x-busca').hidden = true;
+    z.textContent = $('x-chats').textContent = ''; $('x-busca').hidden = $('x-compras').hidden = true;
     var confirmar = function (texto) { return boton(texto, 'principal', async function () {
       if (!elegido()) throw new Error('Elige el chat.');
-      await C.pedir('cruzar', { documento: f.documento, chat: elegido() });
+      await C.pedir('cruzar', { documento: f.documento, chat: elegido(), compra: deCompra() });
       await alDia(f, true);
     }); };
     var otro = boton('Es otro chat', 'plano', function () { buscar(''); });
     function buscar(aviso) {
-      e.textContent = aviso; $('x-chats').textContent = ''; $('x-busca').hidden = false; $('x-q').value = '';
+      e.textContent = aviso; $('x-chats').textContent = ''; $('x-compras').hidden = true; $('x-busca').hidden = false; $('x-q').value = '';
       z.replaceChildren(confirmar('Sí, confirmar cruce')); $('x-q').focus();
     }
     if (k.cruce) {
-      e.textContent = 'Pago confirmado en el chat de ' + (k.cruce.chat || 'este cliente') + '. Lo confirmó ' + k.cruce.por + ', ' + momento(k.cruce.cuando).replace(/\.$/, '') + '.' + (listo ? ' El asesor ya lo ve.' : '');
+      e.textContent = 'Pago confirmado en el chat de ' + (k.cruce.chat || 'este cliente') + (k.chats[0] && k.chats[0].compras && k.chats[0].compras.length > 1 && k.chats[0].cruzada ? ', compra ' + k.chats[0].cruzada : '') + '. Lo confirmó ' + k.cruce.por + ', ' + momento(k.cruce.cuando).replace(/\.$/, '') + '.' + (listo ? ' El asesor ya lo ve.' : '');
+      if (k.chats[0] && k.chats[0].compras && k.chats[0].compras.length > 1) z.append(boton('Es de otra compra', 'plano', function () { e.textContent = ''; elegir(k.chats, k.chats[0].id); z.replaceChildren(confirmar('Guardar')); }));
       z.append(otro, boton('Quitar el cruce', 'plano', async function () { await C.pedir('descruzar', { documento: f.documento }); await alDia(f); }));
       var sigue = filas.find(function (x) { return x.por_cruzar && x.documento !== f.documento; });
       if (sigue) z.prepend(boton('Siguiente por cruzar', 'principal', function () { detalle(sigue); }));
@@ -322,7 +345,7 @@
 
     var h = $('x-historial'), c = k.chats[0], solo = k.cruce || k.conocido; h.hidden = !k.pagos.length; h.open = false;
     h.children[0].textContent = 'Sus pagos y oportunidades (' + k.pagos.length + (k.pagos.length === 1 ? ' pago)' : ' pagos)');
-    h.children[1].textContent = 'Compró ' + k.compras + (k.compras === 1 ? ' vez' : ' veces') + ' desde el ' + dia(k.desde) + (solo && c ? ' · ' + (c.estado === 'abierto' ? '1 oportunidad abierta (' + c.etapa + ')' : 'ninguna abierta') + ' · ' + (c.perdidas ? c.perdidas + (c.perdidas === 1 ? ' perdida' : ' perdidas') : 'ninguna perdida') : '') + '.';
+    h.children[1].textContent = 'Compró ' + k.compras + (k.compras === 1 ? ' vez' : ' veces') + ' desde el ' + dia(k.desde) + (solo && c ? ' · ' + (c.abiertas > 1 ? c.abiertas + ' oportunidades abiertas' : c.abiertas || c.abiertas == null && c.estado === 'abierto' ? '1 oportunidad abierta' + (c.estado === 'abierto' ? ' (' + c.etapa + ')' : '') : 'ninguna abierta') + ' · ' + (c.perdidas ? c.perdidas + (c.perdidas === 1 ? ' perdida' : ' perdidas') : 'ninguna perdida') : '') + '.';
     h.children[2].replaceChildren.apply(h.children[2], k.pagos.map(function (p) {
       var li = el('li'), s = el('span'); s.append(el('b', dia(p.fecha)), el('small', [p.factura, p.referencia && 'ref. ' + p.referencia, p.documento].filter(Boolean).join(' · ')));
       var n = el('span', null, 'num'); n.append(el('b', p.bs ? bs(p.bs) : usd(p.usd))); if (p.bs) n.append(el('small', usd(p.usd)));

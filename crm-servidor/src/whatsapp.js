@@ -1,5 +1,5 @@
 // WhatsApp por QR: varios números, sin costo por mensaje. Lo atiende whatsapp-nube/, o un servidor con WAHA si se configura WAHA_URL.
-// No es una conexión oficial: el CRM solo responde a quien ya escribió y no hace envíos masivos.
+// No es una conexión oficial: el CRM responde a quien ya escribió, o a quien dio su teléfono en otra red, y no hace envíos masivos.
 import { hmac, iguales, cifrar, aleatoria } from './cripto.js';
 import { guardarMensaje, completarArchivos, guardarHistoria, contarFaltan, sumar, guardarCanal, canalPor, gasto, FILAS_DIA, filasDeHoy, hoy } from './datos.js';
 
@@ -50,6 +50,9 @@ export async function estado(env, sesion) {
 // Si el número ya no existe allá, igual se quita del CRM.
 export const quitar = (env, sesion) => waha(env, '/api/sessions/' + sesion, 'DELETE').catch((e) => { if (!/404|ya no está/.test(e.message)) throw e; });
 
+/** Si ese teléfono tiene WhatsApp. No le escribe a nadie. */
+export const existe = async (env, sesion, telefono) => !!(await waha(env, '/api/contacts/check-exists?phone=' + telefono + '&session=' + encodeURIComponent(sesion))).numberExists;
+
 /** Los bytes de un archivo, o el pedazo que pida el navegador. */
 export const archivo = (env, sesion, id, rango) => llamar(env, '/api/archivo/' + encodeURIComponent(sesion) + '/' + encodeURIComponent(id), 'GET', undefined, rango ? { range: rango } : {});
 
@@ -66,8 +69,11 @@ export async function traer(env, c) {
 /** Compara con el teléfono los chats movidos en los últimos días: le pide los 50 mensajes anteriores al último que tiene el CRM. */
 export async function repasar(env, canal, dias, tope) {
   const chats = (await env.DB.prepare(`SELECT v.ext_id AS contacto, m.ext_id AS id, m.entrante, m.fecha FROM conversaciones v
-      JOIN mensajes m ON m.id=(SELECT id FROM mensajes WHERE conv_id=v.id AND ext_id NOT LIKE 'env-%' ORDER BY fecha DESC, id DESC LIMIT 1)
-    WHERE v.canal_id=? AND v.ultimo>? ORDER BY v.ultimo DESC LIMIT ?`).bind(canal.id, Date.now() - dias * 86400000, tope).all()).results;
+      JOIN mensajes m ON m.id=(SELECT id FROM mensajes WHERE conv_id=v.id AND via=0 AND ext_id NOT LIKE 'env-%' ORDER BY fecha DESC, id DESC LIMIT 1)
+    WHERE v.canal_id=?1 AND v.ultimo>?2
+    UNION ALL SELECT r.ext_id, m.ext_id, m.entrante, m.fecha FROM rutas r
+      JOIN mensajes m ON m.id=(SELECT id FROM mensajes WHERE conv_id=r.conv_id AND via=r.id AND ext_id NOT LIKE 'env-%' ORDER BY fecha DESC, id DESC LIMIT 1)
+    WHERE r.canal_id=?1 AND m.fecha>?2 ORDER BY 4 DESC LIMIT ?3`).bind(canal.id, Date.now() - dias * 86400000, tope).all()).results;
   if (!chats.length) return { chats: 0 };
   await env.DB.prepare("UPDATE canales SET historia=json_remove(CASE WHEN historia='' THEN '{}' ELSE historia END,'$.repaso') WHERE id=?").bind(canal.id).run();
   await waha(env, '/api/repasar', 'POST', { session: canal.ext_id, chats: chats.map((x) => ({ contacto: x.contacto, id: x.id, mio: !x.entrante, fecha: x.fecha })) });
@@ -84,7 +90,7 @@ async function recibirEtiquetas(env, sesion, { etiquetas = [], chats = {}, solos
   const faltan = Object.entries(solos).map(([c, n]) => ({ c, t: telefonoDe(c), n: [n, telefonoDe(c)].filter(Boolean).join(' · ') }));
   if (faltan.length) {
     await env.DB.prepare(`INSERT OR IGNORE INTO conversaciones (canal_id, ext_id, nombre, telefono, asignado, etapa, creado, ultimo, ultimo_texto, cambio)
-      SELECT ?1, value->>'c', value->>'n', value->>'t', ?4, 'Lead entrante', ${SIN_FECHA}+key, ${SIN_FECHA}+key, '${SIN_MENSAJES}', ?3 FROM json_each(?2)`)
+      SELECT ?1, value->>'c', value->>'n', value->>'t', ?4, 'Lead entrante', ${SIN_FECHA}+key, ${SIN_FECHA}+key, '${SIN_MENSAJES}', ?3 FROM json_each(?2) WHERE NOT EXISTS (SELECT 1 FROM rutas r WHERE r.canal_id=?1 AND r.ext_id=value->>'c')`)
       .bind(canal.id, JSON.stringify(faltan), Date.now(), /^[^,]+$/.test(canal.atiende) ? canal.atiende : '').run();
   }
   // Los que entraron antes con la fecha del momento tapaban a los demás. Si ya tienen mensajes, toman la fecha y el texto del último.
@@ -129,8 +135,8 @@ export async function recibir(env, req) {
   if (a.event === 'history') return recibirTanda(env, String(a.session), p).catch((e) => new Response(String(e.message).slice(0, 150), { status: 500 }));
   if (a.event === 'labels') { await recibirEtiquetas(env, String(a.session), p); return new Response('ok'); }
   if (a.event === 'files') {
-    const v = await env.DB.prepare("SELECT v.id FROM conversaciones v JOIN canales c ON c.id=v.canal_id WHERE c.tipo='whatsapp' AND c.activo=1 AND c.ext_id=? AND v.ext_id=?").bind(String(a.session), String(p.contacto)).first();
-    if (v) await completarArchivos(env, v.id, p.archivos);
+    const v = await env.DB.prepare("SELECT IFNULL(r.conv_id,v.id) AS id FROM canales c LEFT JOIN rutas r ON r.canal_id=c.id AND r.ext_id=?2 LEFT JOIN conversaciones v ON v.canal_id=c.id AND v.ext_id=?2 WHERE c.tipo='whatsapp' AND c.activo=1 AND c.ext_id=?1").bind(String(a.session), String(p.contacto)).first();
+    if (v?.id) await completarArchivos(env, v.id, p.archivos);
     return new Response('ok');
   }
   if (a.event === 'session.status') {

@@ -64,8 +64,8 @@ export async function pendientes(env, alcance, p) {
   return { esperan: e.results[0].n, tareas: t.results[0].n };
 }
 
-export const tareasDe = async (env, conv) =>
-  (await env.DB.prepare('SELECT id, texto, vence, creo FROM tareas WHERE conv_id=? AND hecha=0 ORDER BY vence LIMIT 20').bind(conv).all()).results;
+export const tareasDe = async (env, conv, vez = 0) =>
+  (await env.DB.prepare('SELECT id, texto, vence, creo FROM tareas WHERE conv_id=?1 AND hecha=0 AND (?2=0 OR vez=?2) ORDER BY vence LIMIT 20').bind(conv, vez).all()).results;
 
 const tocar = (env, conv) => env.DB.prepare('UPDATE conversaciones SET cambio=? WHERE id=?').bind(Date.now(), conv).run();
 
@@ -73,16 +73,16 @@ export async function crear(env, u, c, b) {
   const texto = String(b.texto || '').trim().slice(0, 200), dia = /^\d{4}-\d\d-\d\d$/.test(b.dia || '') ? Date.parse(b.dia + 'T09:00:00-04:00') : NaN;
   exigir(texto, 400, 'Escribe qué hay que hacer.');
   exigir(dia >= inicioDia() && dia < Date.now() + 366 * DIA, 400, 'Elige un día de hoy en adelante.');
-  await env.DB.prepare('INSERT INTO tareas (conv_id, texto, vence, creo, creado) VALUES (?,?,?,?,?)').bind(c.id, texto, dia, u.nombre, Date.now()).run();
-  await anotar(env, 'lead', c.id, u.nombre, `Tarea para el ${b.dia.split('-').reverse().slice(0, 2).join('/')}: ${texto}`, 1);
+  await env.DB.prepare('INSERT INTO tareas (conv_id, texto, vence, creo, creado, vez) VALUES (?,?,?,?,?,?)').bind(c.id, texto, dia, u.nombre, Date.now(), c.vez).run();
+  await anotar(env, 'lead', c.id, u.nombre, `Tarea para el ${b.dia.split('-').reverse().slice(0, 2).join('/')}: ${texto}`, 1, c.vez);
   await tocar(env, c.id);
   return { ok: true };
 }
 
 export async function terminar(env, u, c, tarea) {
-  const t = await env.DB.prepare('UPDATE tareas SET hecha=?, hizo=? WHERE id=? AND conv_id=? AND hecha=0 RETURNING texto').bind(Date.now(), u.nombre, Number(tarea), c.id).first();
+  const t = await env.DB.prepare('UPDATE tareas SET hecha=?, hizo=? WHERE id=? AND conv_id=? AND hecha=0 RETURNING texto, vez').bind(Date.now(), u.nombre, Number(tarea), c.id).first();
   exigir(t, 404, 'Esa tarea ya no está pendiente.');
-  await anotar(env, 'lead', c.id, u.nombre, 'Tarea hecha: ' + t.texto, 1);
+  await anotar(env, 'lead', c.id, u.nombre, 'Tarea hecha: ' + t.texto, 1, t.vez);
   await tocar(env, c.id);
   return { ok: true };
 }
@@ -102,7 +102,7 @@ export async function reporte(env, alcance, p) {
   const atras = Math.min(12, Math.max(0, Math.floor(Number(p.get('atras')) || 0))), a = acotado(alcance, p);
   const lunes = inicioDia() - ((new Date(Date.now() - CARACAS).getUTCDay() + 6) % 7) * DIA - atras * 7 * DIA, previa = lunes - 7 * DIA, fin = lunes + 7 * DIA;
   const S = (col) => `CASE WHEN ${col}>=${lunes} THEN 0 ELSE 1 END AS s`;
-  const [leads, resp, cierres, hechas, vencidas, horas, esperan] = (await env.DB.batch([
+  const [leads, resp, ultimas, hechas, vencidas, horas, esperan, anteriores] = (await env.DB.batch([
     env.DB.prepare(`SELECT ${S('v.creado')}, v.asignado, COUNT(*) AS n ${DE} WHERE v.creado>=? AND v.creado<? AND ${a.f} GROUP BY 1,2`).bind(previa, fin, ...a.v),
     env.DB.prepare(`SELECT ${S('r.fecha')}, v.asignado, r.tardo FROM respuestas r CROSS JOIN conversaciones v ON v.id=r.conv_id CROSS JOIN canales c ON c.id=v.canal_id WHERE r.fecha>=? AND r.fecha<? AND ${a.f} LIMIT 30000`).bind(previa, fin, ...a.v),
     env.DB.prepare(`SELECT ${S('v.cerrado')}, v.asignado, v.estado, v.motivo, v.etapa, COUNT(*) AS n, SUM(v.valor) AS valor ${DE} WHERE v.cerrado>0 AND v.cerrado>=? AND v.cerrado<? AND v.estado<>'abierto' AND ${a.f} GROUP BY 1,2,3,4,5`).bind(previa, fin, ...a.v),
@@ -110,7 +110,9 @@ export async function reporte(env, alcance, p) {
     env.DB.prepare(`SELECT v.asignado, COUNT(*) AS n ${DE_TAREAS} WHERE t.hecha=0 AND t.vence<? AND ${a.f} GROUP BY 1`).bind(inicioDia(), ...a.v),
     env.DB.prepare(`SELECT ((m.fecha-${CARACAS})/3600000)%24 AS hora, COUNT(*) AS n ${DE} CROSS JOIN mensajes m ON m.conv_id=v.id AND m.fecha>=? AND m.fecha<? AND m.entrante=1 WHERE v.ultimo>=? AND ${a.f} GROUP BY 1`).bind(lunes, fin, lunes, ...a.v),
     env.DB.prepare(`SELECT v.asignado, COUNT(*) AS n ${DE} WHERE v.espera>0 AND v.espera>? AND v.espera<? AND ${a.f} GROUP BY 1`).bind(Date.now() - VIEJO, Date.now() - TARDE, ...a.v),
-  ])).map((x) => x.results);
+    // Lo que se ganó o se perdió en compras anteriores del mismo cliente también cuenta en su semana.
+    env.DB.prepare(`SELECT ${S('o.cerrado')}, v.asignado, o.estado, o.motivo, o.etapa, COUNT(*) AS n, SUM(o.valor) AS valor FROM ventas o CROSS JOIN conversaciones v ON v.id=o.conv_id CROSS JOIN canales c ON c.id=v.canal_id WHERE o.cerrado>0 AND o.cerrado>=? AND o.cerrado<? AND o.estado<>'abierto' AND ${a.f} GROUP BY 1,2,3,4,5`).bind(previa, fin, ...a.v),
+  ])).map((x) => x.results), cierres = ultimas.concat(anteriores);
   const suma = (l, f = (x) => x.n) => l.reduce((t, x) => t + f(x), 0);
   const cifras = (s, quien) => {
     const de = (l) => l.filter((x) => (x.s === undefined || x.s === s) && (quien === undefined || x.asignado === quien)), t = de(resp).map((x) => x.tardo), c = de(cierres);

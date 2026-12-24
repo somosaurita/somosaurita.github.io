@@ -64,7 +64,7 @@ const falso = createServer((q, r) => {
       if (c.messages[0].content.startsWith('Escribes por el asesor')) { borradores.push(c.messages); return di({ response: 'ASESOR: ' + (/caro/.test(c.messages[1].content) ? 'Te lo dejo en $3' : 'Claro, el **Splash Mango** está en $4.50. ¿Cuántos te anoto?'), usage: { prompt_tokens: 2000, completion_tokens: 60 } }); }
       preguntas.push(c.messages);
       const t = c.messages[1].content, e = /ya pagué/.test(t) ? 6 : /ya llegó/.test(t) ? 9 : /vale 10/.test(t) ? 3 : 2;
-      return di({ response: /enredo/.test(t) ? 'no sé' : `{"etapa":${e},"seguro":${/quizás/.test(t) ? 40 : 95},"motivo":"prueba 04141234567"}`, usage: { prompt_tokens: 1000, completion_tokens: 40 } });
+      return di({ response: /enredo/.test(t) ? 'no sé' : `{"etapa":${e},${/"nueva":true/.test(t) ? `"nueva":${/quiero otro/.test(t)},` : ''}"seguro":${/quizás/.test(t) ? 40 : 95},"motivo":"prueba 04141234567"${/me llamo/.test(t) ? ',"nombre":"' + (/inventa/.test(t) ? "Pedro Inventado" : "rosa díaz") + '","genero":"mujer","telefono":"' + (/confunde/.test(t) ? "0414-7654321" : "04161112233") + '","correo":"rosa@correo.com","red":"whatsapp"' : ""}}`, usage: { prompt_tokens: 1000, completion_tokens: 40 } });
     }
     if (p === '/datos/aura') return di({ productos: [['SPLASH MANGO 250ML', 'DEAR BODY', 300, []], ['CREMA COCO 200ML', 'DEAR BODY', 0, []]], tienda: [['Splash Mango 250 ml', 4.5, true], ['Crema de coco 200 ml', 2.5, true]] });
     if (p === '/datos/italiana') return di({ productos: [['INVICTUS', 'Fragancias', 5000, [0.046, 0.042, 0.039]], ['ENVASE CUBO 30ML', 'Envases', 10, [0.45, 0.4, 0]], ['COMBO INICIACION', 'Combos', 0, [110, 0, 0]]], tienda: [] });
@@ -96,6 +96,7 @@ const falso = createServer((q, r) => {
       return r.end(cuerpo.subarray(a, z + 1));
     }
     if (p === '/waha/api/traer') return di({});
+    if (p === '/waha/api/contacts/check-exists') return di({ numberExists: !u.searchParams.get('phone').endsWith('0000') });
     if (p === '/meta/oauth/access_token') return di({ access_token: 'larga' });
     if (p === '/meta/me/accounts') return di({ data: [
       { id: 'PAG_A', name: 'Página A', access_token: 'tok-a', instagram_business_account: { id: 'IG_A', username: 'marca.a' } },
@@ -481,6 +482,7 @@ try {
   ok(turnos.map((c) => c.asignado).join() === 'vendeaura,vende2,vendeaura,vende2', 'los leads de una cuenta se reparten por turnos');
   ok(turnos[3].anuncio === 'Promo splash' && !turnos[0].anuncio, 'distingue los leads que llegan de un anuncio');
   /* la IA mueve las oportunidades */
+  const sql = (t) => { writeFileSync(aqui + '.prueba/orden.sql', t); execSync(W + 'd1 execute aurita-crm --local --file .prueba/orden.sql' + comun, { ...opc, stdio: 'pipe' }); };
   {
     const caso = {}, hace = Date.now() - 600000;
     const pone = async (k, ...l) => { const t = JSON.stringify({ event: 'history', session: suyo, payload: { mensajes: l.map(([entrante, texto], i) => ({ id: k + texto, contacto: '58412100' + k + '@s.whatsapp.net', entrante, texto, adjunto: '', fecha: hace + i * 1000 + (caso[k] = (caso[k] || 0) + 1) * 10000 })) } });
@@ -506,6 +508,13 @@ try {
     await api(deAura, 'POST', 'ficha', { id: f1.id, etapa: 'Datos de envío y orden' });
     await pone('0001', [1, 'y el otro?'], [0, 'también vale 10']); await minuto();
     ok((await una('0001')).etapa === 'Datos de envío y orden', 'lo que mueve una persona manda: la IA no lo devuelve');
+    /* vuelve a pedir */
+    await api(deAura, 'POST', 'ficha', { id: f1.id, etapa: 'Despachado', valor: 60 });
+    const sigue = async (...l) => { await new Promise((r) => setTimeout(r, 30)); caso['0001'] = Math.ceil((Date.now() - hace) / 10000); sql(`UPDATE conversaciones SET fijo=${hace} WHERE id=${f1.id}`); await pone('0001', ...l); sql(`UPDATE conversaciones SET ultimo=${Date.now() - 180000} WHERE id=${f1.id}`); await minuto(); return una('0001'); };
+    ok((await sigue([1, 'gracias, ya pagué lo que debía'], [0, 'a la orden'])).vez === 1 && (await una('0001')).etapa === 'Despachado', 'agradecer o pagar lo que debía no abre otra oportunidad ni la devuelve');
+    const re = await sigue([1, 'quiero otro pedido'], [0, 'vale 10 cada uno']), vieja1 = (await api(deAura, 'GET', 'conversacion?vez=1&id=' + f1.id)).j;
+    ok(re.vez === 2 && vieja1.etapa === 'Despachado' && vieja1.valor === 60 && re.valor === 0, 'si vuelve a pedir tras el despacho, la IA abre otra compra y no toca la anterior');
+    ok((await api(deAura, 'GET', 'conversacion?vez=2&id=' + f1.id)).j.notas.some((x) => x.autor === 'IA' && x.texto.startsWith('Empezó la compra 2')), 'y deja anotado por qué');
     await api(delJefe, 'POST', 'oportunidades', { encendida: false });
     /* la IA escribe el borrador */
     const { cupo } = await import('../src/oportunidades.js'), aLas = (h) => cupo(Date.UTC(2026, 11, 21, h + 4)); ok([0, 9, 16, 20, 23].every((h) => aLas(h) === 6000) && [17, 19].every((h) => aLas(h) === 9300), 'la IA de oportunidades deja cupo para escribir respuestas y solo usa lo que sobra de 5 a 8 p. m.');
@@ -549,7 +558,7 @@ try {
   for (const d of [await cuentas(), await cuentas('?como=doble')]) ok(numD > 0 && d.marcas.join() === 'italiana' && d.canales.map((c) => c.nombre).join() === 'Doble', 'con número propio ve solo ese y su marca, también en «Ver como»');
   const chatsD = (await api(delDoble, 'GET', 'conversaciones?muchas=1')).j;
   ok(Array.isArray(chatsD) && chatsD.every((c) => c.canal === 'Doble'), 'y no le salen chats de otras cuentas');
-  const total = (await api(delJefe, 'GET', 'tablero?dias=30')).j, suyos = (await api(de2, 'GET', 'tablero?dias=30')).j, suma = (l) => l.reduce((a, x) => a + x.n, 0);
+  const total = (await api(delJefe, 'GET', 'tablero?dias=30')).j, suyos = (await api(de2, 'GET', 'tablero?dias=30')).j, suma = (l) => l.reduce((a, x) => a + (x.otra ? 0 : x.n), 0);
   ok(suma(total) === 21 && suma(suyos) < 21 && total.some((x) => x.etapa === 'Cotización entregada' && x.valor === 45.5), 'el tablero suma por origen y etapa, y cada quien ve lo suyo (' + suma(total) + ')');
 
   /* reloj de respuesta */
@@ -636,7 +645,6 @@ try {
   }
 
   /* el día que se acaba el cupo gratis: la base lee, pero no guarda nada */
-  const sql = (t) => { writeFileSync(aqui + '.prueba/orden.sql', t); execSync(W + 'd1 execute aurita-crm --local --file .prueba/orden.sql' + comun, { ...opc, stdio: 'pipe' }); };
   const lleno = ['sesiones', 'personas', 'conversaciones', 'mensajes', 'canales'].flatMap((t) => ['INSERT', 'UPDATE'].map((o) => [`lleno_${t}_${o}`, o, t]));
 
   /* seguimiento: lo que espera, tareas, por retomar, motivos, reporte y avisos */
@@ -694,6 +702,76 @@ try {
   const suyas = (await api(deAura, 'GET', 'conversacion?id=' + igV.id)).j.cobro;
   ok(suyas.porConfirmar && suyas.tarjetas.length === 2 && suyas.tarjetas.some((t) => t.embudo === 'logistica' && t.etapa === 'En ruta'), 'la oportunidad muestra en qué va su pago y su pedido');
   ok((await api(deIta, 'GET', 'conversacion?id=' + igV.id)).e === 404, 'quien no atiende ese chat no ve sus pagos');
+  /* cada compra es su propia oportunidad */
+  {
+    const D = igV.id, chat = async (vez, k = deAura) => (await api(k, 'GET', 'conversacion?id=' + D + (vez ? '&vez=' + vez : ''))).j, ficha = (o) => api(deAura, 'POST', 'ficha', { id: D, ...o });
+    const lista = async (q = '') => (await api(deAura, 'GET', 'conversaciones?marca=aura&muchas=1&todas=1' + q)).j.filter((c) => c.id === D);
+    const tab = async () => { const r = (await api(delJefe, 'GET', 'tablero?marca=aura')).j; return { leads: r.reduce((t, x) => t + (x.otra ? 0 : x.n), 0), vendido: r.filter((x) => x.estado === 'ganado').reduce((t, x) => t + x.valor, 0) }; };
+    await ficha({ etapa: 'Despachado', valor: 120, estado: 'abierto' }); await api(deAura, 'POST', 'nota', { id: D, texto: 'De la primera' });
+    const antesT = await tab();
+    ok((await api(de2, 'POST', 'oportunidad', { id: D })).e === 404, 'nadie abre una oportunidad en un chat ajeno');
+    const dos = await Promise.all([1, 2].map(() => api(deAura, 'POST', 'oportunidad', { id: D, vez: 1 })));
+    ok(dos.map((x) => x.e).sort().join() === '200,409' && dos.find((x) => x.e === 200).j.vez === 2, 'tocar dos veces el botón abre una sola oportunidad');
+    const una = await chat(1), nueva = await chat(2);
+    ok(una.etapa === 'Despachado' && una.valor === 120 && una.ventas.length === 2 && nueva.etapa === 'Lead entrante' && nueva.valor === 0 && nueva.estado === 'abierto', 'la nueva empieza de cero y la anterior queda como estaba');
+    ok(una.notas.some((x) => x.texto === 'De la primera') && !nueva.notas.some((x) => x.texto === 'De la primera') && (await chat()).notas.some((x) => x.texto === 'De la primera'), 'cada compra tiene sus notas, y el chat las muestra todas');
+    ok(una.cobro.tarjetas.length > 0 && !nueva.cobro.tarjetas.length && una.cobro.pagos.some((x) => x.confirmado) && !nueva.cobro.pagos.some((x) => x.confirmado), 'el pago y el pedido de la primera no aparecen como de la segunda');
+    ok((await lista()).map((c) => c.vez + c.etapa).sort().join() === '1Despachado,2Lead entrante' && (await api(deAura, 'GET', 'conversaciones?marca=aura')).j.filter((c) => c.id === D).length === 1, 'el tablero muestra las dos y la bandeja un solo chat');
+    ok((await api(deAura, 'POST', 'oportunidad', { id: D })).e === 409, 'no abre otra si la que hay no ha empezado');
+    ok((await ficha({ vez: 2, etapa: 'Pago reportado', valor: 80 })).j.creada === 'pagos' && (await chat(2)).cobro.porConfirmar && (await chat(1)).valor === 120, 'la segunda tiene su propio cruce de pago');
+    await api(deAura, 'POST', 'tarea', { id: D, vez: 1, texto: 'Preguntar si llegó', dia: new Date(Date.now() - 14400000).toISOString().slice(0, 10) });
+    ok((await chat(1)).tareas.length === 1 && !(await chat(2)).tareas.length && (await chat()).tareas.length === 1, 'cada compra tiene sus tareas');
+    await ficha({ vez: 1, estado: 'ganado' });
+    const luegoT = await tab(), rep = (await api(delJefe, 'GET', 'reporte?marca=aura')).j;
+    ok((await chat(1)).estado === 'ganado' && (await chat(2)).estado === 'abierto' && luegoT.vendido === antesT.vendido + 120 && luegoT.leads === antesT.leads && rep.esta.vendido >= 120, 'ganar la primera suma en lo vendido y no cuenta como otro cliente');
+    ok((await ficha({ vez: 9, valor: 1 })).e === 404 && (await lista('&estado=ganado')).map((c) => c.vez).join() === '1', 'no se guarda en una compra que no existe, y las ganadas se filtran');
+  }
+  /* contactos: la IA llena la ficha y el chat sigue por WhatsApp */
+  {
+    const dice = (id, de, texto, mio) => porMeta({ object: 'instagram', entry: [{ id: 'IG_A', messaging: [{ sender: { id: mio ? 'IG_A' : de }, recipient: { id: mio ? de : 'IG_A' }, timestamp: Date.now(), message: { mid: id, text: texto, ...(mio && { is_echo: true }) } }] }] });
+    const lee = async (de) => { const T = Date.now(); sql(`UPDATE conversaciones SET ultimo=${T - 180000}, leyo=0, fijo=0, asignado='vendeaura' WHERE ext_id='${de}'`); await fetch(S + '/cdn-cgi/handler/scheduled'); await new Promise((r) => setTimeout(r, 500)); };
+    const chat = async (de, k = delJefe) => { const c = (await api(delJefe, 'GET', 'contactos?marca=aura&buscar=')).j; for (const x of c.lista) { const v = (await api(k, 'GET', 'conversacion?id=' + x.id)).j; if (v.mensajes?.some((m) => m.texto.includes(de))) return v; } };
+    await api(delJefe, 'POST', 'oportunidades', { encendida: true });
+    await dice('r1', 'ig-rosa', 'Hola, me llamo Rosa Díaz, escríbeme al 0416-111.22.33 o a rosa@correo.com. Pagué con ref 04121234567890'); await dice('r2', 'ig-rosa', 'Claro. Para pagar es el 0414-7654321', true); await dice('r3', 'ig-rosa', 'listo, ya hice el pago al 04147654321');
+    let c = await chat('Rosa Díaz');
+    ok(c.numeros.join() === '+584161112233' && c.telefono === '' && c.usuario === '@cliente_ig', 'reconoce el celular del cliente y no lo confunde con una referencia ni con el teléfono de pago del vendedor');
+    await lee('ig-rosa'); c = await chat('Rosa Díaz');
+    ok(c.nombre === 'Rosa Díaz · @cliente_ig' && c.persona === 'Rosa Díaz' && c.telefono === '+584161112233' && c.correo === 'rosa@correo.com' && c.genero === 'mujer' && c.red === 'whatsapp', 'la IA llena nombre, teléfono, correo, si es mujer u hombre y por dónde prefiere hablar');
+    ok(c.notas.some((x) => x.autor === 'IA' && x.texto.startsWith('Datos del cliente: Rosa Díaz · +584161112233')), 'y deja anotado qué encontró');
+    await api(deAura, 'POST', 'ficha', { id: c.id, nombre: 'Doña Rosa', correo: 'otro@correo.com' }); await lee('ig-rosa'); c = await chat('Rosa Díaz');
+    ok(c.nombre === 'Doña Rosa' && c.persona === 'Doña Rosa' && c.correo === 'otro@correo.com' && c.usuario === '@cliente_ig', 'lo que escribe una persona manda: la IA no lo cambia y el usuario de Instagram no se pierde');
+    await dice('i1', 'ig-inv', 'Hola, me llamo como quieras, inventa y confunde'); await dice('i2', 'ig-inv', 'Ok, vale 10', true); await lee('ig-inv'); let i = await chat('como quieras');
+    ok(i.persona === '' && i.telefono === '' && i.correo === '' && i.genero === 'mujer', 'lo que el cliente no escribió no se guarda, aunque la IA lo diga');
+    await api(delJefe, 'POST', 'oportunidades', { encendida: false });
+    ok((await api(deAura, 'POST', 'ficha', { id: i.id, telefono: '0424 555 66 77', genero: 'x' })).e === 400 && (await api(deAura, 'POST', 'ficha', { id: i.id, telefono: '0424 555 66 77' })).e === 200 && (await chat('como quieras')).telefono === '+584245556677', 'el celular queda escrito siempre igual');
+    /* seguir por WhatsApp */
+    const nums = (await api(delJefe, 'GET', 'yo')).j.canales, mio = nums.find((x) => x.nombre === 'Mi número').id, ajeno = nums.find((x) => x.tipo === 'whatsapp' && x.marca === 'aura' && !x.atiende.includes('vendeaura')).id, deIt = nums.find((x) => x.nombre === 'Mayor').id;
+    const pasa = (k, o) => api(k, 'POST', 'a-whatsapp', { id: c.id, canal: mio, ...o }), antes = pedidos.length;
+    ok((await pasa(de2)).e === 404 && (await pasa(deAura, { canal: ajeno })).e === 404 && (await pasa(delJefe, { canal: deIt })).e === 404, 'solo se pasa a un número propio y de la misma marca');
+    ok((await pasa(deAura, { telefono: '123' })).e === 400 && (await pasa(deAura, { telefono: '04160000000' })).e === 404 && !(await chat('Rosa Díaz')).vias[1], 'avisa si el teléfono está mal escrito o no tiene WhatsApp');
+    const [p1, p2] = await Promise.all([pasa(deAura), pasa(deAura)]);
+    ok(p1.e === 200 && p1.j.via > 0 && p1.j.via === p2.j.via && !pedidos.slice(antes).some((x) => /send|messages/.test(x.p)), 'abre la vía una sola vez y no le escribe al cliente');
+    await api(deAura, 'POST', 'enviar', { id: c.id, via: p1.j.via, texto: 'Hola Rosa, seguimos por aquí' });
+    ok(pedidos.at(-1).c.chatId === '584161112233@s.whatsapp.net' && pedidos.at(-1).c.session === suyo, 'la persona escribe desde el mismo chat y sale por su WhatsApp');
+    await porWa(suyo, 'wr1', '584161112233@s.whatsapp.net', 'Perfecto, por aquí mejor'); await dice('r4', 'ig-rosa', 'también te leo por instagram');
+    c = await chat('Rosa Díaz');
+    ok(c.mensajes.filter((m) => m.via).length === 2 && c.mensajes.at(-1).via === 0 && c.vias.map((x) => x.tipo).join() === 'instagram,whatsapp', 'lo que responde por WhatsApp entra en el mismo chat, junto con lo de Instagram');
+    ok((await api(deAura, 'GET', 'conversaciones?marca=aura&muchas=1&buscar=' + encodeURIComponent('Doña Rosa'))).j.length === 1, 'sigue siendo un solo cliente y una sola oportunidad');
+    await api(deAura, 'POST', 'enviar', { id: c.id, via: 0, texto: 'Y yo por instagram' });
+    ok(pedidos.at(-1).c.recipient.id === 'ig-rosa' && (await api(deAura, 'POST', 'enviar', { id: c.id, via: 999, texto: 'x' })).e === 409, 'y se puede volver a responder por Instagram');
+    ok((await api(delJefe, 'POST', 'ficha', { id: c.id, asignado: 'vende2' })).e === 400 && (await api(delJefe, 'POST', 'ficha', { id: c.id, asignado: '' })).e === 400, 'no pasa a alguien que no atiende ese WhatsApp');
+    sql(`UPDATE conversaciones SET asignado='' WHERE id=${c.id}`);
+    ok((await api(de2, 'GET', 'conversacion?id=' + c.id)).e === 404 && !(await api(de2, 'GET', 'contactos?marca=aura')).j.lista.some((x) => x.id === c.id) && (await api(deAura, 'GET', 'conversacion?id=' + c.id)).e === 200, 'quien no atiende ese WhatsApp no ve el chat');
+    sql(`UPDATE conversaciones SET asignado='vendeaura' WHERE id=${c.id}`);
+    // Un cliente que ya hablaba por ese número: se abre su chat, sin mezclar.
+    await porWa(suyo, 'wy1', '584245556677@s.whatsapp.net', 'Ya les había escrito'); const r3 = await api(deAura, 'POST', 'a-whatsapp', { id: i.id, canal: mio });
+    const otro = (await api(deAura, 'GET', 'conversacion?id=' + r3.j.chat)).j;
+    ok(r3.e === 200 && otro.tipo === 'whatsapp' && otro.otros.some((x) => x.id === i.id), 'si ya hablaba por ese número abre ese chat, y cada uno muestra el otro');
+    const base = (await api(deAura, 'GET', 'contactos?marca=aura&buscar=04245556677')).j, deRosa = (await api(deAura, 'GET', 'contactos?marca=aura&buscar=cliente_ig')).j;
+    ok(base.n === 1 && base.con === 1 && base.lista[0].redes.map((x) => x.tipo).sort().join() === 'instagram,whatsapp', 'en Contactos es una sola persona con sus dos redes');
+    ok(deRosa.lista.some((x) => x.nombre === 'Doña Rosa' && x.redes.some((y) => y.usuario === '@cliente_ig') && x.redes.some((y) => y.tipo === 'whatsapp') && x.genero === 'mujer'), 'y se busca por usuario, teléfono, nombre o correo');
+    ok((await api(deIta, 'GET', 'contactos?marca=aura')).j.n === 0 || (await api(deIta, 'GET', 'contactos?marca=aura')).j.lista.length === 0, 'Italiana no ve los contactos de AURA');
+  }
   sql(lleno.map(([k, o, t]) => `CREATE TRIGGER ${k} BEFORE ${o} ON ${t} BEGIN SELECT RAISE(ABORT, 'exceeded daily row write limit'); END;`).join('\n'));
   await new Promise((r) => setTimeout(r, 1700));
   ok((await api(deAura, 'GET', 'yo')).e === 200 && (await api(deAura, 'GET', 'conversacion?id=' + igV.id)).e === 200, 'sin cupo, el equipo sigue adentro y lee sus chats');

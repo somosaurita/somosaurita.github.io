@@ -297,7 +297,18 @@ try {
   ok(!(await api('cruce?documento=RCBS%205004', jp)).conocido && (await cr('RCBS 5004')).chat === 'Pedro Pérez' && enCrm().length === 1, 'de un nombre genérico no se recuerda nada');
   await lee([{ t: 138, n: 5004, pdf: blanco }]);
   ok(!enCrm().length && crmBd.prepare("SELECT texto FROM notas WHERE ref=4 ORDER BY id DESC").get().texto.includes('se anuló en POS Gold'), 'si POS Gold lo anula, el chat deja de decir que está pagado');
-  if (dejar) await api('cruzar', ke, { documento: 'RCBS 5001', chat: 1 });
+  // El mismo cliente con dos compras: se dice de cuál es el pago.
+  crmBd.exec("INSERT INTO ventas (conv_id, vez, etapa, estado, valor, empezo) SELECT id, 1, 'Despachado', 'abierto', 100, 1 FROM conversaciones WHERE id=1; UPDATE conversaciones SET vez=2, etapa='Pago reportado', estado='abierto', valor=80 WHERE id=1");
+  k = await api('cruce?documento=RCBS%205001', jp); const suya = (await api('chats?q=' + encodeURIComponent('Marta Cecilia'), jp)).find?.((x) => x.id === 1) || Object.values(await api('chats?q=' + encodeURIComponent('Marta Cecilia'), jp)).find((x) => x?.id === 1);
+  ok(suya.compras.map((x) => x.vez).join() === '2,1' && suya.compras.every((x) => x.espera) && suya.abiertas === 2, 'muestra las compras del cliente y cuáles esperan un pago');
+  await api('cruzar', ke, { documento: 'RCBS 5001', chat: 1, compra: 2 });
+  const deVez = () => crmBd.prepare("SELECT vez FROM pagos WHERE documento='RCBS 5001'").get()?.vez;
+  ok(deVez() === 2 && tarj().etapa === 'Por confirmar', 'el pago queda en la compra elegida y no toca la tarjeta de la otra');
+  await api('cruzar', ke, { documento: 'RCBS 5001', chat: 1, compra: 1 });
+  ok(deVez() === 1 && tarj().etapa === 'Cruzado' && (await api('cruce?documento=RCBS%205001', jp)).chats[0].cruzada === 1, 'si era de la otra compra, se pasa con su tarjeta');
+  ok((await api('cruzar', ke, { documento: 'RCBS 5001', chat: 1, compra: 7 })).e === 409, 'no se cruza con una compra que no existe');
+  await api('descruzar', ke, { documento: 'RCBS 5001' });
+  if (dejar) await api('cruzar', ke, { documento: 'RCBS 5001', chat: 1, compra: 1 });
 
   /* ---------- el saldo en bolívares sale solo ---------- */
   const banco = async () => (await api('datos?mes=2026-12', jp)).cajas.find((x) => x.id === 51), b0 = (await banco()).saldo_bs, usdt = (await ver()).saldo(49);

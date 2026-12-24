@@ -31,7 +31,7 @@ const MOSTRAR = /^(image\/(jpeg|png|webp|gif)|audio\/[\w.+-]+|video\/[\w.+-]+|ap
 export async function servir(env, [, id, n, vence, clave], req) {
   exigir(iguales(clave, await firma(env, id, n, vence)) && Number(vence) > Date.now(), 404, 'Este enlace venció. Abre el chat otra vez.');
   const m = await env.DB.prepare(`SELECT m.id, m.ext_id, m.adjunto, c.tipo, c.datos, c.ext_id AS canal FROM mensajes m
-    JOIN conversaciones v ON v.id=m.conv_id JOIN canales c ON c.id=v.canal_id WHERE m.id=? AND c.activo=1`).bind(Number(id)).first();
+    JOIN conversaciones v ON v.id=m.conv_id LEFT JOIN rutas r ON r.id=m.via AND m.via>0 JOIN canales c ON c.id=IFNULL(r.canal_id,v.canal_id) WHERE m.id=? AND c.activo=1`).bind(Number(id)).first();
   exigir(m, 404, 'No existe.');
   const rango = req.headers.get('range');
   let r, mime, nombre = '';

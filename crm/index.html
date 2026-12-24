@@ -99,10 +99,18 @@
             <button id="ver-ficha" class="plano">Ficha</button>
           </header>
           <details id="c-cobro" hidden><summary></summary><p></p><ul></ul></details>
+          <div id="c-wa" hidden>
+            <span></span>
+            <select id="w-tel" aria-label="Teléfono del cliente"></select>
+            <select id="w-canal" aria-label="Tu número de WhatsApp"></select>
+            <button type="button" id="w-ir" class="plano">Seguir por WhatsApp</button>
+            <p id="e-wa" class="error" role="alert"></p>
+          </div>
           <div id="mensajes" aria-live="polite"></div>
           <form id="f-enviar">
             <p id="e-enviar" class="error" role="alert"></p>
             <p id="n-ia" class="suave" role="status"></p>
+            <div id="por" class="fila" hidden><label for="e-via">Responder por</label><select id="e-via"></select></div>
             <textarea id="texto" rows="2" maxlength="1000" placeholder="Escribir un mensaje" aria-label="Respuesta"></textarea>
             <div id="foto-lista" hidden><img alt="Foto por enviar"><button type="button" id="foto-quitar" class="plano">Quitar foto</button></div>
             <input type="file" id="foto" accept="image/*" hidden>
@@ -118,6 +126,8 @@
           <label for="p-nombre">Nombre</label><input id="p-nombre" maxlength="120">
           <label for="p-telefono">Teléfono</label><input id="p-telefono" maxlength="40" inputmode="tel">
           <label for="p-correo">Correo</label><input id="p-correo" maxlength="120" inputmode="email">
+          <label for="p-genero">Hombre o mujer</label><select id="p-genero"></select>
+          <label for="p-red">Prefiere hablar por</label><select id="p-red"></select>
           <label for="p-etapa">Etapa</label><select id="p-etapa"></select>
           <label for="p-estado">Estado</label><select id="p-estado"></select>
           <div id="p-perdido" hidden><label for="p-motivo">¿Por qué se perdió?</label><select id="p-motivo"></select></div>
@@ -126,6 +136,11 @@
           <p id="e-ficha" class="error" role="status"></p>
           <button class="principal">Guardar</button>
         </form>
+        <div id="p-otros" hidden><h3>También ha hablado por</h3><div></div></div>
+        <h3>Oportunidades</h3>
+        <div id="p-compras"></div>
+        <button type="button" id="p-otra" class="plano">Nueva oportunidad</button>
+        <p id="e-otra" class="error" role="alert"></p>
         <h3>Tareas</h3>
         <ul id="p-tareas" class="notas"></ul>
         <form id="f-tarea" class="nota-nueva">
@@ -240,6 +255,7 @@
   <div class="v-cuerpo">
     <div id="v-pestanas" role="tablist" aria-label="Partes de la oportunidad">
       <button type="button" role="tab" data-v="info">Información</button>
+      <button type="button" role="tab" data-v="compras">Compras</button>
       <button type="button" role="tab" data-v="pagos">Pagos</button>
       <button type="button" role="tab" data-v="tareas">Tareas</button>
       <button type="button" role="tab" data-v="notas">Notas</button>
@@ -261,6 +277,12 @@
         <p id="v-error" class="error" role="alert"></p>
         <div id="v-guardar" class="fila"><button class="principal">Guardar</button></div>
       </form>
+      <div id="v-compras" role="tabpanel" hidden>
+        <p>Si el cliente vuelve a pedir, ábrele otra oportunidad. Empieza desde cero y la anterior queda como está.</p>
+        <button type="button" id="v-otra" class="principal">Nueva oportunidad</button>
+        <p id="v-eotra" class="error" role="alert"></p>
+        <div id="v-lcompras"></div>
+      </div>
       <div id="v-pagos" role="tabpanel" hidden><p id="v-resumen"></p><ul id="v-lpagos" class="pagos"></ul><div id="v-tarjetas"></div></div>
       <div id="v-tareas" role="tabpanel" hidden>
         <form id="v-ftarea" class="nota-nueva"><input id="v-tarea" maxlength="200" placeholder="Qué hay que hacer" aria-label="Tarea nueva" required><div class="fila"><select id="v-cuando" aria-label="Para cuándo"></select><button class="plano">Añadir</button></div></form>

@@ -83,6 +83,7 @@
     lista.forEach(function (n) { var e = crear('span', '', n); e.style.setProperty('--tono', ((t[n] || 0) * 137) % 360); caja.appendChild(e); });
     return caja;
   }
+  var GENEROS = { mujer: 'Mujer', hombre: 'Hombre' };
   function origen(c) { return REDES[c.tipo] + ' · ' + c.canal; }
   // Igual que en Next: avisa a los 5 minutos y marca atraso a los 15.
   function reloj(desde) {
@@ -266,7 +267,8 @@
     var g = {};
     filas.forEach(function (x) {
       var k = por(x), a = g[k] || (g[k] = { k: k, n: 0, abierto: 0, ganado: 0, perdido: 0, abandonado: 0, valor: 0, esperan: 0, atrasados: 0, respuesta: 0, respondidos: 0, vendido: 0 });
-      a.n += x.n; a[x.estado] += x.n; a.valor += x.valor;
+      // Otra compra del mismo cliente suma en el embudo y en lo vendido, pero no es otro lead.
+      a.n += x.otra ? 0 : x.n; a[x.estado] += x.n; a.valor += x.valor;
       if (x.estado === 'ganado') a.vendido += x.valor;
       ['esperan', 'atrasados', 'respuesta', 'respondidos'].forEach(function (c) { a[c] += x[c]; });
     });
@@ -335,12 +337,12 @@
       });
       var abiertos = r.filter(function (x) { return x.estado === 'abierto'; }), porEtapa = {};
       juntar(abiertos, function (x) { return x.etapa; }).forEach(function (x) { porEtapa[x.k] = x; });
-      var tope = Math.max.apply(null, [1].concat(Object.keys(porEtapa).map(function (k) { return porEtapa[k].n; })));
+      var tope = Math.max.apply(null, [1].concat(Object.keys(porEtapa).map(function (k) { return porEtapa[k].abierto; })));
       $('t-embudo').textContent = '';
       yo.embudos.ventas.forEach(function (e) {
-        var x = porEtapa[e] || { n: 0, valor: 0 }, i = crear('i');
-        i.style.width = x.n / tope * 100 + '%';
-        $('t-embudo').appendChild(con(crear('div', 'barra'), crear('span', '', e), con(crear('span'), x.n ? i : null), crear('span', '', x.n + (x.valor ? ' · ' + dinero(x.valor).replace(/\.\d\d$/, '') : ''))));
+        var x = porEtapa[e] || { abierto: 0, valor: 0 }, i = crear('i');
+        i.style.width = x.abierto / tope * 100 + '%';
+        $('t-embudo').appendChild(con(crear('div', 'barra'), crear('span', '', e), con(crear('span'), x.abierto ? i : null), crear('span', '', x.abierto + (x.valor ? ' · ' + dinero(x.valor).replace(/\.\d\d$/, '') : ''))));
       });
       tabla($('t-origen'), ['Llegó por', 'Total', 'Abiertos', 'Ganados', 'Perdidos', 'Vendido'], juntar(r, function (x) { return origen(x) + (x.anuncio ? ' · Anuncio: ' + x.anuncio : ''); }).map(function (x) { return [x.k, x.n, x.abierto, x.ganado, x.perdido + x.abandonado, dinero(x.vendido)]; }));
       tabla($('t-personas'), ['Persona', 'Leads', 'Por responder', 'Primera respuesta', 'Ganados', 'Vendido'], juntar(r, function (x) { return x.asignado; }).map(function (x) { return [x.k ? nombreDe(x.k) : 'Sin asignar', x.n, x.esperan, x.respondidos ? duracion(x.respuesta / x.respondidos) : '—', x.ganado, dinero(x.vendido)]; }));
@@ -392,11 +394,15 @@
   function abrir(id) {
     return pedir('GET', 'conversacion?id=' + id).then(function (c) {
       var otra = !abierta || abierta.id !== c.id;
+      // Mientras el servidor se actualiza puede contestar sin esto.
+      c.vias = c.vias || [{ id: 0, tipo: c.tipo, canal: c.canal }]; c.numeros = c.numeros || []; c.otros = c.otros || [];
       abierta = c;
-      if (otra) { $('texto').value = borrador = ''; $('e-enviar').textContent = $('n-ia').textContent = ''; ponerFoto(null); pintarFicha(); if (innerWidth > 1180) $('ficha').hidden = false; }
+      if (otra) { $('texto').value = borrador = ''; $('e-enviar').textContent = $('n-ia').textContent = ''; ponerFoto(null); viaElegida = null; pintarFicha(); if (innerWidth > 1180) $('ficha').hidden = false; }
       pintarNotas($('p-notas'), c.notas);
       pintarTareas(c.tareas);
+      ponerDatos();
       pintarCobro();
+      pintarVias();
       pintarChat(otra);
       traerArchivos(c);
       document.body.classList.add('con-chat');
@@ -461,9 +467,47 @@
     d.children[1].textContent = resumenPagos(k);
     listaPagos(ul, k.pagos);
   }
+  /* El cliente dio su celular en otra red: se sigue por WhatsApp en este mismo chat. Abrir la vía no le manda nada. */
+  var viaElegida = null;
+  function via() { return abierta.vias.filter(function (x) { return x.id === Number($('e-via').value); })[0] || abierta.vias[0]; }
+  function pintarVias() {
+    var l = abierta.vias, sin = l.filter(function (x) { return x.id && !abierta.mensajes.some(function (m) { return m.via === x.id; }); })[0], u = abierta.mensajes[abierta.mensajes.length - 1];
+    // Sin elegir otra cosa, se responde por donde va la conversación.
+    var toca = viaElegida !== null ? viaElegida : sin ? sin.id : u ? u.via : 0;
+    opciones($('e-via'), l.map(function (x) { return [x.id, origen(x)]; }), toca);
+    if ($('e-via').selectedIndex < 0) $('e-via').value = 0;
+    $('por').hidden = l.length < 2;
+    var tels = [abierta.telefono].concat(abierta.numeros).filter(function (t, i, a) { return t && a.indexOf(t) === i; });
+    var nums = yo.canales.filter(function (c) { return c.tipo === 'whatsapp' && c.marca === abierta.marca; });
+    nums.sort(function (a, b) { return b.atiende.indexOf(abierta.asignado) - a.atiende.indexOf(abierta.asignado); });
+    var toca2 = !como && tels.length && nums.length && !l.some(function (x) { return x.tipo === 'whatsapp'; });
+    $('c-wa').hidden = !toca2;
+    if (!toca2) return;
+    // Con una sola opción no hay nada que elegir: se lee y ya.
+    $('c-wa').firstElementChild.textContent = (abierta.telefono ? 'Su celular:' : 'Escribió este celular:') + (tels.length > 1 ? '' : ' ' + tels[0]);
+    $('w-tel').hidden = tels.length < 2;
+    $('w-canal').hidden = nums.length < 2;
+    opciones($('w-tel'), iguales(tels), $('w-tel').value);
+    if ($('w-tel').selectedIndex < 0) $('w-tel').selectedIndex = 0;
+    opciones($('w-canal'), nums.map(function (c) { return [c.id, 'Desde ' + c.nombre]; }), $('w-canal').value);
+    if ($('w-canal').selectedIndex < 0) $('w-canal').selectedIndex = 0;
+  }
+  $('e-via').onchange = function () { viaElegida = Number(this.value); };
+  $('w-ir').onclick = function () {
+    var id = abierta.id;
+    trabajar(this, $('e-wa'), function () {
+      return pedir('POST', 'a-whatsapp', { id: id, telefono: $('w-tel').value, canal: Number($('w-canal').value) }).then(function (r) {
+        cargarLista().catch(avisar);
+        if (!abierta || abierta.id !== id) return;
+        if (r.chat) return abrir(r.chat);
+        viaElegida = r.via;
+        return abrir(id).then(function () { pintarFicha(); $('texto').focus(); });
+      });
+    });
+  };
   function resumenPagos(k) {
     var o = k.oportunidades;
-    return [k.pagos.length ? 'Compró ' + o.compras + (o.compras === 1 ? ' vez' : ' veces') : 'Sin pagos cruzados todavía', o.abierta ? '1 oportunidad abierta (' + o.abierta + ')' : 'ninguna abierta', o.perdidas ? o.perdidas + (o.perdidas === 1 ? ' perdida' : ' perdidas') : 'ninguna perdida'].join(' · ');
+    return [k.pagos.length ? 'Compró ' + o.compras + (o.compras === 1 ? ' vez' : ' veces') : 'Sin pagos cruzados todavía', o.abiertas > 1 ? o.abiertas + ' oportunidades abiertas' : o.abierta ? '1 oportunidad abierta (' + o.abierta + ')' : 'ninguna abierta', o.perdidas ? o.perdidas + (o.perdidas === 1 ? ' perdida' : ' perdidas') : 'ninguna perdida'].join(' · ');
   }
   function listaPagos(ul, pagos) {
     ul.textContent = '';
@@ -478,7 +522,7 @@
     (m.archivos || []).forEach(function (x) { g.appendChild(pieza(x, alCargar)); });
     if (m.texto) g.appendChild(crear('span', '', m.texto));
     else if (!(m.archivos || []).length) g.appendChild(crear('em', '', 'Buscando qué trae este mensaje…'));
-    g.appendChild(crear('small', '', [m.autor, fecha(m.fecha)].filter(Boolean).join(' · ')));
+    g.appendChild(crear('small', '', [abierta.vias.length > 1 && REDES[(abierta.vias.filter(function (x) { return x.id === m.via; })[0] || { tipo: 'whatsapp' }).tipo], m.autor, fecha(m.fecha)].filter(Boolean).join(' · ')));
     return g;
   }
   /* Los archivos que entraron antes de que el CRM supiera abrirlos se le piden al teléfono una vez; llegan solos a los pocos segundos. */
@@ -494,7 +538,7 @@
     $('vacio').hidden = true;
     $('abierto').hidden = false;
     $('c-nombre').textContent = abierta.nombre || 'Cliente sin nombre';
-    $('c-canal').textContent = origen(abierta);
+    $('c-canal').textContent = abierta.vias.map(origen).join(' y ');
     $('c-espera').textContent = '';
     if (r) $('c-espera').appendChild(r);
     $('c-atendido').hidden = !r || !!como;
@@ -506,7 +550,7 @@
     linea.forEach(function (m) { hay[m.id] = 1; });
     [].slice.call(caja.children).forEach(function (g) { if (!hay[g.dataset.id]) g.remove(); });
     linea.forEach(function (m, i) {
-      var huella = JSON.stringify(m), g = caja.children[i];
+      var huella = JSON.stringify(m) + abierta.vias.length, g = caja.children[i];
       if (g && g.huella === huella) return;
       var nuevo = globo(m, function () { if (abajo) caja.scrollTop = caja.scrollHeight; });
       nuevo.huella = huella;
@@ -517,25 +561,63 @@
   }
   function pintarFicha() {
     $('p-origen').textContent = '';
-    [['Llegó por', origen(abierta)], abierta.anuncio && ['Anuncio', abierta.anuncio], ['Entró', fecha(abierta.creado)], abierta.respuesta && ['Primera respuesta', duracion(abierta.respuesta)]].filter(Boolean).forEach(function (x) { con($('p-origen'), crear('dt', '', x[0]), crear('dd', '', x[1])); });
+    [['Llegó por', origen(abierta)], abierta.vez > 1 && ['Oportunidad', 'Compra ' + abierta.vez], abierta.usuario && ['Usuario', abierta.usuario], abierta.anuncio && ['Anuncio', abierta.anuncio], ['Entró', fecha(abierta.creado)], abierta.respuesta && ['Primera respuesta', duracion(abierta.respuesta)]].filter(Boolean).forEach(function (x) { con($('p-origen'), crear('dt', '', x[0]), crear('dd', '', x[1])); });
     $('p-etiquetas').textContent = '';
     con($('p-etiquetas'), etiquetas(abierta.etiquetas));
-    ['nombre', 'telefono', 'correo'].forEach(function (k) { $('p-' + k).value = abierta[k]; });
+    opciones($('p-genero'), [['', 'Sin definir'], ['mujer', 'Mujer'], ['hombre', 'Hombre']], abierta.genero);
+    opciones($('p-red'), [['', 'Sin definir']].concat(Object.keys(REDES).filter(function (r) { return r !== 'prueba'; }).map(function (r) { return [r, REDES[r]]; })), abierta.red);
+    pintado = {};
+    ponerDatos();
+    var otros = $('p-otros').lastChild;
+    otros.textContent = '';
+    $('p-otros').hidden = !abierta.otros.length;
+    abierta.otros.forEach(function (x) { boton(otros, origen(x) + ' · ' + hora(x.ultimo), function () { abrir(x.id); }); });
+    $('p-otra').hidden = !!como;
     $('p-valor').value = abierta.valor || '';
     opciones($('p-etapa'), iguales(yo.embudos.ventas), abierta.etapa);
     opciones($('p-estado'), yo.estados.map(function (e) { return [e, ESTADOS[e]]; }), abierta.estado);
     opciones($('p-motivo'), [['', 'Elegir']].concat(iguales(yo.motivos)), abierta.motivo);
     verMotivo();
+    ponerCompras($('p-compras'), abierta, 0, function (vez) { abrirVenta(abierta.id, vez); });
     $('p-tarea').value = $('e-tarea').textContent = '';
     opciones($('p-asignado'), quienAtiende(abierta.asignado), abierta.asignado);
     $('e-ficha').textContent = '';
     $('p-nota').value = '';
+  }
+  /* La IA puede completar la ficha mientras alguien la mira: se ve lo nuevo sin tocar lo que esa persona esté cambiando, y solo se guarda lo que cambió. */
+  var CLIENTE = ['nombre', 'telefono', 'correo', 'genero', 'red'], pintado = {};
+  function ponerDatos() {
+    CLIENTE.forEach(function (k) {
+      var x = $('p-' + k);
+      if (pintado[k] === undefined || x.value === pintado[k]) x.value = abierta[k];
+      pintado[k] = abierta[k];
+    });
   }
   function quienAtiende(usuario) {
     var gente = companeros().map(function (p) { return [p.usuario, p.nombre]; });
     if (usuario && !gente.some(function (g) { return g[0] === usuario; })) gente.push([usuario, usuario]);
     return [['', 'Sin asignar']].concat(gente);
   }
+  /* Cada vez que el cliente vuelve a pedir es otra oportunidad, con su propio proceso. */
+  function ponerCompras(caja, c, aqui, abrirla) {
+    caja.textContent = '';
+    var l = c.ventas || [];
+    if (l.length > 1 || aqui) l.forEach(function (x) {
+      var b = crear('button', 'op'), cerrada = x.estado !== 'abierto';
+      b.type = 'button';
+      if (x.vez === aqui) b.setAttribute('aria-current', 'true');
+      b.onclick = function () { abrirla(x.vez); };
+      caja.appendChild(con(b, con(crear('span', 'fila'), crear('b', '', 'Compra ' + x.vez), crear('span', 'cuenta', cerrada ? ESTADOS[x.estado] : x.etapa)),
+        dato('Valor', x.valor ? dinero(x.valor) : ''), dato('Empezó', fecha(x.empezo)), dato('Se cerró', x.cerrado ? fecha(x.cerrado) : ''), dato('Motivo', x.motivo)));
+    });
+  }
+  function nuevaCompra(boton, error, c, luego) {
+    trabajar(boton, error, function () { return pedir('POST', 'oportunidad', { id: c.id, vez: c.ventas[0].vez }).then(luego); });
+  }
+  $('p-otra').onclick = function () {
+    var id = abierta.id;
+    nuevaCompra(this, $('e-otra'), abierta, function (r) { cargarLista().catch(avisar); return Promise.all([abierta && abierta.id === id && abrir(id), abrirVenta(id, r.vez)]); });
+  };
   function perdida() { return /perdido|abandonado/.test($('p-estado').value); }
   function verMotivo() { $('p-perdido').hidden = !perdida(); }
   $('p-estado').onchange = verMotivo;
@@ -594,11 +676,11 @@
 
   $('f-enviar').onsubmit = function (ev) {
     ev.preventDefault();
-    var texto = $('texto').value.trim(), id = abierta.id, f = foto;
+    var texto = $('texto').value.trim(), id = abierta.id, f = foto, por = via();
     // Con Enter se puede repetir antes de que salga el primero: no se manda dos veces.
     if ((!texto && !f) || $('enviar').disabled || $('b-foto').disabled) return;
     var mandar = function (cuerpo) {
-      cuerpo.id = id;
+      cuerpo.id = id; cuerpo.via = por.id;
       return pedir('POST', 'enviar', cuerpo).then(function (r) {
         if (r.aviso) avisar({ message: r.aviso });
         if (!abierta || abierta.id !== id) return;
@@ -608,7 +690,7 @@
       });
     };
     // En WhatsApp el texto va al pie de la foto; en las demás redes sale aparte, después de la foto.
-    var junto = abierta.tipo === 'whatsapp';
+    var junto = por.tipo === 'whatsapp';
     trabajar($('enviar'), $('e-enviar'), function () {
       return (f && !junto ? mandar({ foto: f }).then(function () { return texto && mandar({ texto: texto }); }) : mandar(f ? { foto: f, texto: texto } : { texto: texto }))
         .then(function () { if (abierta && abierta.id === id) return abrir(id); });
@@ -640,8 +722,9 @@
   };
   $('f-ficha').onsubmit = function (ev) {
     ev.preventDefault();
-    var id = abierta.id, n = { id: id, valor: Number($('p-valor').value) };
-    ['nombre', 'telefono', 'correo', 'etapa', 'estado', 'asignado'].forEach(function (k) { n[k] = $('p-' + k).value; });
+    var id = abierta.id, n = { id: id, vez: abierta.vez, valor: Number($('p-valor').value) };
+    ['etapa', 'estado', 'asignado'].forEach(function (k) { n[k] = $('p-' + k).value; });
+    CLIENTE.forEach(function (k) { if ($('p-' + k).value !== pintado[k]) n[k] = $('p-' + k).value; });
     n.motivo = perdida() ? $('p-motivo').value : '';
     trabajar(ev.submitter, $('e-ficha'), function () {
       if (perdida() && !n.motivo) return Promise.reject(new Error('Elige por qué se perdió.'));
@@ -674,21 +757,26 @@
   /* ---------- contactos ---------- */
   function cargarContactos() {
     var de = marca;
-    return pedir('GET', 'conversaciones?' + new URLSearchParams({ marca: marca, muchas: 1, buscar: $('k-buscar').value.trim() })).then(function (r) {
+    return pedir('GET', 'contactos?' + new URLSearchParams({ marca: marca, buscar: $('k-buscar').value.trim() })).then(function (todo) {
       if (de !== marca) return;
-      $('k-cuenta').textContent = r.length + (r.length === 300 ? ' más recientes' : '');
+      var r = todo.lista, miles = new Intl.NumberFormat('de-DE');
+      $('k-cuenta').textContent = miles.format(todo.n) + ' · ' + miles.format(todo.con) + ' con teléfono';
       var t = $('k-tabla');
       t.textContent = '';
       var h = t.appendChild(crear('thead')).appendChild(crear('tr'));
-      ['Nombre', 'Teléfono', 'Llegó por', 'Etapa', 'Estado', 'Lo atiende', 'Entró', 'Última actividad'].forEach(function (x) { h.appendChild(crear('th', '', x)); });
+      ['Nombre', 'Teléfono', 'Correo', 'Redes', 'Es', 'Prefiere', 'Etapa', 'Lo atiende', 'Entró', 'Última actividad'].forEach(function (x) { h.appendChild(crear('th', '', x)); });
       var b = t.appendChild(crear('tbody'));
       r.forEach(function (c) {
         var tr = b.appendChild(crear('tr', 'abre')), n = crear('button', 'enlace', c.nombre || 'Cliente sin nombre');
         tr.onclick = function () { irAlChat(c.id); };
         tr.appendChild(con(crear('td'), n, etiquetas(c.etiquetas)));
-        [c.telefono, origen(c), c.etapa, ESTADOS[c.estado], c.asignado ? nombreDe(c.asignado) : 'Sin asignar', hora(c.creado), hora(c.ultimo)].forEach(function (x) { tr.appendChild(crear('td', '', x)); });
+        var redes = tr.appendChild(crear('td'));
+        [c.telefono, c.correo].forEach(function (x) { tr.insertBefore(crear('td', '', x), redes); });
+        c.redes.forEach(function (x) { redes.appendChild(crear('div', '', [REDES[x.tipo], x.usuario || x.canal].filter(Boolean).join(' · '))); });
+        [GENEROS[c.genero] || '', REDES[c.red] || '', c.estado === 'abierto' ? c.etapa : ESTADOS[c.estado], c.asignado ? nombreDe(c.asignado) : 'Sin asignar', hora(c.creado), hora(c.ultimo)].forEach(function (x) { tr.appendChild(crear('td', '', x)); });
       });
-      if (!r.length) b.appendChild(crear('tr')).appendChild(crear('td', 'suave', 'No hay contactos aquí.')).colSpan = 8;
+      if (!r.length) b.appendChild(crear('tr')).appendChild(crear('td', 'suave', 'No hay contactos aquí.')).colSpan = 10;
+      else if (r.length < todo.n) b.appendChild(crear('tr')).appendChild(crear('td', 'suave', 'Se ven los ' + r.length + ' más recientes. Busca por nombre, teléfono, correo o usuario para ver otros.')).colSpan = 10;
     });
   }
   alEscribir($('k-buscar'), cargarContactos);
@@ -702,7 +790,7 @@
     $('o-nueva').textContent = embudo === 'pagos' ? 'Añadir pago' : 'Añadir pedido';
     $('o-ia').hidden = !ventas || !yo.admin;
     if (ventas && yo.admin) pedir('GET', 'oportunidades').then(pintarIa).catch(function () { $('o-ia').hidden = true; });
-    var q = { marca: marca, muchas: 1, estado: $('o-estado').value };
+    var q = { marca: marca, muchas: 1, todas: 1, estado: $('o-estado').value };
     // Las que ya avanzaron se piden aparte: si no, los leads nuevos las dejan por fuera.
     return (ventas ? Promise.all([pedir('GET', 'conversaciones?' + new URLSearchParams(Object.assign({ movidas: 1 }, q))), pedir('GET', 'conversaciones?' + new URLSearchParams(Object.assign({ etapa: 'Lead entrante' }, q)))])
       .then(function (r) { return r[0].concat(r[1]); }) : pedir('GET', 'tarjetas?marca=' + marca + '&embudo=' + embudo)).then(function (r) {
@@ -726,6 +814,8 @@
   function fria(c) { var d = yo.enfria[c.etapa]; return c.estado === 'abierto' && !c.espera && d && Date.now() - c.ultimo > d * 86400000; }
   function dato(a, b) { return b ? con(crear('p'), crear('span', '', a), crear('span', '', b)) : null; }
   function pintarEmbudo() {
+    // Un cliente puede tener dos tarjetas: cada una es una compra.
+    var clave = function (c) { return c.id + '-' + (c.vez || 1); };
     var caja = $('columnas'), x = caja.scrollLeft, ventas = embudo === 'ventas', q = $('o-buscar').value.trim().toLowerCase();
     var ver = fichas.filter(function (c) { return !q || [c.nombre, c.op, c.referencia, c.telefono, c.recibo].join(' ').toLowerCase().indexOf(q) >= 0; });
     caja.textContent = '';
@@ -736,11 +826,11 @@
       suyas.forEach(function (c) {
         var b = crear('button', 'op'), quien = ventas ? c.asignado && nombreDe(c.asignado) : c.asesor;
         b.draggable = true;
-        b.ondragstart = function (ev) { ev.dataTransfer.setData('text/plain', String(c.id)); };
-        b.onclick = function () { if (ventas) abrirVenta(c.id); else abrirTarjeta(c.id); };
+        b.ondragstart = function (ev) { ev.dataTransfer.setData('text/plain', clave(c)); };
+        b.onclick = function () { if (ventas) abrirVenta(c.id, c.vez); else abrirTarjeta(c.id); };
         con(b, con(crear('span', 'fila'), crear('b', '', c.nombre || 'Cliente sin nombre'), quien ? cara(quien, true) : null));
-        if (ventas) con(b, etiquetas(c.etiquetas), dato('Llegó por', origen(c)), dato('Valor', dinero(c.valor)), c.espera ? con(crear('p'), crear('span', '', 'Espera respuesta'), reloj(c.espera)) : null, fria(c) ? con(crear('p'), crear('span', '', 'Sin hablar'), crear('span', 'reloj tarde', duracion(Date.now() - c.ultimo))) : null, dato('Motivo', c.motivo));
-        else con(b, dato('N° de OP', c.op), dato('Tipo de pago', c.tipo_pago), dato('Método', c.metodo), dato('Monto USD', dinero(c.valor)), dato('Monto Bs', c.monto_bs ? bolivares(c.monto_bs) : ''), dato('Recibo', c.recibo), dato('Notas', c.notas ? String(c.notas) : ''));
+        if (ventas) con(b, etiquetas(c.etiquetas), c.vez > 1 ? dato('Oportunidad', 'Compra ' + c.vez) : null, dato('Llegó por', origen(c)), dato('Valor', dinero(c.valor)), c.espera ? con(crear('p'), crear('span', '', 'Espera respuesta'), reloj(c.espera)) : null, fria(c) ? con(crear('p'), crear('span', '', 'Sin hablar'), crear('span', 'reloj tarde', duracion(Date.now() - c.ultimo))) : null, dato('Motivo', c.motivo));
+        else con(b, dato('Oportunidad', c.vez > 1 ? 'Compra ' + c.vez : ''), dato('N° de OP', c.op), dato('Tipo de pago', c.tipo_pago), dato('Método', c.metodo), dato('Monto USD', dinero(c.valor)), dato('Monto Bs', c.monto_bs ? bolivares(c.monto_bs) : ''), dato('Recibo', c.recibo), dato('Notas', c.notas ? String(c.notas) : ''));
         cuerpo.appendChild(b);
       });
       col.ondragover = function (ev) { ev.preventDefault(); col.classList.add('encima'); };
@@ -748,7 +838,7 @@
       col.ondrop = function (ev) {
         ev.preventDefault();
         col.classList.remove('encima');
-        var c = fichas.filter(function (y) { return String(y.id) === ev.dataTransfer.getData('text/plain'); })[0];
+        var c = fichas.filter(function (y) { return clave(y) === ev.dataTransfer.getData('text/plain'); })[0];
         if (c && c.etapa !== etapa) mover(c, etapa);
       };
       caja.appendChild(col);
@@ -763,7 +853,7 @@
     c.etapa = etapa;
     pintarEmbudo();
     ocupado = true;
-    return pedir('POST', ventas ? 'ficha' : 'tarjeta', { id: c.id, etapa: etapa }).then(function (r) {
+    return pedir('POST', ventas ? 'ficha' : 'tarjeta', { id: c.id, vez: ventas ? c.vez : undefined, etapa: etapa }).then(function (r) {
       if (r.creada) avisar({ message: 'Se creó su tarjeta en ' + EMBUDOS[r.creada] + '.' });
     }).catch(function (e) { c.etapa = antes; pintarEmbudo(); avisar(e); }).then(function () { ocupado = false; });
   }
@@ -774,8 +864,9 @@
 
   /* ---------- la oportunidad por dentro: en qué va, si pagó y quién es ---------- */
   var venta = null;
-  function abrirVenta(id) {
-    return pedir('GET', 'conversacion?id=' + id).then(function (c) {
+  function rutaVenta(id, vez) { return 'conversacion?id=' + id + (vez ? '&vez=' + vez : ''); }
+  function abrirVenta(id, vez) {
+    return pedir('GET', rutaVenta(id, vez)).then(function (c) {
       venta = c;
       verVenta('info');
       pintarVenta();
@@ -785,7 +876,7 @@
     }).catch(avisar);
   }
   // Tras una nota o una tarea se refresca lo que se ve, sin tocar lo que esté a medio escribir.
-  function refrescarVenta() { var id = venta.id; return pedir('GET', 'conversacion?id=' + id).then(function (c) { if (venta && venta.id === id) { venta = c; pintarVenta(); } }); }
+  function refrescarVenta() { var id = venta.id, vez = venta.vez; return pedir('GET', rutaVenta(id, vez)).then(function (c) { if (venta && venta.id === id && venta.vez === vez) { venta = c; pintarVenta(); } }); }
   function verVenta(cual) {
     [].forEach.call($('v-pestanas').children, function (b) { b.setAttribute('aria-selected', b.dataset.v === cual); $('v-' + b.dataset.v).hidden = b.dataset.v !== cual; });
   }
@@ -803,17 +894,17 @@
     $('v-origen').textContent = origen(c) + (c.asignado ? ' · lo atiende ' + nombreDe(c.asignado) : ' · sin asignar');
     $('v-camino').textContent = '';
     pasos.forEach(function (p, i) { var li = crear('li', i < va ? 'hecho' : i === va ? 'aqui' : '', p); if (i === va) li.setAttribute('aria-current', 'step'); $('v-camino').appendChild(li); });
-    var nota = c.notas.filter(function (n) { return n.auto && n.texto.indexOf('Etapa: ' + c.etapa) >= 0; }).sort(function (a, b) { return b.fecha - a.fecha; })[0], desde = nota ? nota.fecha : va === 0 ? c.creado : 0;
-    $('v-momento').textContent = 'Paso ' + (va + 1) + ' de ' + pasos.length + ': ' + c.etapa + (desde ? ', desde hace ' + duracion(Date.now() - desde).replace('< 1 min', 'menos de 1 min') : '') + (c.estado === 'abierto' ? '' : ' · ' + ESTADOS[c.estado] + (c.motivo ? ': ' + c.motivo : ''));
+    var nota = c.notas.filter(function (n) { return n.auto && n.texto.indexOf('Etapa: ' + c.etapa) >= 0; }).sort(function (a, b) { return b.fecha - a.fecha; })[0], desde = nota ? nota.fecha : va === 0 ? c.empezo || c.creado : 0, compras = c.ventas || [], sola = compras.length < 2;
+    $('v-momento').textContent = (sola ? '' : 'Compra ' + c.vez + ' de ' + compras.length + ' · ') + 'Paso ' + (va + 1) + ' de ' + pasos.length + ': ' + c.etapa + (desde ? ', desde hace ' + duracion(Date.now() - desde).replace('< 1 min', 'menos de 1 min') : '') + (c.estado === 'abierto' ? '' : ' · ' + ESTADOS[c.estado] + (c.motivo ? ': ' + c.motivo : ''));
     var pago = pagoDeVenta(k);
     $('v-pago').className = pago[0];
     $('v-pago').textContent = '';
     con($('v-pago'), crear('b', '', pago[1]), crear('span', '', pago[2]));
     $('v-espera').textContent = '';
-    if (c.espera) con($('v-espera'), crear('span', '', 'Espera respuesta '), reloj(c.espera));
+    if (c.espera && (sola || c.vez === compras[0].vez)) con($('v-espera'), crear('span', '', 'Espera respuesta '), reloj(c.espera));
     $('v-datos').textContent = '';
     var ultimo = c.mensajes[c.mensajes.length - 1];
-    [['Entró', fecha(c.creado)], c.anuncio && ['Anuncio', c.anuncio], c.respuesta && ['Primera respuesta', duracion(c.respuesta)], ultimo && ['Último mensaje', (ultimo.entrante ? 'Cliente: ' : 'Nosotros: ') + (ultimo.texto || 'un archivo').slice(0, 160) + ' (' + fecha(ultimo.fecha) + ')']].filter(Boolean).forEach(function (x) { con($('v-datos'), crear('dt', '', x[0]), crear('dd', '', x[1])); });
+    [c.usuario && ['Usuario', c.usuario], c.genero && ['Es', GENEROS[c.genero]], c.red && ['Prefiere', REDES[c.red]], ['Entró', fecha(c.creado)], c.vez > 1 && ['Empezó esta compra', fecha(c.empezo)], c.anuncio && ['Anuncio', c.anuncio], c.respuesta && ['Primera respuesta', duracion(c.respuesta)], ultimo && ['Último mensaje', (ultimo.entrante ? 'Cliente: ' : 'Nosotros: ') + (ultimo.texto || 'un archivo').slice(0, 160) + ' (' + fecha(ultimo.fecha) + ')']].filter(Boolean).forEach(function (x) { con($('v-datos'), crear('dt', '', x[0]), crear('dd', '', x[1])); });
     $('v-etiquetas').textContent = '';
     con($('v-etiquetas'), etiquetas(c.etiquetas));
     $('v-resumen').textContent = resumenPagos(k);
@@ -828,7 +919,10 @@
     });
     ponerTareas($('v-ltareas'), $('v-etarea'), c.id, c.tareas, refrescarVenta);
     pintarNotas($('v-lnotas'), c.notas);
-    [['pagos', 'Pagos', k.pagos.length], ['tareas', 'Tareas', c.tareas.length], ['notas', 'Notas', c.notas.filter(function (n) { return !n.auto; }).length]].forEach(function (x) { $('v-pestanas').querySelector('[data-v=' + x[0] + ']').textContent = x[1] + (x[2] ? ' (' + x[2] + ')' : ''); });
+    ponerCompras($('v-lcompras'), c, c.vez, function (vez) { if (vez !== c.vez) abrirVenta(c.id, vez); });
+    $('v-otra').hidden = !!como || !compras.length;
+    $('v-eotra').textContent = '';
+    [['compras', 'Compras', sola ? 0 : compras.length], ['pagos', 'Pagos', k.pagos.length], ['tareas', 'Tareas', c.tareas.length], ['notas', 'Notas', c.notas.filter(function (n) { return !n.auto; }).length]].forEach(function (x) { $('v-pestanas').querySelector('[data-v=' + x[0] + ']').textContent = x[1] + (x[2] ? ' (' + x[2] + ')' : ''); });
     $('v-guardar').hidden = $('v-ftarea').hidden = $('v-fnota').hidden = !!como;
   }
   function llenarVenta() {
@@ -849,25 +943,32 @@
   $('v-chat').onclick = function () { $('d-venta').close(); irAlChat(venta.id); };
   $('v-info').onsubmit = function (ev) {
     ev.preventDefault();
-    var n = { id: venta.id, valor: Number($('v-c-valor').value) }, x = ventaPerdida();
-    ['nombre', 'telefono', 'correo', 'etapa', 'estado', 'asignado'].forEach(function (k) { n[k] = $('v-c-' + k).value; });
+    var n = { id: venta.id, vez: venta.vez, valor: Number($('v-c-valor').value) }, x = ventaPerdida();
+    ['etapa', 'estado', 'asignado'].forEach(function (k) { n[k] = $('v-c-' + k).value; });
+    ['nombre', 'telefono', 'correo'].forEach(function (k) { if ($('v-c-' + k).value !== (venta[k] || '')) n[k] = $('v-c-' + k).value; });
     n.motivo = x ? $('v-c-motivo').value : '';
     trabajar(ev.submitter, $('v-error'), function () {
       if (x && !n.motivo) return Promise.reject(new Error('Elige por qué se perdió.'));
       return pedir('POST', 'ficha', n).then(function (r) {
         $('d-venta').close();
         if (r.creada) avisar({ message: 'Se creó su tarjeta en ' + EMBUDOS[r.creada] + '.' });
-        return cargarEmbudo();
+        return trasVenta();
       });
     });
   };
+  // El popup también se abre desde el chat: se pone al día lo que haya detrás.
+  function trasVenta() { return !$('s-embudos').hidden ? cargarEmbudo() : abierta && abierta.id === venta.id ? Promise.all([abrir(venta.id), cargarLista()]) : null; }
+  $('v-otra').onclick = function () {
+    var id = venta.id;
+    nuevaCompra(this, $('v-eotra'), venta, function (r) { return abrirVenta(id, r.vez).then(trasVenta); });
+  };
   $('v-ftarea').onsubmit = function (ev) {
     ev.preventDefault();
-    trabajar(ev.submitter, $('v-etarea'), function () { return pedir('POST', 'tarea', { id: venta.id, texto: $('v-tarea').value, dia: dia(Number($('v-cuando').value)) }).then(function () { $('v-tarea').value = ''; contarUrgente(); return refrescarVenta(); }); });
+    trabajar(ev.submitter, $('v-etarea'), function () { return pedir('POST', 'tarea', { id: venta.id, vez: venta.vez, texto: $('v-tarea').value, dia: dia(Number($('v-cuando').value)) }).then(function () { $('v-tarea').value = ''; contarUrgente(); return refrescarVenta(); }); });
   };
   $('v-fnota').onsubmit = function (ev) {
     ev.preventDefault();
-    trabajar(ev.submitter, $('v-enota'), function () { return pedir('POST', 'nota', { id: venta.id, texto: $('v-nota').value }).then(function () { $('v-nota').value = ''; return refrescarVenta(); }); });
+    trabajar(ev.submitter, $('v-enota'), function () { return pedir('POST', 'nota', { id: venta.id, vez: venta.vez, texto: $('v-nota').value }).then(function () { $('v-nota').value = ''; return refrescarVenta(); }); });
   };
 
   var CAMPOS = ['nombre', 'op', 'tipo_pago', 'metodo', 'referencia', 'asesor', 'recibo'], MONTOS = ['valor', 'tasa', 'monto_bs', 'comision'];

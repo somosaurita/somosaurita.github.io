@@ -51,7 +51,7 @@ export async function ver(env, documento) {
     p.cliente && env.DB.prepare('SELECT conv_id FROM clientes WHERE tercero=?').bind(p.tercero).first(), env.DB.prepare('SELECT MIN(fecha) f FROM pos').first()]);
   const id = cruce?.conv_id || conocido?.conv_id;
   // Sin CRM se ven igual los pagos; solo falta la propuesta.
-  const chats = id || p.cliente ? await crm(env, 'chats', { id, nombre: p.tercero }).catch(() => null) : [];
+  const chats = id || p.cliente ? await crm(env, 'chats', { id, nombre: p.tercero, documento: cruce?.principal }).catch(() => null) : [];
   return { cruce, conocido: !!conocido && chats?.[0]?.id === conocido.conv_id, chats: chats || [], sinCrm: !chats, cliente: p.cliente, desde: desde.f,
     compras: p.cliente ? compras(pagos) : 0, pagos: p.cliente ? pagos.map(fuera) : [] };
 }
@@ -59,11 +59,11 @@ export async function ver(env, documento) {
 export const buscar = (env, q) => crm(env, 'chats', { buscar: String(q || '').slice(0, 80) });
 
 export async function cruzar(env, u, b) {
-  const p = await pagoDe(env, b.documento), conv = Number(b.chat), antes = await cruceDe(env, p);
+  const p = await pagoDe(env, b.documento), conv = Number(b.chat), compra = Number(b.compra) || 0, antes = await cruceDe(env, p);
   exigir(Number.isSafeInteger(conv) && conv > 0, 400, 'Elige el chat.');
   if (antes && antes.conv_id !== conv) await crm(env, 'descruzar', { documento: antes.principal, por: u.nombre, motivo: 'era de otro chat' });
   const otros = (await pagosDe(env, p)).filter((x) => x.documento !== p.documento && x.fecha <= p.fecha).slice(0, 80).map(fuera);
-  const c = await crm(env, 'cruzar', { conv, pago: fuera(p), otros, por: u.nombre }), ahora = Date.now();
+  const c = await crm(env, 'cruzar', { conv, compra, pago: fuera(p), otros, por: u.nombre }), ahora = Date.now();
   await env.DB.batch([
     ...(antes ? [env.DB.prepare('DELETE FROM cruces WHERE principal=?').bind(antes.principal)] : []),
     ...p.documentos.map((d) => env.DB.prepare('INSERT OR REPLACE INTO cruces (documento, principal, conv_id, chat, por, cuando) VALUES (?,?,?,?,?,?)').bind(d, p.documento, conv, c.nombre, u.nombre, ahora)),

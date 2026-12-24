@@ -10,12 +10,16 @@ export function queEs(adjunto) {
 export async function guardarMensaje(env, canal, m) {
   const ahora = Date.now();
   const fecha = m.fecha || ahora;
-  const nueva = await env.DB.prepare("INSERT OR IGNORE INTO conversaciones (canal_id, ext_id, nombre, etapa, anuncio, creado, ultimo, cambio) VALUES (?,?,?,'Lead entrante',?,?,?,?)")
-    .bind(canal.id, m.contacto, m.nombre || '', m.anuncio || '', fecha, fecha, ahora).run();
-  if (nueva.meta.changes && canal.atiende) await repartir(env, canal, m.contacto);
-  const conv = await env.DB.prepare('SELECT id, nombre FROM conversaciones WHERE canal_id=? AND ext_id=?').bind(canal.id, m.contacto).first();
-  const r = await env.DB.prepare('INSERT OR IGNORE INTO mensajes (conv_id, ext_id, entrante, texto, adjunto, autor, fecha) VALUES (?,?,?,?,?,?,?)')
-    .bind(conv.id, m.id, m.entrante ? 1 : 0, m.texto || '', m.adjunto || '', m.autor || '', fecha).run();
+  // El cliente que sigue por WhatsApp habla en el mismo chat donde empezó.
+  const ruta = await env.DB.prepare('SELECT id, conv_id FROM rutas WHERE canal_id=? AND ext_id=?').bind(canal.id, m.contacto).first();
+  if (!ruta) {
+    const nueva = await env.DB.prepare("INSERT OR IGNORE INTO conversaciones (canal_id, ext_id, nombre, etapa, anuncio, creado, ultimo, cambio) VALUES (?,?,?,'Lead entrante',?,?,?,?)")
+      .bind(canal.id, m.contacto, m.nombre || '', m.anuncio || '', fecha, fecha, ahora).run();
+    if (nueva.meta.changes && canal.atiende) await repartir(env, canal, m.contacto);
+  }
+  const conv = ruta ? { id: ruta.conv_id, nombre: 'ya' } : await env.DB.prepare('SELECT id, nombre FROM conversaciones WHERE canal_id=? AND ext_id=?').bind(canal.id, m.contacto).first();
+  const r = await env.DB.prepare('INSERT OR IGNORE INTO mensajes (conv_id, ext_id, entrante, texto, adjunto, autor, fecha, via) VALUES (?,?,?,?,?,?,?,?)')
+    .bind(conv.id, m.id, m.entrante ? 1 : 0, m.texto || '', m.adjunto || '', m.autor || '', fecha, ruta ? ruta.id : 0).run();
   if (r.meta.changes) {
     // Antes de borrar la espera, queda cuánto esperó el cliente por esta respuesta.
     if (!m.entrante) await env.DB.prepare('INSERT INTO respuestas (conv_id, fecha, tardo) SELECT id, ?1, ?1-espera FROM conversaciones WHERE id=?2 AND espera>0 AND espera<?1').bind(fecha, conv.id).run();
@@ -57,15 +61,15 @@ export async function guardarHistoria(env, canal, lista) {
   }
   for (const c of chats.values()) if (c.ultimo < ahora - 7 * 86400000) c.espera = c.sinLeer = 0;
   const a = await env.DB.prepare(`INSERT INTO conversaciones (canal_id, ext_id, nombre, telefono, asignado, etapa, creado, ultimo, ultimo_texto, espera, sin_leer, cambio)
-      SELECT ?1, value->>'contacto', value->>'nombre', value->>'telefono', ?4, 'Lead entrante', value->>'creado', value->>'ultimo', value->>'texto', value->>'espera', value->>'sinLeer', ?3 FROM json_each(?2) WHERE true
+      SELECT ?1, value->>'contacto', value->>'nombre', value->>'telefono', ?4, 'Lead entrante', value->>'creado', value->>'ultimo', value->>'texto', value->>'espera', value->>'sinLeer', ?3 FROM json_each(?2) WHERE NOT EXISTS (SELECT 1 FROM rutas r WHERE r.canal_id=?1 AND r.ext_id=value->>'contacto')
       ON CONFLICT (canal_id, ext_id) DO UPDATE SET creado = CASE WHEN creado < 1100000000000 THEN excluded.creado ELSE MIN(creado, excluded.creado) END, cambio = excluded.cambio,
         ultimo_texto = CASE WHEN excluded.ultimo > ultimo THEN excluded.ultimo_texto ELSE ultimo_texto END,
         espera = CASE WHEN excluded.ultimo > ultimo THEN excluded.espera ELSE espera END,
         sin_leer = CASE WHEN excluded.ultimo > ultimo THEN excluded.sin_leer ELSE sin_leer END, ultimo = MAX(ultimo, excluded.ultimo)`)
     .bind(canal.id, JSON.stringify([...chats.values()]), ahora, /^[^,]+$/.test(canal.atiende) ? canal.atiende : '').run();
-  const b = await env.DB.prepare(`INSERT INTO mensajes (conv_id, ext_id, entrante, texto, adjunto, fecha)
-      SELECT v.id, j.value->>'id', j.value->>'entrante', IFNULL(j.value->>'texto',''), j.value->>'adjunto', j.value->>'fecha'
-      FROM json_each(?2) j CROSS JOIN conversaciones v ON v.canal_id=?1 AND v.ext_id=j.value->>'contacto' WHERE true
+  const b = await env.DB.prepare(`INSERT INTO mensajes (conv_id, ext_id, entrante, texto, adjunto, fecha, via)
+      SELECT IFNULL(r.conv_id,v.id), j.value->>'id', j.value->>'entrante', IFNULL(j.value->>'texto',''), j.value->>'adjunto', j.value->>'fecha', IFNULL(r.id,0)
+      FROM json_each(?2) j LEFT JOIN rutas r ON r.canal_id=?1 AND r.ext_id=j.value->>'contacto' LEFT JOIN conversaciones v ON v.canal_id=?1 AND v.ext_id=j.value->>'contacto' WHERE IFNULL(r.conv_id,v.id)>0
       ON CONFLICT (conv_id, ext_id) DO UPDATE SET adjunto=excluded.adjunto, texto=CASE WHEN texto='' THEN excluded.texto ELSE texto END
         WHERE (adjunto='telefono' AND excluded.adjunto<>'telefono') OR (?3 AND adjunto LIKE 'nota:%' AND excluded.adjunto NOT LIKE 'nota:%')`)
     .bind(canal.id, JSON.stringify(lista), canal.tipo === 'whatsapp' ? 1 : 0).run();
@@ -75,7 +79,7 @@ export async function guardarHistoria(env, canal, lista) {
 /** Cuántos de estos mensajes no estaban en el CRM, y cuántos de ellos llegaron con la cuenta ya conectada. */
 export async function contarFaltan(env, canal, lista) {
   const l = (await env.DB.prepare(`SELECT j.value->>'fecha' AS f, j.value->>'entrante' AS e FROM json_each(?2) j
-      LEFT JOIN conversaciones v ON v.canal_id=?1 AND v.ext_id=j.value->>'contacto' LEFT JOIN mensajes m ON m.conv_id=v.id AND m.ext_id=j.value->>'id' WHERE m.id IS NULL`)
+      LEFT JOIN conversaciones v ON v.canal_id=?1 AND v.ext_id=j.value->>'contacto' LEFT JOIN rutas r ON r.canal_id=?1 AND r.ext_id=j.value->>'contacto' LEFT JOIN mensajes m ON m.conv_id=IFNULL(r.conv_id,v.id) AND m.ext_id=j.value->>'id' WHERE m.id IS NULL`)
     .bind(canal.id, JSON.stringify(lista)).all()).results, d = l.filter((x) => x.f > canal.creado);
   return { vistos: lista.length, despues: lista.filter((x) => x.fecha > canal.creado).length, faltaban: d.length, delCliente: d.filter((x) => Number(x.e)).length, viejos: l.length - d.length };
 }
@@ -98,11 +102,12 @@ async function repartir(env, canal, contacto) {
   await env.DB.prepare('UPDATE conversaciones SET asignado=? WHERE canal_id=? AND ext_id=?').bind(lista[(turno - 1) % lista.length], canal.id, contacto).run();
 }
 
-export const anotar = (env, de, ref, autor, texto, auto = 0) =>
-  env.DB.prepare('INSERT INTO notas (de, ref, autor, texto, auto, fecha) VALUES (?,?,?,?,?,?)').bind(de, ref, autor, texto, auto, Date.now()).run();
+/** Sin número de compra, la nota de un cliente queda en la más nueva. */
+export const anotar = (env, de, ref, autor, texto, auto = 0, vez = 0) =>
+  env.DB.prepare("INSERT INTO notas (de, ref, autor, texto, auto, fecha, vez) VALUES (?1,?2,?3,?4,?5,?6, CASE WHEN ?7>0 THEN ?7 WHEN ?1='lead' THEN IFNULL((SELECT vez FROM conversaciones WHERE id=?2),1) ELSE 1 END)").bind(de, ref, autor, texto, auto, Date.now(), vez).run();
 
-export const notasDe = async (env, de, ref) =>
-  (await env.DB.prepare('SELECT autor, texto, auto, fecha FROM notas WHERE de=? AND ref=? ORDER BY fecha DESC, id DESC LIMIT 60').bind(de, ref).all()).results;
+export const notasDe = async (env, de, ref, vez = 0) =>
+  (await env.DB.prepare('SELECT autor, texto, auto, fecha FROM notas WHERE de=?1 AND ref=?2 AND (?3=0 OR vez=?3) ORDER BY fecha DESC, id DESC LIMIT 60').bind(de, ref, vez).all()).results;
 
 export const canalPor = (env, tipo, ext) =>
   env.DB.prepare('SELECT * FROM canales WHERE tipo=? AND ext_id=? AND activo=1').bind(tipo, String(ext)).first();

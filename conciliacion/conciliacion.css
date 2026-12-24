@@ -126,6 +126,7 @@ dialog form{display:grid;gap:14px}
 #x-chats{display:grid;gap:6px}
 .opcion{display:flex;align-items:center;gap:12px;margin:0;padding:10px 14px;border-radius:13px;background:var(--papel);font-size:14px;cursor:pointer}
 .opcion:has(:checked){outline:2px solid var(--tinta)}
+#x-compras{display:block;margin:10px 0 0}#x-compras .opcion{margin-top:6px}
 .opcion b,.opcion small,#x-historial li b,#x-historial li small{display:block}
 .opcion small,#x-historial small{font-weight:400;color:var(--suave)}
 .botones{display:flex;flex-wrap:wrap;gap:8px}

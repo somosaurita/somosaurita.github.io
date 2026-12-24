@@ -124,6 +124,16 @@ td button.enlace{min-height:0;padding:0;font-weight:600;text-align:left}
 .msg.mio{align-self:flex-end;background:#d9e6fd}
 .msg small{display:block;margin-top:3px;font-size:11.5px;color:#4a5567}
 .msg a{color:inherit;font-weight:600}
+#c-wa{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 14px;border-bottom:1px solid var(--linea);background:#fff;font-size:13px}
+#c-wa[hidden],#por[hidden]{display:none}
+#c-wa select{width:auto;max-width:100%}
+#c-wa p{flex-basis:100%;margin:0}
+#c-wa p:empty{display:none}
+#por{align-items:center;gap:8px;margin-bottom:8px;font-size:13px}
+#por label{margin:0;white-space:nowrap}
+#por select{min-width:0;flex:1}
+#v-lcompras{margin-top:12px}
+#p-otros button{display:block;margin-top:6px}
 #c-cobro{flex:none;max-height:45%;overflow:auto;border-bottom:1px solid var(--linea);background:#fff;font-size:13px}
 #c-cobro summary{padding:9px 14px;font-weight:600;cursor:pointer}
 #c-cobro.bien{background:#e6f4ea}
@@ -230,7 +240,8 @@ dialog .principal{margin-left:auto}
 #v-pestanas button:hover{background:var(--fondo)}
 #v-pestanas button[aria-selected=true]{background:var(--azul2);color:var(--azul)}
 #v-paneles{flex:1;min-width:0;overflow:auto;padding:6px 18px 18px}
-#v-tarjetas .op{cursor:pointer}
+#v-tarjetas .op,#v-lcompras .op,#p-compras .op{cursor:pointer}
+.op[aria-current]{border-color:var(--azul)}
 #v-guardar{position:sticky;bottom:-18px;padding:12px 0;background:#fff}
 #v-ltareas .plano{min-height:32px;font-size:12.5px}
 #v-tareas .nota-nueva,#v-notas .nota-nueva{margin-top:10px}

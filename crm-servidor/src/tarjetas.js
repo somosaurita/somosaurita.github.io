@@ -32,8 +32,8 @@ export async function abrir(env, u, p) {
   return { ...t, comprobante: c ? c.imagen : '', repetidos: igual, notas: await notasDe(env, 'tarjeta', t.id) };
 }
 
-const insertar = async (env, t) => (await env.DB.prepare(`INSERT INTO tarjetas (marca, embudo, etapa, conv_id, nombre, op, tipo_pago, metodo, referencia, asesor, recibo, valor, tasa, monto_bs, comision, creado, cambio)
-  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(t.marca, t.embudo, t.etapa, t.conv_id || null, ...TEXTOS.map((k) => t[k] || ''), ...MONTOS.map((k) => t[k] || 0), Date.now(), Date.now()).run()).meta.last_row_id;
+const insertar = async (env, t) => (await env.DB.prepare(`INSERT INTO tarjetas (marca, embudo, etapa, conv_id, nombre, op, tipo_pago, metodo, referencia, asesor, recibo, valor, tasa, monto_bs, comision, creado, cambio, vez)
+  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(t.marca, t.embudo, t.etapa, t.conv_id || null, ...TEXTOS.map((k) => t[k] || ''), ...MONTOS.map((k) => t[k] || 0), Date.now(), Date.now(), t.vez || 1).run()).meta.last_row_id;
 
 export async function guardar(env, u, p, b) {
   const antes = b.id ? await buscar(env, u, b.id) : null;
@@ -60,12 +60,12 @@ export async function guardar(env, u, p, b) {
   return { id };
 }
 
-/** Crea la tarjeta que sigue a una venta, una sola vez por cliente mientras la anterior no haya terminado. */
+/** Crea la tarjeta que sigue a una venta, una sola vez por compra mientras la anterior no haya terminado. */
 export async function nacer(env, u, embudo, c) {
   const fin = EMBUDOS[embudo].at(-1);
-  if (await env.DB.prepare('SELECT id FROM tarjetas WHERE conv_id=? AND embudo=? AND activa=1 AND etapa<>?').bind(c.id, embudo, fin).first()) return '';
+  if (await env.DB.prepare('SELECT id FROM tarjetas WHERE conv_id=? AND vez=? AND embudo=? AND activa=1 AND etapa<>?').bind(c.id, c.vez, embudo, fin).first()) return '';
   const quien = c.asignado && (await env.DB.prepare('SELECT nombre FROM personas WHERE usuario=?').bind(c.asignado).first());
-  const id = await insertar(env, { marca: c.marca, embudo, etapa: embudo === 'pagos' ? 'Por confirmar' : 'Terminado', conv_id: c.id, nombre: c.nombre || 'Cliente sin nombre', valor: c.valor, asesor: quien ? quien.nombre : '' });
+  const id = await insertar(env, { marca: c.marca, embudo, etapa: embudo === 'pagos' ? 'Por confirmar' : 'Terminado', conv_id: c.id, vez: c.vez, nombre: c.nombre || 'Cliente sin nombre', valor: c.valor, asesor: quien ? quien.nombre : '' });
   await anotar(env, 'tarjeta', id, u.nombre, 'Nació de la venta', 1);
   return embudo;
 }
