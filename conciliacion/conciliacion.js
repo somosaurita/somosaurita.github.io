@@ -227,7 +227,7 @@
         p.hidden = false; p.textContent = hay ? 'También hay en otros meses.' : 'No es de este mes.';
         var meses = {}; esta.forEach(function (x) { (meses[x.fecha.slice(0, 7)] = meses[x.fecha.slice(0, 7)] || []).push(x); });
         Object.keys(meses).sort().reverse().forEach(function (k) {
-          var l = meses[k], x = l[0], b = el('button', l.length > 1 ? 'Ver ' + l.length + ' de ' + new Date(k + '-15T12:00').toLocaleDateString('es', { month: 'long', year: 'numeric' }) : 'Ver ' + x.documento + ', del ' + dia(x.fecha), 'principal'); b.type = 'button';
+          var l = meses[k], x = l[0], b = el('button', l.length > 1 ? 'Ver ' + l.length + ' movimientos de ' + new Date(k + '-15T12:00').toLocaleDateString('es', { month: 'long', year: 'numeric' }) : 'Ver ' + x.documento + ', del ' + dia(x.fecha), 'principal'); b.type = 'button';
           b.onclick = function () { $('mes').value = x.fecha.slice(0, 7); $('caja').value = $('tipo').value = tarea = ''; vista = 'todo'; traer(true); };
           p.append(el('br'), b);
         });
