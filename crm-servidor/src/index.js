@@ -77,6 +77,15 @@ async function tieneGestion(env, u) {
   return !!x.si;
 }
 
+// Cuánto lleva el cliente esperando respuesta, en minutos: desde y hasta.
+const TIEMPOS = { menos15: [0, 15], de15a60: [15, 60], de1a24h: [60, 1440], de1a7d: [1440, 10080], mas7d: [10080, 0] };
+const ORDENES = { nuevos: ['v.ultimo', 'DESC'], viejos: ['v.ultimo', 'ASC'], espera: ['v.espera', 'ASC'] };
+/** La prioridad sale sola. Alta: espera respuesta y ya está por comprar, o lleva entre 1 hora y 7 días esperando. Media: los demás que esperan y las ventas por cerrar. Baja: el resto. */
+const prioridad = (o) => {
+  const cierre = `(${o}.estado='abierto' AND ${o}.etapa IN ('Cotización entregada','Datos de envío y orden','Pendiente de pago','Pago reportado'))`, espera = o === 'v' ? 'v.espera' : '0', ahora = Date.now();
+  return `CASE WHEN ${espera}>0 AND (${cierre} OR (${espera}<=${ahora - 3600000} AND ${espera}>${ahora - 7 * 86400000})) THEN 'alta' WHEN ${espera}>0 OR ${cierre} THEN 'media' ELSE 'baja' END`;
+};
+
 /** Una cuenta la maneja un administrador o quien la conectó. */
 async function buscarCanal(env, u, cual, valor) {
   const c = await env.DB.prepare(`SELECT * FROM canales WHERE ${cual}=? AND activo=1`).bind(valor).first();
@@ -137,11 +146,20 @@ const RUTAS = {
     if (p.get('etiqueta')) { filtros.push('EXISTS (SELECT 1 FROM json_each(v.etiquetas) WHERE value=?)'); v.push(p.get('etiqueta')); }
     if (p.get('sinleer')) filtros.push('v.sin_leer>0');
     if (p.get('espera')) filtros.push('v.espera>0');
+    const tiempo = Object.hasOwn(TIEMPOS, p.get('tiempo') || '') && TIEMPOS[p.get('tiempo')], [campo, sentido] = ORDENES[Object.hasOwn(ORDENES, p.get('orden') || '') ? p.get('orden') : 'nuevos'];
+    if (tiempo) {
+      filtros.push(o === 'v' ? 'v.espera>0 AND v.espera<=?' : '0=?'); v.push(Date.now() - tiempo[0] * 60000);
+      if (tiempo[1]) { filtros.push('v.espera>?'); v.push(Date.now() - tiempo[1] * 60000); }
+    }
+    if (p.get('prioridad')) { filtros.push(prioridad(o) + '=?'); v.push(p.get('prioridad')); }
+    if (campo === 'v.espera') filtros.push('v.espera>0');
+    // Un chat con etiqueta y sin mensajes no tiene fecha: no es el más viejo.
+    if (p.get('orden') === 'viejos') filtros.push('v.ultimo>1100000000000');
     const b = (p.get('buscar') || '').toLowerCase();
     if (b) { filtros.push('(instr(lower(v.nombre),?)>0 OR instr(lower(v.ultimo_texto),?)>0)'); v.push(b, b); }
-    if (Number(p.get('antes'))) { filtros.push('v.ultimo<?'); v.push(Number(p.get('antes'))); }
-    return (await env.DB.prepare(`SELECT v.id, v.nombre, v.etiquetas, ${o}.vez, ${o}.etapa, v.asignado, ${o === 'v' ? 'v.sin_leer' : '0 AS sin_leer'}, v.ultimo, v.ultimo_texto, v.creado, ${o}.valor, v.anuncio, ${o}.estado, v.telefono, ${o === 'v' ? 'v.espera' : '0 AS espera'}, ${o}.motivo, c.tipo, c.marca, c.nombre AS canal
-      FROM ${o === 'v' ? 'conversaciones v' : 'ventas o CROSS JOIN conversaciones v ON v.id=o.conv_id'} CROSS JOIN canales c ON c.id=v.canal_id WHERE ${filtros.join(' AND ')} ORDER BY v.ultimo DESC LIMIT ${p.get('muchas') ? 300 : 50}`).bind(...v).all()).results;
+    if (Number(p.get('antes'))) { filtros.push(campo + (sentido === 'ASC' ? '>?' : '<?')); v.push(Number(p.get('antes'))); }
+    return (await env.DB.prepare(`SELECT v.id, v.nombre, v.etiquetas, ${o}.vez, ${o}.etapa, v.asignado, ${o === 'v' ? 'v.sin_leer' : '0 AS sin_leer'}, v.ultimo, v.ultimo_texto, v.creado, ${o}.valor, v.anuncio, ${o}.estado, v.telefono, ${o === 'v' ? 'v.espera' : '0 AS espera'}, ${o}.motivo, ${prioridad(o)} AS prioridad, c.tipo, c.marca, c.nombre AS canal
+      FROM ${o === 'v' ? 'conversaciones v' : 'ventas o CROSS JOIN conversaciones v ON v.id=o.conv_id'} CROSS JOIN canales c ON c.id=v.canal_id WHERE ${filtros.join(' AND ')} ORDER BY ${campo} ${sentido} LIMIT ${p.get('muchas') ? 300 : 50}`).bind(...v).all()).results;
     };
     return (await Promise.all([pedir('v'), p.get('todas') ? pedir('o') : []])).flat().map((c) => ({ ...c, etiquetas: JSON.parse(c.etiquetas) }));
   },

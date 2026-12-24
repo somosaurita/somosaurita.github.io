@@ -647,6 +647,26 @@ try {
   /* el día que se acaba el cupo gratis: la base lee, pero no guarda nada */
   const lleno = ['sesiones', 'personas', 'conversaciones', 'mensajes', 'canales'].flatMap((t) => ['INSERT', 'UPDATE'].map((o) => [`lleno_${t}_${o}`, o, t]));
 
+  /* filtros de la lista: más viejos, tiempo sin responder y prioridad */
+  {
+    const l = async (q, k = delJefe) => (await api(k, 'GET', 'conversaciones?muchas=1' + q)).j, H = 3600000, va = (x, f) => x.every((c, i) => !i || f(x[i - 1], c));
+    const nuevos = await l(''), viejos = await l('&orden=viejos');
+    ok(viejos.length > 1 && va(viejos, (a, b) => a.ultimo <= b.ultimo) && va(nuevos, (a, b) => a.ultimo >= b.ultimo) && (await l('&orden=viejos&antes=' + viejos[0].ultimo)).every((c) => c.ultimo > viejos[0].ultimo), 'ordena de los más viejos y sigue desde ahí');
+    // Un chat por caso: horas esperando, etapa, en qué tiempo cae y su prioridad. Todo en una sola orden a la base, que es lo lento.
+    const casos = [[0.1, 'Lead entrante', 'menos15', 'media'], [0.5, 'Lead entrante', 'de15a60', 'media'], [5, 'Lead entrante', 'de1a24h', 'alta'], [72, 'Lead entrante', 'de1a7d', 'alta'], [400, 'Lead entrante', 'mas7d', 'media'],
+      [0.1, 'Pendiente de pago', 'menos15', 'alta'], [0, 'Pendiente de pago', '', 'media'], [0, 'Lead entrante', '', 'baja']];
+    const con = nuevos.slice(0, casos.length), pon = (f) => sql(con.map((c, i) => { const [e, x, s] = f(c, i); return `UPDATE conversaciones SET espera=${e}, etapa='${x}', estado='${s}' WHERE id=${c.id};`; }).join('\n'));
+    pon((c, i) => [casos[i][0] ? Math.round(Date.now() - casos[i][0] * H) : 0, casos[i][1], 'abierto']);
+    const donde = async (filtro, l0) => { const r = con.map(() => []); for (const x of l0) { const ids = (await l('&' + filtro + '=' + x)).map((c) => c.id); con.forEach((c, i) => ids.includes(c.id) && r[i].push(x)); } return r.map((x) => x.join()); };
+    const t = await donde('tiempo', ['menos15', 'de15a60', 'de1a24h', 'de1a7d', 'mas7d']), pr = await donde('prioridad', ['alta', 'media', 'baja']);
+    ok(con.length === casos.length && t.every((x, i) => x === casos[i][2]), 'cada espera cae en un solo tiempo sin responder (' + t + ')');
+    ok(pr.every((x, i) => x === casos[i][3]), 'la prioridad sale de la etapa y la espera (' + pr + ')');
+    const e = await l('&orden=espera');
+    ok(e.length >= 6 && va(e, (a, b) => a.espera <= b.espera) && e.every((c) => c.espera > 0), 'primero quien lleva más tiempo esperando');
+    ok((await l('&orden=__proto__&tiempo=constructor')).length === nuevos.length && (await l('&orden=viejos&marca=aura', deIta)).length === 0, 'un filtro inventado no rompe la lista, y ninguno abre la otra marca');
+    pon((c) => [c.espera, c.etapa, c.estado]);
+  }
+
   /* seguimiento: lo que espera, tareas, por retomar, motivos, reporte y avisos */
   {
     const D = 86400000, dia = (n) => new Date(Date.now() - 14400000 + n * D).toISOString().slice(0, 10), hoy = async (k, q = '') => (await api(k, 'GET', 'hoy?marca=aura' + q)).j;
