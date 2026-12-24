@@ -82,8 +82,10 @@
           <h1>Conversaciones</h1>
           <div id="vistas" class="pastillas" role="group" aria-label="Cuáles ver"></div>
           <div class="fila"><select id="f-canal" aria-label="Cuenta o número"></select><select id="f-etapa" aria-label="Etapa"></select></div>
-          <select id="f-etiqueta" aria-label="Etiqueta de WhatsApp" hidden></select>
+          <div class="fila"><select id="f-orden" aria-label="Orden"></select><select id="f-tiempo" aria-label="Tiempo sin responder"></select></div>
+          <div class="fila"><select id="f-prioridad" aria-label="Prioridad" title="Alta: espera respuesta y está por comprar, o lleva más de 1 hora esperando. Media: los demás que esperan y las ventas por cerrar. Baja: el resto."></select><select id="f-etiqueta" aria-label="Etiqueta de WhatsApp" hidden></select></div>
           <input id="buscar" type="search" placeholder="Buscar cliente o mensaje" aria-label="Buscar">
+          <button id="f-quitar" class="plano" hidden>Quitar filtros</button>
         </header>
         <div id="conversaciones"></div>
         <button id="mas" class="plano" hidden>Ver más</button>

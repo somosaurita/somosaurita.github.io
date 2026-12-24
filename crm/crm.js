@@ -19,6 +19,10 @@
   var EMBUDOS = { ventas: 'Ventas', pagos: 'Cruce de pagos', logistica: 'Logística' };
   var ESTADOS = { abierto: 'Abierto', ganado: 'Ganado', perdido: 'Perdido', abandonado: 'Abandonado' };
   var VISTAS = [['', 'Todo'], ['sinleer', 'No leído'], ['espera', 'Por responder'], ['mias', 'Míos']];
+  var ORDENES = [['', 'Más recientes'], ['viejos', 'Más viejos'], ['espera', 'Más espera']];
+  var TIEMPOS = [['', 'Sin responder'], ['menos15', 'Menos de 15 min'], ['de15a60', '15 min a 1 hora'], ['de1a24h', '1 a 24 horas'], ['de1a7d', '1 a 7 días'], ['mas7d', 'Más de 7 días']];
+  var PRIORIDADES = [['', 'Prioridad'], ['alta', 'Prioridad alta'], ['media', 'Prioridad media'], ['baja', 'Prioridad baja']];
+  var FILTROS = ['canal', 'etapa', 'orden', 'tiempo', 'prioridad', 'etiqueta'];
   var SECCIONES = [
     ['hoy', 'Hoy', 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3.500 2', 'Hoy'],
     ['tablero', 'Tablero', 'M4 4h7v7H4zM13 4h7v4h-7zM13 11h7v9h-7zM4 14h7v6H4z', 'Tablero'],
@@ -368,7 +372,9 @@
     $('f-etiqueta').hidden = !e.length;
   }
   function cargarLista(antes) {
-    var mio = ++turno, q = { marca: marca, canal: $('f-canal').value, etapa: $('f-etapa').value, etiqueta: $('f-etiqueta').value, buscar: $('buscar').value.trim(), antes: antes || '' };
+    var mio = ++turno, q = { marca: marca, buscar: $('buscar').value.trim(), antes: antes || '' };
+    FILTROS.forEach(function (f) { q[f] = $('f-' + f).value; });
+    $('f-quitar').hidden = !vista && !q.buscar && !FILTROS.some(function (f) { return q[f]; });
     if (vista === 'mias') q.asignado = yo.usuario; else if (vista) q[vista] = 1;
     return pedir('GET', 'conversaciones?' + new URLSearchParams(q)).then(function (r) {
       if (mio !== turno) return;
@@ -385,7 +391,7 @@
       var b = crear('button', 'conv' + (c.sin_leer ? ' nueva' : '')), nombre = c.nombre || 'Cliente sin nombre';
       con(b, cara(nombre), crear('b', '', nombre), reloj(c.espera) || crear('time', '', hora(c.ultimo)),
         crear('span', 'ultimo', c.ultimo_texto), c.sin_leer ? crear('span', 'globo', c.sin_leer) : crear('span'),
-        crear('span', 'canal', [origen(c), c.etapa, c.asignado ? nombreDe(c.asignado) : 'Sin asignar'].join(' · ')), etiquetas(c.etiquetas));
+        crear('span', 'canal', [c.prioridad === 'alta' && 'Prioridad alta', origen(c), c.etapa, c.asignado ? nombreDe(c.asignado) : 'Sin asignar'].filter(Boolean).join(' · ')), etiquetas(c.etiquetas));
       b.setAttribute('aria-current', !!abierta && abierta.id === c.id);
       b.onclick = function () { abrir(c.id); };
       caja.appendChild(b);
@@ -746,8 +752,17 @@
   $('ver-ficha').onclick = function () { $('ficha').hidden = !$('ficha').hidden; };
   $('cerrar-ficha').onclick = function () { $('ficha').hidden = true; };
   $('volver').onclick = function () { cerrarChat(); pintarLista(); };
-  $('f-canal').onchange = $('f-etapa').onchange = $('f-etiqueta').onchange = function () { cargarLista().catch(avisar); };
-  $('mas').onclick = function () { cargarLista(lista[lista.length - 1].ultimo).catch(avisar); };
+  opciones($('f-orden'), ORDENES);
+  opciones($('f-tiempo'), TIEMPOS);
+  opciones($('f-prioridad'), PRIORIDADES);
+  FILTROS.forEach(function (f) { $('f-' + f).onchange = function () { $('conversaciones').scrollTop = 0; cargarLista().catch(avisar); }; });
+  $('f-quitar').onclick = function () {
+    FILTROS.forEach(function (f) { $('f-' + f).value = ''; });
+    $('buscar').value = vista = '';
+    pintarFiltros();
+    cargarLista().catch(avisar);
+  };
+  $('mas').onclick = function () { cargarLista(lista[lista.length - 1][$('f-orden').value === 'espera' ? 'espera' : 'ultimo']).catch(avisar); };
   function alEscribir(campo, tarea) {
     var espera;
     campo.oninput = function () { clearTimeout(espera); espera = setTimeout(function () { tarea().catch(avisar); }, 350); };
