@@ -396,6 +396,7 @@
       if (otra) { $('texto').value = borrador = ''; $('e-enviar').textContent = $('n-ia').textContent = ''; ponerFoto(null); pintarFicha(); if (innerWidth > 1180) $('ficha').hidden = false; }
       pintarNotas($('p-notas'), c.notas);
       pintarTareas(c.tareas);
+      pintarCobro();
       pintarChat(otra);
       traerArchivos(c);
       document.body.classList.add('con-chat');
@@ -446,7 +447,26 @@
     else imagen(function () { caja.textContent = ''; reproductor('video', perdido); }); // Meta no siempre dice qué es: se prueba
     return caja;
   }
+  function plata(c, signo) { return signo + new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(c / 100); }
+  function confirmado(p) { return ['Pago confirmado', p.bs ? plata(p.bs, 'Bs ') : plata(p.usd, '$'), p.referencia && 'ref. ' + p.referencia, p.por + ', ' + fecha(p.confirmado)].filter(Boolean).join(' · '); }
+  /* Lo que Conciliación ya cruzó con este chat. Solo lo ve el equipo. */
+  function pintarCobro() {
+    var k = abierta.cobro, d = $('c-cobro'), o = k && k.oportunidades, s = d.children[0], ul = d.children[2];
+    d.hidden = !k;
+    if (!k) return;
+    if (d.dataset.chat !== String(abierta.id)) { d.open = false; d.dataset.chat = abierta.id; }
+    var ya = k.pagos.filter(function (p) { return p.confirmado; }).sort(function (a, b) { return b.confirmado - a.confirmado; })[0];
+    d.className = ya ? 'bien' : k.porConfirmar ? 'espera' : '';
+    s.textContent = ya ? confirmado(ya) : k.porConfirmar ? 'Pago por confirmar en Conciliación' : 'Pagos y oportunidades';
+    d.children[1].textContent = [k.pagos.length ? 'Compró ' + o.compras + (o.compras === 1 ? ' vez' : ' veces') : 'Sin pagos cruzados todavía', o.abierta ? '1 oportunidad abierta (' + o.abierta + ')' : 'ninguna abierta', o.perdidas ? o.perdidas + (o.perdidas === 1 ? ' perdida' : ' perdidas') : 'ninguna perdida'].join(' · ');
+    ul.textContent = '';
+    k.pagos.forEach(function (p) {
+      var a = con(crear('span'), crear('b', '', p.fecha.split('-').reverse().join('/')), crear('small', '', [p.factura, p.referencia && 'ref. ' + p.referencia, p.confirmado ? 'Confirmado' : ''].filter(Boolean).join(' · ')));
+      ul.appendChild(con(crear('li'), a, con(crear('span', 'num'), crear('b', '', p.bs ? plata(p.bs, 'Bs ') : plata(p.usd, '$')), p.bs ? crear('small', '', plata(p.usd, '$')) : null)));
+    });
+  }
   function globo(m, alCargar) {
+    if (m.pago) return con(crear('div', 'suceso'), crear('b', '', confirmado(m.pago)), crear('small', '', 'Solo lo ve el equipo'));
     var g = crear('div', 'msg' + (m.entrante ? '' : ' mio'));
     (m.archivos || []).forEach(function (x) { g.appendChild(pieza(x, alCargar)); });
     if (m.texto) g.appendChild(crear('span', '', m.texto));
@@ -473,10 +493,12 @@
     $('c-atendido').hidden = !r || !!como;
     // Solo se cambia lo que cambió: volver a dibujar todo cortaría el audio o el video que se esté reproduciendo.
     if (caja.dataset.chat !== String(abierta.id)) { caja.textContent = ''; caja.dataset.chat = abierta.id; }
-    var hay = {};
-    abierta.mensajes.forEach(function (m) { hay[m.id] = 1; });
+    // El pago confirmado se ve en su momento de la conversación.
+    var hay = {}, linea = abierta.mensajes.concat(((abierta.cobro || {}).pagos || []).filter(function (p) { return p.confirmado && (!abierta.mensajes.length || p.confirmado >= abierta.mensajes[0].fecha); })
+      .map(function (p) { return { id: 'pago ' + p.documento, fecha: p.confirmado, pago: p }; })).sort(function (a, b) { return a.fecha - b.fecha; });
+    linea.forEach(function (m) { hay[m.id] = 1; });
     [].slice.call(caja.children).forEach(function (g) { if (!hay[g.dataset.id]) g.remove(); });
-    abierta.mensajes.forEach(function (m, i) {
+    linea.forEach(function (m, i) {
       var huella = JSON.stringify(m), g = caja.children[i];
       if (g && g.huella === huella) return;
       var nuevo = globo(m, function () { if (abajo) caja.scrollTop = caja.scrollHeight; });

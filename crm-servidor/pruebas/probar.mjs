@@ -684,6 +684,13 @@ try {
   }
 
   const igV = (await api(deAura, 'GET', 'conversaciones?tipo=instagram')).j[0];
+  /* lo que Conciliación cruzó con el chat (el cruce se prueba completo en conciliacion-servidor) */
+  const sinPagos = (await api(deAura, 'GET', 'conversacion?id=' + igV.id)).j.cobro;
+  ok(sinPagos.pagos.length === 0 && sinPagos.oportunidades.compras === 0, 'sin pagos cruzados, el chat no inventa compras');
+  sql(`INSERT INTO pagos (documento, conv_id, fecha, bs, usd, referencia, factura, confirmado, por) VALUES ('RCBS 1', ${igV.id}, '2026-12-22', 11000000, 10000, '7001', 'IT 8001 · EBC 1801', ${Date.now()}, 'Kelwin'), ('RCBS 2', ${igV.id}, '2026-12-10', 0, 2000, '', 'IT 8001', 0, '')`);
+  const conPagos = (await api(deAura, 'GET', 'conversacion?id=' + igV.id)).j.cobro;
+  ok(conPagos.pagos.length === 2 && conPagos.pagos[0].por === 'Kelwin' && conPagos.oportunidades.compras === 2, 'quien atiende ve los pagos del chat y cuántas veces compró');
+  ok((await api(deIta, 'GET', 'conversacion?id=' + igV.id)).e === 404, 'quien no atiende ese chat no ve sus pagos');
   sql(lleno.map(([k, o, t]) => `CREATE TRIGGER ${k} BEFORE ${o} ON ${t} BEGIN SELECT RAISE(ABORT, 'exceeded daily row write limit'); END;`).join('\n'));
   await new Promise((r) => setTimeout(r, 1700));
   ok((await api(deAura, 'GET', 'yo')).e === 200 && (await api(deAura, 'GET', 'conversacion?id=' + igV.id)).e === 200, 'sin cupo, el equipo sigue adentro y lee sus chats');

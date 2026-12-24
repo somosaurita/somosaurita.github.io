@@ -12,6 +12,7 @@ import * as asistente from './asistente.js';
 import * as seguimiento from './seguimiento.js';
 import * as avisos from './avisos.js';
 import * as informes from './informes.js';
+import * as pagos from './pagos.js';
 import * as meta from './meta.js';
 import * as whatsapp from './whatsapp.js';
 import * as tiktok from './tiktok.js';
@@ -148,7 +149,7 @@ const RUTAS = {
 
   'GET conversacion': async (env, u, p, b, origen) => {
     const { datos, canal_ext, ext_id, atiende, ...c } = await buscarConversacion(env, u, p.get('id'));
-    return { ...c, etiquetas: JSON.parse(c.etiquetas), mensajes: await conArchivos(env, origen, c.tipo, await ultimos(env, c.id, 80)), notas: await notasDe(env, 'lead', c.id), tareas: await seguimiento.tareasDe(env, c.id) };
+    return { ...c, etiquetas: JSON.parse(c.etiquetas), mensajes: await conArchivos(env, origen, c.tipo, await ultimos(env, c.id, 80)), notas: await notasDe(env, 'lead', c.id), tareas: await seguimiento.tareasDe(env, c.id), cobro: await pagos.deChat(env, c) };
   },
 
   // Archivos que entraron antes de que el CRM supiera abrirlos.
@@ -380,6 +381,13 @@ async function atender(req, env, ctx) {
 export class ParaInformes extends WorkerEntrypoint {
   atencion(marca, desde, hasta) { return informes.atencion(this.env, marca, desde, hasta); }
   redactar(sistema, texto) { return informes.redactar(this.env, sistema, texto); }
+}
+
+/** Puerta de Conciliación. Sin dirección pública: allá ya se comprobó quién confirma. */
+export class ParaConciliacion extends WorkerEntrypoint {
+  chats(x) { return pagos.chats(this.env, x); }
+  cruzar(x) { return pagos.cruzar(this.env, x); }
+  descruzar(x) { return pagos.descruzar(this.env, x); }
 }
 
 export default {
