@@ -13,8 +13,8 @@ const TECLAS = { ArrowUp: [-1, -1], KeyW: [-1, -1], ArrowDown: [1, 1], KeyS: [1,
 /** e: lo que presta la pantalla { buscar, crear, quitar, volver, seguir, aviso, visible, llave, miBicho } */
 export function juntos(e) {
   const gente = new Map(), tocan = new Map(), teclas = new Set();
-  let linea = null, voz = null, yo = null, dentro = false, jefe = false, mio = null, enviado = '', nombre = '', abriendo = false, pases = 0;
-  const api = { dentro: () => dentro, mio: () => mio, ir, simular, abrir, zona: () => (mio ? zona(mio.raiz.position.x, mio.raiz.position.z) : '') };
+  let cerrada = '', linea = null, voz = null, yo = null, dentro = false, jefe = false, mio = null, enviado = '', nombre = '', abriendo = false, pases = 0;
+  const api = { porque: () => cerrada || (COMO ? 'Estás viendo como otra persona: aquí solo se mira.' : voz ? 'Toca «Entrar a la oficina» para caminar' : 'Conectando la oficina…'), dentro: () => dentro, mio: () => mio, ir, simular, abrir, zona: () => (mio ? zona(mio.raiz.position.x, mio.raiz.position.z) : '') };
   const pos = (m) => ({ x: m.raiz.position.x, z: m.raiz.position.z });
 
   /* ---------- quién está ---------- */
@@ -51,9 +51,9 @@ export function juntos(e) {
     sinpases() { pases = 0; $('invitar').hidden = true; e.aviso('Reunión cerrada. El enlace ya no sirve.'); pinta(); },
     espera() { portada('Le avisamos al equipo que llegaste. Espera un momento, por favor.', false); },
     adios(m) { irse(); portada(m.texto, false); },
-    no(m) { if (INVITADO) portada({ pase: 'Este enlace ya venció. Pídele uno nuevo a quien te invitó.', llena: 'La sala está llena en este momento. Intenta más tarde.', nombre: 'Escribe tu nombre para entrar.' }[m.motivo] || 'No se pudo entrar.', m.motivo !== 'pase'); else $('juntos').hidden = true; },
+    no(m) { if (INVITADO) portada({ pase: 'Este enlace ya venció. Pídele uno nuevo a quien te invitó.', llena: 'La sala está llena en este momento. Intenta más tarde.', nombre: 'Escribe tu nombre para entrar.' }[m.motivo] || 'No se pudo entrar.', m.motivo !== 'pase'); else { cerrada = m.motivo === 'prueba' ? 'Caminar y hablar está en prueba. Todavía no está abierto para tu usuario.' : 'Entra de nuevo a Somos Aurita para caminar por la oficina.'; $('juntos').hidden = true; } },
   };
-  const recibir = (m) => { if (Object.hasOwn(oye, m.t)) oye[m.t](m); };
+  const recibir = (m) => { if (Object.prototype.hasOwnProperty.call(oye, m.t)) oye[m.t](m); };
 
   /** El equipo: se conecta al abrir la oficina. Mirar no es entrar: nadie te ve hasta que tocas «Entrar». */
   function abrir() {

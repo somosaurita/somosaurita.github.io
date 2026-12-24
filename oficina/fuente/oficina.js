@@ -200,13 +200,13 @@ const tocar = (e) => { const r = lienzo.getBoundingClientRect(); pt.set((e.clien
 let dedos = 0; // 1 si hubo dos dedos: acercar el mapa no es tocar
 lienzo.addEventListener('pointerdown', (e) => { dedos = e.isPrimary ? 0 : 1; if (e.isPrimary) baja = [e.clientX, e.clientY]; foco = null; });
 let ultimo = 0; lienzo.addEventListener('pointermove', (e) => { if (e.buttons || e.pointerType === 'touch' || e.timeStamp - ultimo < 60) return; ultimo = e.timeStamp; sobre = tocar(e); lienzo.style.cursor = sobre ? 'pointer' : 'grab'; });
-lienzo.addEventListener('pointerup', (e) => { if (baja && Math.hypot(e.clientX - baja[0], e.clientY - baja[1]) < (e.pointerType === 'touch' ? 14 : 7) && !dedos) { const m = tocar(e); if (sala.dentro() && camina(m)) return; elegido = m; ficha(); } });
+lienzo.addEventListener('pointerup', (e) => { if (baja && Math.hypot(e.clientX - baja[0], e.clientY - baja[1]) < (e.pointerType === 'touch' ? 18 : 7) && !dedos) { const m = tocar(e); if (sala.dentro() && camina(m)) return; if (!m && !elegido && !sala.dentro()) aviso(sala.porque()); elegido = m; ficha(); } });
 // Dentro de la oficina, tocar es ir: al piso, o al lado de la persona tocada. En el celular la ficha sale solo si ya estás a su lado, para que no tape.
 function camina(m) {
   const yo = sala.mio(); if (m === yo) return true; const p = yo.raiz.position; let x, z;
   if (m) { const q = m.raiz.position, d = Math.hypot(q.x - p.x, q.z - p.z); if (d < 2.4) return false; x = q.x + (p.x - q.x) / d * 1.4; z = q.z + (p.z - q.z) / d * 1.4; }
   else { if (!rayo.ray.intersectPlane(suelo, meta)) return true; x = meta.x; z = meta.z; }
-  if (sala.ir(x, z)) { destello.position.set(x, 0.09, z); destello.t = 1; }
+  if (sala.ir(x, z)) { const [dx, dz] = yo.ruta[yo.ruta.length - 1] || [x, z]; destello.position.set(dx, 0.09, dz); destello.t = 1; }
   if (m && !chico) return false; if (elegido) { elegido = null; ficha(); } return true;
 }
 const suelo = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), meta = new THREE.Vector3(), destello = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.32, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#1c1a18', transparent: true })); destello.t = 0; escena.add(destello);

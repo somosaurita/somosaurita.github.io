@@ -16,7 +16,10 @@ function cercano(x, z) { const [i, j] = cel(x, z); let m = null, md = 99; for (l
 /** Los puntos para ir de a hasta b, o nada si no se puede. Las oficinas ajenas se rodean, no se cruzan. */
 export function ruta(a, b) {
   if (!malla) armar();
-  const s = cercano(...a), f = cercano(...b); if (!s || !f) return null;
+  const s = cercano(...a); let f = cercano(...b);
+  // Tocó fuera del edificio: va hasta el borde más cercano en esa dirección.
+  for (let k = 0.04; !f && k < 1; k += 0.04) f = cercano(b[0] + (a[0] - b[0]) * k, b[1] + (a[1] - b[1]) * k);
+  if (!s || !f) return null;
   const fin = pisable(...b) ? b : punto(...f), za = zona(...a), zb = zona(...fin); if (za === zb && recto(a, fin)) return [fin];
   const S = s[1] * NX + s[0], F = f[1] * NX + f[0], G = new Float32Array(NX * NZ).fill(1e9), V = new Int32Array(NX * NZ).fill(-1), cola = [[0, S]]; G[S] = 0;
   const mete = (c) => { let i = cola.push(c) - 1; while (i) { const p = (i - 1) >> 1; if (cola[p][0] <= cola[i][0]) break; [cola[p], cola[i]] = [cola[i], cola[p]]; i = p; } };

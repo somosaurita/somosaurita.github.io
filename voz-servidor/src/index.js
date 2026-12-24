@@ -23,7 +23,8 @@ export class Oficina extends DurableObject {
       },
     });
   }
-  async fetch() {
+  async fetch(req) {
+    if (req.headers.get('upgrade') !== 'websocket') return Response.json({ habilitados: this.sala.prueba.length || 'todos' }); // cuántos, nunca quiénes
     const [cliente, servidor] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(servidor); servidor.serializeAttachment({ desde: Date.now() });
     if (!await this.ctx.storage.getAlarm()) await this.ctx.storage.setAlarm(Date.now() + 60000);
@@ -53,7 +54,7 @@ async function hielo(env) {
 export default {
   async fetch(req, env) {
     const u = new URL(req.url);
-    if (u.pathname === '/estado') return Response.json({ ok: true, respaldo: !!(env.TURN_ID && env.TURN_CLAVE) });
+    if (u.pathname === '/estado') return Response.json({ ok: true, respaldo: !!(env.TURN_ID && env.TURN_CLAVE), ...await (await env.OFICINA.get(env.OFICINA.idFromName('oficina')).fetch('https://oficina/')).json() });
     if (u.pathname !== '/vivo' || req.headers.get('upgrade') !== 'websocket') return new Response('No existe', { status: 404 });
     if (!(env.ORIGEN || '').split(',').includes(req.headers.get('origin'))) return new Response('Sin acceso', { status: 403 });
     return env.OFICINA.get(env.OFICINA.idFromName('oficina'), { locationHint: 'enam' }).fetch(req);
