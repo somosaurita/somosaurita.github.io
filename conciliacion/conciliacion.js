@@ -148,14 +148,15 @@
       zona.append(el('h2', 'Disponible en bolívares'));
       // Sin el saldo de partida la caja se ve igual y dice qué falta; nunca se inventa una cifra.
       if (banco.saldo_bs == null) { var p = el('button', 'Escribir cuánto hay', 'principal'); p.onclick = function () { abrirSaldo(banco); }; zona.append(el('b', 'Bs —'), el('p', 'Falta escribir una vez lo que hay hoy en ' + corto(banco.nombre) + '. Desde ahí se actualiza solo.'), p); }
-      else { var c = el('button', 'Corregir saldo'); c.onclick = function () { abrirSaldo(banco); }; zona.append(el('b', bs(banco.saldo_bs)), el('span', corto(banco.nombre) + ' · En POS Gold ' + usd(banco.saldo) + ' · '), c); }
+      else { var c = el('button', 'Corregir saldo'); c.onclick = function () { abrirSaldo(banco); }; zona.append(el('b', bs(banco.saldo_bs)), el('span', corto(banco.nombre) + ' · ' + (banco.bs_auto ? 'Estimado con POS Gold · ' : 'En POS Gold ' + usd(banco.saldo) + ' · ')), c);
+        if (banco.sin_anotar) zona.append(el('p', 'Ya le restamos ' + bs(banco.sin_anotar) + ' de traslados que faltan por anotar, según lo que otras cajas deben. Al anotarlos se ajusta.')); }
     }
     $('cajas').replaceChildren.apply($('cajas'), datos.cajas.filter(function (c) { return !c.bolivares && Math.abs(c.saldo) >= 100; }).map(function (c) {
       var li = el('li', corto(c.nombre)), b = el('button', usd(c.saldo)); b.type = 'button'; b.title = 'Corregir saldo';
       b.onclick = function () { abrirSaldo(c); }; li.append(b); return li;
     }));
     // Una caja no puede deber dinero: si sale en negativo, falta anotar lo que le llegó de otra.
-    $('avisos').replaceChildren.apply($('avisos'), datos.cajas.filter(function (c) { return c.bolivares ? c.saldo_bs < 0 && c.saldo_bs != null : c.saldo <= -100; }).map(function (c) {
+    $('avisos').replaceChildren.apply($('avisos'), datos.cajas.filter(function (c) { return c.bolivares ? c.saldo_bs < 0 && c.saldo_bs != null && !c.sin_anotar : c.saldo <= -100; }).map(function (c) {
       var d = el('div', null, 'aviso'), p = el('p'), a = el('button', 'Anotar el traslado', 'principal');
       p.append(el('b', corto(c.nombre) + ' está en ' + (c.bolivares ? bs(c.saldo_bs) : usd(c.saldo)) + '.'), ' Falta anotar un traslado que llegó a esa caja.');
       a.onclick = function () { anotar({ tipo: 'TRC', destino: c.id }); };
@@ -234,7 +235,7 @@
     if (cual) {
       // Con una caja elegida se ve cómo quedó después de cada movimiento.
       var x = f.caja === cual ? f : f.otro;
-      if (x && !f.aqui) n.append(el('small', 'Quedó en ' + (x.saldo_bs != null ? bs(x.saldo_bs) : usd(x.saldo))));
+      if (x && !f.aqui) n.append(el('small', 'Quedó en ' + (x.saldo_bs != null && !datos.cajas.some(function (c) { return c.sin_anotar; }) ? bs(x.saldo_bs) : usd(x.saldo))));
     }
     var e = el('span', m ? m[0] : '', 'marca' + (m && m[1] ? ' ' + m[1] : '')); e.hidden = !m;
     b.append(q, e, n); li.append(b);

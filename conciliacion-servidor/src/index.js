@@ -43,6 +43,10 @@ const TRASLADOS = (campo, y = '') => `COALESCE((SELECT SUM(CASE WHEN a.destino=c
 const TRASLADOS_BS = `COALESCE((SELECT SUM(CASE WHEN a.destino=c.id THEN a.monto ELSE -a.monto-a.comision END) FROM anotados a
   WHERE a.tipo='TRC' AND a.moneda='VES' AND a.documento IS NULL AND a.anulado IS NULL AND (a.caja=c.id OR a.destino=c.id) AND a.fecha<=p.fecha), 0)`;
 const SALDO = `c.saldo + ${TRASLADOS('dolares')}`;
+// Con el saldo calculado solo (bs_auto): una caja no puede deber dinero. Si sale en negativo, eso salió del banco en un traslado que POS Gold no entrega,
+// y se descuenta a la última tasa hasta que lo anoten.
+const SIN_ANOTAR = `CASE WHEN c.bs_auto=1 THEN CAST(ROUND(COALESCE((SELECT SUM(-s) FROM (SELECT ${SALDO} s FROM cajas c WHERE c.bolivares=0) WHERE s<0), 0)
+  * COALESCE((SELECT tasa FROM pos WHERE tasa>0 AND bolivares>0 ORDER BY fecha DESC, id DESC LIMIT 1), 0)) AS INTEGER) ELSE 0 END`;
 
 const RUTAS = {
   'GET datos': async (env, u, p) => {
@@ -67,7 +71,7 @@ const RUTAS = {
         WINDOW despues AS (PARTITION BY p.caja ORDER BY p.fecha DESC, p.orden DESC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)) WHERE fecha<=? ORDER BY fecha DESC, orden DESC`).bind(mes + '-01', mes + '-31'),
       // Lo que falta en POS Gold se ve siempre, sea del mes que sea.
       env.DB.prepare("SELECT * FROM anotados WHERE documento IS NULL AND anulado IS NULL AND (tipo<>'TRC' OR fecha LIKE ?) ORDER BY fecha DESC, id DESC").bind(mes + '-%'),
-      env.DB.prepare(`SELECT c.id, c.nombre, c.bolivares, ${SALDO} saldo, CASE WHEN c.bolivares=1 AND c.ajuste_bs IS NOT NULL THEN c.ajuste_bs + ${SUMA_BS} END saldo_bs FROM cajas c ORDER BY c.orden, c.id`),
+      env.DB.prepare(`SELECT c.id, c.nombre, c.bolivares, ${SALDO} saldo, CASE WHEN c.bolivares=1 AND c.ajuste_bs IS NOT NULL THEN c.ajuste_bs + ${SUMA_BS} - (${SIN_ANOTAR}) END saldo_bs, c.bs_auto, ${SIN_ANOTAR} sin_anotar FROM cajas c ORDER BY c.orden, c.id`),
       env.DB.prepare('SELECT caja, fecha, sistema, contado, por, MAX(cuando) cuando FROM cuadres GROUP BY caja'),
     ]);
     return { ...comun, yo: { nombre: u.nombre, invita: !!u.invita }, pos: pos.results, anotados: anotados.results, cajas: cajas.results, cuadres: cuadres.results };
@@ -159,7 +163,7 @@ const RUTAS = {
     const real = centavos(b.real);
     exigir(String(b.real ?? '').trim() !== '' && entero(real), 400, 'Escribe el saldo del banco.');
     // Las demás cajas se llevan en dólares.
-    const r = await env.DB.prepare(`UPDATE cajas AS c SET ajuste_bs=CASE bolivares WHEN 1 THEN ?1 - (${SUMA_BS}) ELSE ajuste_bs END, saldo=CASE bolivares WHEN 1 THEN saldo ELSE ?1 - ${TRASLADOS('dolares')} END WHERE id=?2`).bind(real, Number(b.caja)).run();
+    const r = await env.DB.prepare(`UPDATE cajas AS c SET ajuste_bs=CASE bolivares WHEN 1 THEN ?1 - (${SUMA_BS}) ELSE ajuste_bs END, bs_auto=0, saldo=CASE bolivares WHEN 1 THEN saldo ELSE ?1 - ${TRASLADOS('dolares')} END WHERE id=?2`).bind(real, Number(b.caja)).run();
     exigir(r.meta.changes, 404, 'Elige la caja.');
     await subir(env).run();
     return { ok: true };
@@ -171,7 +175,7 @@ const RUTAS = {
     exigir(lista.length && lista.every((x) => Number.isInteger(x.caja) && entero(x.contado)), 400, 'Escribe cuánto hay en al menos una caja.');
     const hoy = new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10);
     await env.DB.batch([...lista.map((x) => env.DB.prepare(`INSERT OR REPLACE INTO cuadres (caja, fecha, sistema, contado, por, cuando)
-        SELECT c.id, ?, CASE c.bolivares WHEN 1 THEN COALESCE(c.ajuste_bs + ${SUMA_BS}, ?) ELSE ${SALDO} END, ?, ?, ? FROM cajas c WHERE c.id=?`)
+        SELECT c.id, ?, CASE c.bolivares WHEN 1 THEN COALESCE(c.ajuste_bs + ${SUMA_BS} - (${SIN_ANOTAR}), ?) ELSE ${SALDO} END, ?, ?, ? FROM cajas c WHERE c.id=?`)
       .bind(hoy, x.contado, x.contado, u.nombre, Date.now(), x.caja)), subir(env)]);
     return { ok: true };
   },

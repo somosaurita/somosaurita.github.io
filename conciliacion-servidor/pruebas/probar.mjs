@@ -156,7 +156,7 @@ try {
   let d = await api('datos?mes=2026-12', jp);
   ok(d.pos.length === 9 && d.cajas.length === 4 && d.cajas[0].id === 51, 'se ven los movimientos y las cajas, con Suramericana primero, sin los anulados');
   ok((await api('datos?mes=2026-12&v=' + d.v, jp)).igual, 'sin cambios no se vuelve a enviar todo');
-  ok(d.cajas[0].saldo_bs === null, 'sin saldo inicial no se inventa un saldo en bolívares');
+  ok(d.cajas[0].bs_auto === 1 && Number.isInteger(d.cajas[0].saldo_bs) && d.cajas[0].saldo_bs !== 0, 'el saldo en bolívares sale solo, marcado como calculado, sin que nadie lo escriba');
   ok(d.pos.find((x) => x.documento === 'RCBS 4129').pendiente === 1 && d.pos.filter((x) => x.pendiente).length === 1, 'distingue el dinero sin identificar');
   const bs = async () => (await api('datos?mes=2026-12', jp)).cajas.find((x) => x.id === 51).saldo_bs;
   await api('saldo', ke, { caja: 51, real: 1000000 });
@@ -298,6 +298,20 @@ try {
   await lee([{ t: 138, n: 5004, pdf: blanco }]);
   ok(!enCrm().length && crmBd.prepare("SELECT texto FROM notas WHERE ref=4 ORDER BY id DESC").get().texto.includes('se anuló en POS Gold'), 'si POS Gold lo anula, el chat deja de decir que está pagado');
   if (dejar) await api('cruzar', ke, { documento: 'RCBS 5001', chat: 1 });
+
+  /* ---------- el saldo en bolívares sale solo ---------- */
+  const banco = async () => (await api('datos?mes=2026-12', jp)).cajas.find((x) => x.id === 51), b0 = (await banco()).saldo_bs, usdt = (await ver()).saldo(49);
+  bd.exec('UPDATE cajas SET bs_auto=1 WHERE id=51');
+  ok((await banco()).saldo_bs === b0 && !(await banco()).sin_anotar, 'calculado solo, sin cajas en negativo no resta nada');
+  bd.prepare('UPDATE cajas SET saldo=saldo-? WHERE id=49').run(usdt + 20000);
+  bd.exec("UPDATE ajustes SET valor=valor+1 WHERE clave='version'");
+  let bc = await banco();
+  ok(bc.sin_anotar === 22000000 && bc.saldo_bs === b0 - 22000000, 'lo que le falta a otra caja se descuenta del banco a la última tasa');
+  await api('anotar', ke, { pedido: 'pedido-de-prueba-9', tipo: 'TRC', fecha: '2026-12-23', caja: 51, destino: 49, moneda: 'VES', monto: 330000, tasa: 1100, tasa_tipo: 'negociada' });
+  bc = await banco();
+  ok(!bc.sin_anotar && bc.saldo_bs === b0 - 33000000, 'al anotar el traslado queda exacto, sin restarlo dos veces');
+  await api('saldo', ke, { caja: 51, real: 500000 });
+  ok((await banco()).saldo_bs === 50000000 && !(await banco()).bs_auto, 'si alguien lo corrige con el banco a la vista, manda eso');
   await api('salir', ke, {});
   ok((await api('datos?mes=2026-12', ke)).e === 401, 'salir cierra la sesión');
   if (dejar) writeFileSync(aqui + 'pruebas/llave.txt', jp);
