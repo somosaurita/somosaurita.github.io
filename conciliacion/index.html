@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <title>Conciliación · Somos Aurita</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="conciliacion.css?v=2115">
+<link rel="stylesheet" href="conciliacion.css?v=2116">
 </head>
 <body>
 
@@ -36,7 +36,6 @@
   </header>
 
   <section id="saldos" aria-label="Saldos">
-    <div id="banco"></div>
     <ul id="cajas"></ul>
   </section>
 
@@ -51,7 +50,7 @@
     <h2 id="t-mov">Movimientos</h2>
     <div id="filtros">
       <div id="tipos" role="group" aria-label="Qué movimientos ver"></div>
-      <input id="buscar" type="search" placeholder="Buscar persona, factura o referencia" aria-label="Buscar">
+      <input id="buscar" type="search" placeholder="Buscar persona, factura o cruce" aria-label="Buscar">
       <select id="caja" aria-label="Caja"></select>
       <select id="tipo" aria-label="Tipo de documento"></select>
     </div>
@@ -92,7 +91,7 @@
       <label for="nota">Observación</label><textarea id="nota" rows="2" maxlength="500"></textarea>
     </details>
     <div id="de-aqui">
-      <label for="documento">Número en POS Gold</label>
+      <label for="documento">Cruce sistema (número en POS Gold)</label>
       <input id="documento" placeholder="RCBS 4127" autocapitalize="characters" spellcheck="false">
     </div>
     <p id="e-detalle" class="error" role="alert"></p>
@@ -112,7 +111,7 @@
       <div id="g-quien"><label for="a-quien" id="l-quien">Quién pagó</label><input id="a-quien" maxlength="120"></div>
       <div id="g-asesor"><label for="a-asesor">Asesor que lo recibió</label><input id="a-asesor" maxlength="120" list="asesores" autocapitalize="characters"><datalist id="asesores"><option>LY<option>LC<option>YP<option>GR<option>IT<option>MG<option>MM<option>YT<option>DB<option>RR<option>RM</datalist></div>
       <div id="g-banco"><label for="a-banco">Banco de origen</label><input id="a-banco" maxlength="120"></div>
-      <div id="g-factura"><label for="a-factura">Factura (IT)</label><input id="a-factura" maxlength="120"></div>
+      <div id="g-factura"><label for="a-factura" id="l-factura">Factura (IT)</label><input id="a-factura" maxlength="120"></div>
       <div><label for="a-referencia">Referencia</label><input id="a-referencia" maxlength="120"></div>
       <div><label for="a-moneda">Moneda</label><select id="a-moneda"><option value="VES">Bolívares</option><option value="USD">Dólares</option><option value="COP">Pesos colombianos</option></select></div>
       <div><label for="a-monto">Monto</label><input id="a-monto" inputmode="decimal" autocomplete="off" required></div>
@@ -160,6 +159,6 @@
 </dialog>
 
 <script src="acceso.js?v=2112"></script>
-<script src="conciliacion.js?v=2115"></script>
+<script src="conciliacion.js?v=2116"></script>
 </body>
 </html>

@@ -318,9 +318,12 @@ try {
   bd.exec("UPDATE ajustes SET valor=valor+1 WHERE clave='version'");
   let bc = await banco();
   ok(bc.sin_anotar === 22000000 && bc.saldo_bs === b0 - 22000000, 'lo que le falta a otra caja se descuenta del banco a la última tasa');
-  await api('anotar', ke, { pedido: 'pedido-de-prueba-9', tipo: 'TRC', fecha: '2026-12-23', caja: 51, destino: 49, moneda: 'VES', monto: 330000, tasa: 1100, tasa_tipo: 'negociada' });
+  await api('anotar', ke, { pedido: 'pedido-de-prueba-9', tipo: 'TRC', fecha: '2026-12-23', caja: 51, destino: 49, moneda: 'VES', monto: 330000, tasa: 1100, factura: 'trc-0901' });
   bc = await banco();
   ok(!bc.sin_anotar && bc.saldo_bs === b0 - 33000000, 'al anotar el traslado queda exacto, sin restarlo dos veces');
+  const otro = { pedido: 'pedido-de-prueba-10', tipo: 'TRC', fecha: '2026-12-23', caja: 51, destino: 49, moneda: 'VES', monto: 1000, tasa: 1000 };
+  ok((await api('datos?mes=2026-12', jp)).anotados.some((x) => x.factura === 'TRC 901') && (await api('anotar', ke, { ...otro, factura: '901' })).e === 400 && (await api('anotar', ke, { ...otro, factura: 'TRC 236' })).e === 400
+    && (await api('anotar', ke, { ...otro, factura: 'IT 5' })).e === 400, 'un traslado guarda su número de POS Gold y no se anota dos veces');
   await api('saldo', ke, { caja: 51, real: 500000 });
   ok((await banco()).saldo_bs === 50000000 && !(await banco()).bs_auto, 'si alguien lo corrige con el banco a la vista, manda eso');
   await api('salir', ke, {});

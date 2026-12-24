@@ -117,11 +117,19 @@ const RUTAS = {
     const monto = centavos(b.monto), enDolares = b.moneda === 'USD', tasa = enDolares ? 1 : Number(b.tasa), comision = centavos(b.comision || 0);
     exigir(entero(monto) && monto > 0, 400, 'Escribe el monto.');
     exigir(Number.isFinite(tasa) && tasa > 0, 400, 'Escribe la tasa.');
-    exigir(enDolares || TASAS.includes(b.tasa_tipo), 400, 'Di si la tasa es negociada o personal.');
+    // POS Gold no dice el tipo de tasa de un traslado: ahí puede quedar sin marcar.
+    exigir(enDolares || TASAS.includes(b.tasa_tipo) || (sentido === 'traslado' && !b.tasa_tipo), 400, 'Di si la tasa es negociada o personal.');
     exigir(entero(comision) && comision >= 0, 400, 'Revisa la comisión.');
     const c = Object.fromEntries(['quien', 'banco', 'asesor', 'factura', 'referencia'].map((k) => [k, texto(b[k], 120)]));
     exigir(sentido === 'traslado' || c.quien, 400, sentido === 'entra' ? 'Falta quién pagó.' : 'Falta a quién se le pagó.');
     exigir(sentido !== 'entra' || c.asesor, 400, 'Falta el asesor que lo recibió.');
+    // Un traslado guarda su número de POS Gold, para saber cuáles faltan y no anotar el mismo dos veces.
+    if (sentido === 'traslado' && c.factura) {
+      const n = /^(?:TRC)?[\s-]*(\d+)$/i.exec(c.factura);
+      exigir(n, 400, 'Escribe el número como TRC 237.');
+      c.factura = 'TRC ' + Number(n[1]);
+      exigir(!await env.DB.prepare("SELECT 1 FROM pos WHERE documento=?1 UNION ALL SELECT 1 FROM anotados WHERE tipo='TRC' AND factura=?1 AND anulado IS NULL AND pedido<>?2").bind(c.factura, b.pedido).first(), 400, `El ${c.factura} ya está anotado.`);
+    }
     // Misma referencia y mismo monto: casi siempre es el mismo pago anotado dos veces.
     if (c.referencia && !b.repetido) {
       const r = await env.DB.prepare('SELECT por FROM anotados WHERE referencia=? AND monto=? AND moneda=? AND caja=? AND anulado IS NULL AND pedido<>?').bind(c.referencia, monto, b.moneda, caja.id, b.pedido).first()
@@ -132,7 +140,7 @@ const RUTAS = {
     await env.DB.batch([
       env.DB.prepare(`INSERT INTO anotados (pedido, tipo, sentido, fecha, caja, destino, moneda, monto, tasa, tasa_tipo, comision, dolares, quien, banco, asesor, factura, referencia, nota, creado, por)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (pedido) DO NOTHING`)
-        .bind(b.pedido, b.tipo, sentido, b.fecha, caja.id, destino && destino.id, b.moneda, monto, tasa, enDolares ? '' : b.tasa_tipo, comision, Math.round(monto / tasa),
+        .bind(b.pedido, b.tipo, sentido, b.fecha, caja.id, destino && destino.id, b.moneda, monto, tasa, enDolares ? '' : b.tasa_tipo || '', comision, Math.round(monto / tasa),
           c.quien, c.banco, c.asesor, c.factura, c.referencia, texto(b.nota, 500), Date.now(), u.nombre),
       subir(env),
     ]);

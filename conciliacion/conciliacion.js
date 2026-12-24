@@ -142,23 +142,19 @@
 
   function pintar() {
     $('puerta').hidden = true; $('app').hidden = false;
-    var banco = datos.cajas.filter(function (c) { return c.bolivares; })[0], zona = $('banco');
-    zona.textContent = '';
-    if (banco) {
-      zona.append(el('h2', 'Disponible en bolívares'));
-      // Sin el saldo de partida la caja se ve igual y dice qué falta; nunca se inventa una cifra.
-      if (banco.saldo_bs == null) { var p = el('button', 'Escribir cuánto hay', 'principal'); p.onclick = function () { abrirSaldo(banco); }; zona.append(el('b', 'Bs —'), el('p', 'Falta escribir una vez lo que hay hoy en ' + corto(banco.nombre) + '. Desde ahí se actualiza solo.'), p); }
-      else { var c = el('button', 'Corregir saldo'); c.onclick = function () { abrirSaldo(banco); }; zona.append(el('b', bs(banco.saldo_bs)), el('span', corto(banco.nombre) + ' · ' + (banco.bs_auto ? 'Estimado con POS Gold · ' : 'En POS Gold ' + usd(banco.saldo) + ' · ')), c);
-        if (banco.sin_anotar) zona.append(el('p', 'Ya le restamos ' + bs(banco.sin_anotar) + ' de traslados que faltan por anotar, según lo que otras cajas deben. Al anotarlos se ajusta.')); }
-    }
-    $('cajas').replaceChildren.apply($('cajas'), datos.cajas.filter(function (c) { return !c.bolivares && Math.abs(c.saldo) >= 100; }).map(function (c) {
-      var li = el('li', corto(c.nombre)), b = el('button', usd(c.saldo)); b.type = 'button'; b.title = 'Corregir saldo';
-      b.onclick = function () { abrirSaldo(c); }; li.append(b); return li;
+    // Todas las cajas se ven iguales; la de bolívares va primero.
+    $('cajas').replaceChildren.apply($('cajas'), datos.cajas.filter(function (c) { return c.bolivares || Math.abs(c.saldo) >= 100; }).map(function (c) {
+      // Sin el saldo de partida nunca se inventa una cifra.
+      var falta = c.bolivares && c.saldo_bs == null, li = el('li'), b = el('button', falta ? 'Escribir cuánto hay' : 'Corregir saldo'); b.type = 'button';
+      b.onclick = function () { abrirSaldo(c); };
+      li.append(el('span', c.bolivares ? 'Disponible en bolívares' : corto(c.nombre)), el('b', falta ? 'Bs —' : c.bolivares ? bs(c.saldo_bs) : usd(c.saldo), 'num'), b); return li;
     }));
     // Una caja no puede deber dinero: si sale en negativo, falta anotar lo que le llegó de otra.
+    var trc = Math.max.apply(null, filas.map(function (f) { return f.sentido === 'traslado' ? Number(cruce(f).replace(/\D/g, '')) : 0; }).concat(0)), resta = datos.cajas.reduce(function (t, c) { return t + (c.sin_anotar || 0); }, 0);
     $('avisos').replaceChildren.apply($('avisos'), datos.cajas.filter(function (c) { return c.bolivares ? c.saldo_bs < 0 && c.saldo_bs != null && !c.sin_anotar : c.saldo <= -100; }).map(function (c) {
       var d = el('div', null, 'aviso'), p = el('p'), a = el('button', 'Anotar el traslado', 'principal');
-      p.append(el('b', corto(c.nombre) + ' está en ' + (c.bolivares ? bs(c.saldo_bs) : usd(c.saldo)) + '.'), ' Falta anotar un traslado que llegó a esa caja.');
+      p.append(el('b', corto(c.nombre) + ' está en ' + (c.bolivares ? bs(c.saldo_bs) : usd(c.saldo)) + '.'), ' Falta anotar uno o más traslados que llegaron a esa caja.' + (trc ? ' El último que tenemos es el TRC ' + trc + '.' : '')
+        + (resta && !c.bolivares ? ' Mientras tanto, los bolívares son un estimado: ya les restamos ' + bs(resta) + '.' : ''));
       a.onclick = function () { anotar({ tipo: 'TRC', destino: c.id }); };
       d.append(p, a); return d;
     }));
@@ -217,6 +213,8 @@
     if (f.sentido === 'sale') return 'Se pagó a ' + q;
     return /^(ITALIANA DE FRAG|AURA MARKET)/i.test(f.tercero) ? 'Entró de ' + q : q + ' pagó';
   }
+  // «Cruce sistema» es como el equipo llama al número del documento en POS Gold. Un traslado anotado aquí lo trae en «factura».
+  function cruce(f) { return f.aqui ? (f.tipo === 'TRC' ? f.factura : '') : f.documento; }
   function marca(f) {
     return f.aqui && f.tipo !== 'TRC' ? ['Falta en POS Gold'] : f.pendiente ? ['Sin identificar'] : f.revisar ? ['No cuadra'] : f.chat ? ['Cruzado', 'si'] : f.por_cruzar ? ['Por cruzar'] : null;
   }
@@ -224,8 +222,7 @@
     var li = el('li'), b = el('button'), q = el('span', null, 'que'), n = el('span', null, 'cuanto num'), m = marca(f), signo = f.sentido === 'entra' ? '+' : f.sentido === 'sale' ? '−' : '';
     b.type = 'button'; b.onclick = function () { detalle(f); };
     q.append(el('b', nombre(f)));
-    // Los códigos de POS Gold quedan para el detalle; aquí solo lo que ayuda a reconocer el pago.
-    q.append(el('small', [f.sentido !== 'traslado' && caja(f.caja), f.referencia && 'ref. ' + f.referencia, f.factura, f.sentido === 'entra' ? f.asesor : f.tipo === 'TRC' ? '' : f.detalle ? f.detalle[0] + f.detalle.slice(1).toLowerCase() : (TIPOS[f.tipo] || [''])[0]].filter(Boolean).join(' · ')));
+    q.append(el('small', [cruce(f) && 'Cruce sistema ' + cruce(f).replace(' ', '\u00a0'), f.sentido !== 'traslado' && caja(f.caja), f.referencia && 'ref.\u00a0' + f.referencia, f.factura !== cruce(f) && f.factura, f.sentido === 'entra' ? f.asesor : f.tipo === 'TRC' ? '' : f.detalle ? f.detalle[0] + f.detalle.slice(1).toLowerCase() : (TIPOS[f.tipo] || [''])[0]].filter(Boolean).join(' · ')));
     if (f.revisar) q.append(el('small', bs(f.bolivares) + ' entre ' + n4.format(f.tasa) + ' da ' + usd(f.bolivares / f.tasa)));
     if (f.nota) q.append(el('small', '“' + f.nota + '”'));
     // Un pago en varios recibos: cada renglón es su parte, para no ver los mismos bolívares dos veces.
@@ -250,7 +247,7 @@
     var com = f.comision ? (f.moneda === 'USD' ? usd(f.comision) : f.moneda === 'COP' ? plata(f.comision, 'COP ') : bs(f.comision)) : '';
     $('cuentas').textContent = ecuacion(monto(f), f.tasa, com, usd(f.valor));
     var d = $('datos'); d.textContent = '';
-    [['Documento', f.aqui ? (TIPOS[f.tipo] || [f.tipo])[0] : f.documento], ['Fecha', dia(f.fecha)], ['Caja', donde(f)], ['Factura', f.factura], ['Referencia', f.referencia], ['Asesor', f.asesor], ['Ingreso de', f.sentido === 'entra' && LINEAS[f.linea]], ['Pago completo', f.reparto > 1 && usd(f.valor_total) + ' en ' + f.reparto + ' recibos'],
+    [['Cruce sistema', cruce(f)], ['Tipo', (TIPOS[f.tipo] || [f.tipo])[0]], ['Fecha', dia(f.fecha)], ['Caja', donde(f)], ['Factura', f.factura !== cruce(f) && f.factura], ['Referencia', f.referencia], ['Asesor', f.asesor], ['Ingreso de', f.sentido === 'entra' && LINEAS[f.linea]], ['Pago completo', f.reparto > 1 && usd(f.valor_total) + ' en ' + f.reparto + ' recibos'],
       ['Banco de origen', f.banco], ['Detalle', f.aqui ? '' : f.detalle], ['Tasa', f.aqui && f.tasa_tipo], ['Observación', f.nota], ['Anotó', f.aqui ? f.por : f.nota_por]].forEach(function (x) { if (x[1]) d.append(el('dt', x[0]), el('dd', x[1])); });
     $('de-pos').hidden = !!f.aqui; $('de-aqui').hidden = !f.aqui; $('b-anular').hidden = !f.aqui;
     $('de-pos').open = !!f.revisar; pie();
@@ -402,7 +399,7 @@
   Object.keys(TIPOS).forEach(function (t) { $('a-tipo').append(new Option(t + ' · ' + TIPOS[t][0], t)); });
   function ajustar() {
     var s = TIPOS[$('a-tipo').value][1], m = $('a-moneda').value;
-    $('g-destino').hidden = s !== 'traslado'; $('g-quien').hidden = s === 'traslado'; $('g-asesor').hidden = $('g-banco').hidden = s !== 'entra'; $('g-factura').hidden = s === 'traslado';
+    $('g-destino').hidden = s !== 'traslado'; $('g-quien').hidden = s === 'traslado'; $('g-asesor').hidden = $('g-banco').hidden = s !== 'entra'; $('l-factura').textContent = s === 'traslado' ? 'Cruce sistema (número TRC)' : 'Factura (IT)';
     $('l-quien').textContent = s === 'entra' ? 'Quién pagó' : 'A quién se le pagó'; $('l-caja').textContent = s === 'entra' ? 'Caja' : 'Sale de';
     document.querySelectorAll('.con-tasa').forEach(function (x) { x.hidden = m === 'USD'; });
     var signo = { VES: 'Bs ', COP: 'COP ', USD: '$' }[m], a = leer($('a-monto').value), t = m === 'USD' ? 1 : leer($('a-tasa').value), c = leer($('a-comision').value);
