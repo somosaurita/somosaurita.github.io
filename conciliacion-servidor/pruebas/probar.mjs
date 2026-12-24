@@ -329,6 +329,14 @@ try {
   const busca = async (q) => (await api('donde?q=' + q, jp)).esta?.map((x) => x.documento).join();
   ok(await busca('RCBN5806') === 'RC 5806' && await busca('rcbn-5003') === 'RCBS 5003' && await busca('TR236') === 'TRC 236' && await busca('RCBN4518') === '' && /^2026-/.test((await api('donde?q=x', jp)).desde), 'encuentra un cruce de cualquier mes, escrito como en la hoja');
   ok((await api('donde?q=RC5806', '')).e === 401, 'sin entrar no se busca');
+  const vieja = { caja: 51, id: -9e8, tipo: 'RCBS', numero: 901, nat: 'D', fecha: '2026-09-01', valor: 20, tercero: 'VIEJO', obs: obs('YP', 'PAGO VIEJO IT 4000', '4444', '1.000', 'Bs20.000,00', 'Bs300,00', '$20,00') };
+  bd.exec('UPDATE cajas SET bs_auto=1 WHERE id=51');
+  const cuadro = async () => JSON.stringify((await api('datos?mes=2026-12', jp)).cajas), antesH = await cuadro();
+  const viejas = [vieja, { ...vieja, caja: 44, id: -9e8 + 1, tipo: 'RC', numero: 4518, obs: 'x' }, { ...vieja, id: -9e8 + 2, tipo: 'GV', numero: 5, nat: 'C', valor: -5, obs: '' }];
+  ok((await api('historia', ke, { filas: viejas })).e === 403 && (await api('historia', jp, { filas: [{ ...vieja, fecha: '2026-11-01' }] })).e === 400, 'solo quien invita carga meses viejos, y nada de noviembre en adelante');
+  ok((await api('historia', jp, { filas: viejas })).nuevas === 3 && (await api('historia', jp, { filas: viejas })).nuevas === 0 && await cuadro() === antesH, 'cargar meses viejos no mueve ningún saldo ni duplica');
+  const sep = (await api('datos?mes=2026-09', jp)).pos;
+  ok(sep.length === 3 && sep.find((x) => x.documento === 'RCBS 901').bolivares === 2000000 && await busca('RCBN4518') === 'RC 4518', 'los meses viejos se ven y se encuentran');
   await api('salir', ke, {});
   ok((await api('datos?mes=2026-12', ke)).e === 401, 'salir cierra la sesión');
   if (dejar) writeFileSync(aqui + 'pruebas/llave.txt', jp);

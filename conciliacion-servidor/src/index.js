@@ -4,6 +4,7 @@
 import * as acceso from './acceso.js';
 import { Falla, exigir } from './falla.js';
 import { leido, comparar, unir } from './api.js';
+import { observacion } from './leer.js';
 import * as cruces from './cruces.js';
 
 const SENTIDO = { RC: 'entra', RCBS: 'entra', RCEBC: 'entra', GV: 'sale', GF: 'sale', GP: 'sale', PP: 'sale', TRC: 'traslado' };
@@ -208,6 +209,22 @@ const RUTAS = {
       env.DB.prepare("SELECT ultimo FROM conectores WHERE via='nube'"),
     ]);
     return { personas: personas.results, nube: nube.results[0]?.ultimo || null };
+  },
+  // Carga única de meses anteriores a noviembre. Son movimientos que ya pasaron: el saldo de hoy de cada caja no puede cambiar.
+  'POST historia': async (env, u, p, b) => {
+    exigir(u.invita, 403, 'Solo Juan Pablo o Miller pueden cargar meses anteriores.');
+    const filas = Array.isArray(b.filas) ? b.filas : [];
+    exigir(filas.length && filas.length <= 200, 400, 'Envía entre 1 y 200 movimientos.');
+    const cajas = new Set((await env.DB.prepare('SELECT id FROM cajas').all()).results.map((c) => c.id));
+    const listas = filas.map((x) => {
+      const doc = `${x.tipo} ${x.numero}`, valor = centavos(x.nat === 'C' ? Math.abs(x.valor) : x.valor);
+      exigir(cajas.has(x.caja) && Number.isSafeInteger(x.id) && /^[A-Z]{2,6} \d+$/.test(doc) && /^[DC]$/.test(x.nat) && fechaReal(String(x.fecha)) && x.fecha < '2026-11-01' && entero(valor), 400, `No entiendo ${doc}.`);
+      const o = observacion(x.obs, x.caja, x.tipo);
+      return { id: `${x.caja}:${x.id}`, caja: x.caja, documento: doc, tipo: x.tipo, nat: x.nat, fecha: x.fecha, tercero: texto(x.tercero, 160), valor, ...o, huella: 'historia' };
+    });
+    const mover = (s) => env.DB.prepare(`UPDATE cajas AS c SET ajuste_bs=ajuste_bs ${s} (${SUMA_BS}) WHERE bolivares=1 AND ajuste_bs IS NOT NULL`);
+    const r = await env.DB.batch([mover('+'), ...listas.map((f) => { const k = Object.keys(f); return env.DB.prepare(`INSERT INTO pos (${k}) VALUES (${k.map(() => '?')}) ON CONFLICT (id) DO NOTHING`).bind(...Object.values(f)); }), mover('-'), subir(env)]);
+    return { ok: true, nuevas: r.slice(1, -2).reduce((t, x) => t + x.meta.changes, 0) };
   },
   'GET comparar': (env) => comparar(env),
   'POST invitar': (env, u, p, b) => { exigir(u.invita, 403, 'Solo Juan Pablo o Miller pueden invitar.'); return acceso.invitar(env, acceso.limpio(b.usuario)); },
