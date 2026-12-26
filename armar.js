@@ -61,9 +61,9 @@ const PUENTE = '<script>(' + function (base, crm) {
   // Si el panel cambia y un trozo ya no está, no se toca nada: sigue contestando como antes.
   // Ficha del cliente: «Últimas notas» era solo texto. Cada nota lleva su botón para ver, imprimir o descargar la factura (pedido de Juan Pablo, 26-dic-2026).
   function notasConFactura(h) {
-    var viejo = "'</span><em>'+(priv?'':M2(x[2]))+'</em></div>').join('')+'</div>')};", nuevo = "'</span><em>'+(priv?'':M2(x[2]))+'</em>'+(conGas()?'<button type=\"button\" class=\"sx-more\" style=\"margin:0;min-height:44px;flex:none\" data-verfx=\"'+x[1]+'\">Ver factura</button>':'')+'</div>').join('')+'</div>')};";
+    var viejo = "'</span><em>'+(priv?'':M2(x[2]))+'</em></div>').join('')+'</div>')};", nuevo = "'</span><em>'+(priv?'':M2(x[2]))+'</em>'+(conGas()?'<button type=\"button\" class=\"sx-more\" style=\"width:auto;margin:0;height:44px;padding:0 14px;flex:none\" data-verfx=\"'+x[1]+'\">Ver factura</button>':'')+'</div>').join('')+'</div>')};";
     if (h.split(viejo).length !== 2) { console.warn('ficha: el panel cambió, las notas quedan sin botón'); return h; }
-    return h.split(viejo).join(nuevo);
+    return h.split(viejo).join(nuevo).replace("c.nums.slice(0,6).map(x=>'<div><span>'", "c.nums.slice(0,6).map(x=>'<div style=\"align-items:center;flex-wrap:wrap\"><span style=\"flex:1 1 auto\">'");
   }
   window.__asis = function (h) {
     h = notasConFactura(h);
