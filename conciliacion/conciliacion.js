@@ -540,15 +540,13 @@
     if (!datos.yo.invita) { $('q-estado').textContent = 'Solo Juan Pablo o Miller pueden cuadrar las cajas.'; return; }
     if (!de) { $('q-estado').textContent = 'Abre POS Gold y toca «Cuadrar cajas» en tu barra de favoritos.'; return; }
     $('q-estado').textContent = 'Leyendo POS Gold…';
-    C.posgold.then(function (H) {
-      window.addEventListener('message', function oir(e) {
-        if (e.source !== de || e.origin !== H || !e.data || (!e.data.error && !Array.isArray(e.data.cajas))) return;
-        window.removeEventListener('message', oir); clearTimeout(reloj);
-        cuadrar(e.data).catch(function (x) { $('q-estado').textContent = x.message; });
-      });
-      reloj = setTimeout(function () { $('q-estado').textContent = 'POS Gold no respondió. Vuelve a tocar «Cuadrar cajas» allá.'; }, 90000);
-      de.postMessage('aurita-lista', H);
+    window.addEventListener('message', function oir(e) {
+      if (e.source !== de || e.origin !== C.posgold || !e.data || (!e.data.error && !Array.isArray(e.data.cajas))) return;
+      window.removeEventListener('message', oir); clearTimeout(reloj);
+      cuadrar(e.data).catch(function (x) { $('q-estado').textContent = x.message; });
     });
+    reloj = setTimeout(function () { $('q-estado').textContent = 'POS Gold no respondió. Vuelve a tocar «Cuadrar cajas» allá.'; }, 90000);
+    de.postMessage('aurita-lista', C.posgold);
   }
   async function cuadrar(paquete) {
     if (paquete.error) throw new Error('Tu sesión de POS Gold está cerrada. Entra allá y vuelve a tocar «Cuadrar cajas».');
@@ -591,7 +589,7 @@
   async function ajustes() {
     $('e-ajustes').textContent = $('n-favorito').textContent = '';
     $('s-favorito').hidden = !datos.yo.invita;
-    if (datos.yo.invita) C.posgold.then(function (H) { $('favorito').href = C.favorito(H); });
+    $('favorito').href = C.favorito();
     if (!$('d-ajustes').open) { $('enlace').hidden = true; $('d-ajustes').showModal(); }
     try {
       var a = await C.pedir('ajustes');

@@ -71,8 +71,9 @@
     await lista;
     W.postMessage(d, O);
   }
-  C.posgold = fetch('config.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (c) { return c.posgold; });
-  C.favorito = function (H) {
-    return 'javascript:' + encodeURIComponent('(' + enPosGold.toString().replace(/\n\s*/g, ' ') + ')(' + JSON.stringify(H) + ',' + JSON.stringify(new URL('../', location.href).href) + ')');
+  // Va en la página y no en config.json: ese archivo se reescribe solo al publicar el servidor.
+  C.posgold = document.currentScript.dataset.posgold;
+  C.favorito = function () {
+    return 'javascript:' + encodeURIComponent('(' + enPosGold.toString().replace(/\n\s*/g, ' ') + ')(' + JSON.stringify(C.posgold) + ',' + JSON.stringify(new URL('../', location.href).href) + ')');
   };
 })(window.Conciliacion);

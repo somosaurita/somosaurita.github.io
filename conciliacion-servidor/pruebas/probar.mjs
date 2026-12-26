@@ -31,7 +31,8 @@ const centavos = (x) => Math.round(Number(x) * 100);
 /* ---------- cuadrar con POS Gold: qué se envía y qué se deja para una persona ---------- */
 {
   const w = { Conciliacion: {}, location: { href: 'http://x/conciliacion/' } };
-  new Function('window', 'location', 'fetch', readFileSync(aqui + '../conciliacion/cuadrar.js', 'utf8'))(w, w.location, async () => ({ json: async () => ({}) }));
+  new Function('window', 'location', 'document', readFileSync(aqui + '../conciliacion/cuadrar.js', 'utf8'))(w, w.location, { currentScript: { dataset: { posgold: 'https://pos' } } });
+  ok(decodeURIComponent(w.Conciliacion.favorito()).endsWith('("https://pos","http://x/")'), 'el favorito sabe cuál es POS Gold y a dónde volver');
   const f = (d) => `/Date(${Date.parse(d + 'T05:00Z')})/`, m = (prefijo, numero, valor, dia = '2026-12-22') => ({ contabdetid: numero, prefijo, numero, nat: valor > 0 || prefijo.startsWith('RC') ? 'D' : 'C', fecha: f(dia), valor });
   const p = (documento, valor, fecha = '2026-12-22') => ({ documento, tipo: documento.split(' ')[0], caja: 1, nat: documento.startsWith('RC') ? 'D' : 'C', fecha, valor });
   const plan = (pos, movimientos, saldo, mas = 0) => w.Conciliacion.plan(pos, [{ id: 1, saldo }], { desde: '2026-11-01', cajas: [{ id: 1, inicial: 100, final: 100 + movimientos.reduce((t, x) => t + x.valor, 0) + mas, movimientos }] }, '2026-12-24');
