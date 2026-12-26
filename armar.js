@@ -59,7 +59,14 @@ const PUENTE = '<script>(' + function (base, crm) {
   }
   // El panel contestaba con una frase fija apenas oía «venta», «meta» o «cobrar». Ahora esa cuenta es un dato para la IA, que contesta lo que de verdad se preguntó.
   // Si el panel cambia y un trozo ya no está, no se toca nada: sigue contestando como antes.
+  // Ficha del cliente: «Últimas notas» era solo texto. Cada nota lleva su botón para ver, imprimir o descargar la factura (pedido de Juan Pablo, 26-dic-2026).
+  function notasConFactura(h) {
+    var viejo = "'</span><em>'+(priv?'':M2(x[2]))+'</em></div>').join('')+'</div>')};", nuevo = "'</span><em>'+(priv?'':M2(x[2]))+'</em>'+(conGas()?'<button type=\"button\" class=\"sx-more\" style=\"margin:0;min-height:44px;flex:none\" data-verfx=\"'+x[1]+'\">Ver factura</button>':'')+'</div>').join('')+'</div>')};";
+    if (h.split(viejo).length !== 2) { console.warn('ficha: el panel cambió, las notas quedan sin botón'); return h; }
+    return h.split(viejo).join(nuevo);
+  }
   window.__asis = function (h) {
+    h = notasConFactura(h);
     var hechos = function (q, R) {
       var l = [], v = {}, mete = function (t) { if (t && !v[t]) { v[t] = 1; l.push('- ' + t); } };
             ['cuanto vendi hoy', 'cuanto vendi ayer', 'cuanto vendi esta semana', 'cuanto vendi este mes', 'cuanto falta para la meta', 'a quien le escribo hoy', 'quien debe mas'].forEach(function (x) { try { var r = local(x); mete(r && r.t); } catch (e) {} });
