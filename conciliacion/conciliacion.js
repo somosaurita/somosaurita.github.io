@@ -5,10 +5,10 @@
     GV: ['Gastos variables', 'sale'], GF: ['Gastos fijos', 'sale'], GP: ['Gastos de personal', 'sale'], PP: ['Pagos a proveedores', 'sale'], TRC: ['Traslado de cajas', 'traslado'] };
   var LINEAS = { italiana: 'Italiana', miller: 'Miller', ebc: 'AURA MARKET (EBC)', maracaibo: 'Maracaibo' };
   // Lo de Miller también se factura en Italiana.
-  var TIENDAS = { italiana: 'Italiana', ebc: 'AURA MARKET (EBC)', maracaibo: 'Maracaibo' };
+  var TIENDAS = { italiana: 'Italiana', ebc: 'AURA MARKET (EBC)' };
   var CONCEPTOS = Object.assign({}, TIENDAS, { gastos: 'Recibo de gastos', GV: 'Gasto variable', GF: 'Gasto fijo', GP: 'Gasto de personal', PP: 'Pago a proveedor', TRC: 'Traslado', envases: 'Envases (IYC)', diferencia: 'Diferencia', prestamo: 'Préstamo', deuda: 'Deuda pendiente', otro: 'Otro ingreso' });
   var SIN_TIENDA = [['diferencia', /\bDIF/i], ['gastos', /GASTO/i], ['envases', /IYC/i], ['prestamo', /PR[EÉ]STAMO/i], ['deuda', /DEUDA/i]];
-  var MCBO = 55, EFECTIVO = [44, MCBO];
+  var EFECTIVO = [44, 55];
   // El equipo escribe RCBN, RCB y EBC en su hoja: buscar así también sirve.
   var ALIAS = { RCBS: ['RCBN'], RC: ['RCB', 'RCBN'], RCEBC: ['EBC'], TRC: ['TR'] };
   var CODIGO = /^(it|ebc|iyc|rcbn|rcbs|rcebc|rcb|rc|trc|tr|gv|gf|gp|pp)?[\s:-]*(\d+)$/;
@@ -29,19 +29,19 @@
   function el(tag, texto, clase) { var e = document.createElement(tag); if (texto != null) e.textContent = texto; if (clase) e.className = clase; return e; }
   function dia(f) { var p = f.split('-'); return p[2] + '/' + p[1] + '/' + p[0].slice(2); }
   function hoy() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
-  function corto(nombre) { return nombre.replace(/^CAJA /, '').replace(/\s*#?\d{4}$/, '').toLowerCase().replace(/(^|\s)\S/g, function (x) { return x.toUpperCase(); }).replace(/\b(Usd|Usdt|Mcbo)\b/g, function (x) { return x.toUpperCase(); }); }
+  function corto(nombre) { return nombre.replace(/^CAJA /, '').replace(/^DIVISA EFECTIVO MCBO$/, 'EFECTIVO MARACAIBO').replace(/\s*#?\d{4}$/, '').toLowerCase().replace(/(^|\s)\S/g, function (x) { return x.toUpperCase(); }).replace(/\b(Usd|Usdt|Mcbo)\b/g, function (x) { return x.toUpperCase(); }); }
   // En POS Gold los nombres están en mayúsculas.
   function propio(s) { return String(s || '').toLowerCase().replace(/(^|[\s(.\/-])([a-záéíóúüñ])/g, function (x, a, b) { return a + b.toUpperCase(); }).replace(/ (De|Del|La|Las|Los|Y|E) (?=\S)/g, function (x) { return x.toLowerCase(); }).replace(/\b(C\.a|S\.a)\b/gi, function (x) { return x.toUpperCase(); }); }
   function diaLargo(f) { var x = new Date(f + 'T12:00').toLocaleDateString('es-VE', { weekday: 'long', day: 'numeric', month: 'long' }); return f === hoy() ? 'Hoy, ' + x : x[0].toUpperCase() + x.slice(1); }
   function momento(n) { return new Date(n).toLocaleString('es-VE', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }); }
-  /* Qué es cada movimiento. Un ingreso lleva su tienda: la que marca POS Gold o, si no, la de la caja o la factura. Si no es de una tienda, lo dice el detalle. */
+  /* Qué es cada movimiento; dónde está el dinero lo dice la caja. Un ingreso lleva su tienda: la que marca POS Gold o la de la factura. Maracaibo es una caja: lo que entra ahí es de Italiana, salvo que sea EBC. Si no es de una tienda, lo dice el detalle. */
   function concepto(f) {
     if (f.sentido !== 'entra') return f.tipo;
-    if (f.linea) return f.linea === 'miller' ? 'italiana' : f.linea;
-    if (f.tipo === 'RCEBC') return 'ebc';
-    if (f.caja === MCBO) return 'maracaibo';
+    if (f.linea === 'ebc' || f.tipo === 'RCEBC') return 'ebc';
+    if (f.linea === 'italiana' || f.linea === 'miller') return 'italiana';
     var it = /\bIT/i.test(f.factura || ''), ebc = /EBC/i.test(f.factura || '');
     if (it !== ebc) return ebc ? 'ebc' : 'italiana';
+    if (f.linea) return 'italiana';
     return (SIN_TIENDA.find(function (x) { return x[1].test(f.detalle || ''); }) || ['otro'])[0];
   }
   function caja(id) { var c = datos.cajas.find(function (x) { return x.id === id; }); return c ? corto(c.nombre) : 'Caja ' + id; }
@@ -221,7 +221,7 @@
     var zona = $('lista'); zona.textContent = '';
     if (!v.length) { zona.append(el('p', tarea && !q && !cuales && !de ? 'Listo, no queda nada de esto por hacer.' : filas.length ? 'Nada coincide con este filtro.' : datos.revisado ? 'No hay movimientos en este mes.' : 'Aquí aparecerán los movimientos cuando conectes POS Gold en Ajustes.', 'vacio')); otroMes(q, zona.firstChild, false); return; }
     var ul, ultimo = '', cab = el('div', null, 'cabeza'); cab.setAttribute('aria-hidden', 'true');
-    cab.append(el('span', 'Movimiento'), el('span', 'Concepto'), el('span', 'Estado'), el('span', 'Monto', 'num'), el('span', 'Factura'), el('span', 'Cruce sistema')); zona.append(cab);
+    cab.append(el('span', 'Movimiento'), el('span', 'Caja'), el('span', 'Concepto'), el('span', 'Estado'), el('span', 'Monto', 'num'), el('span', 'Factura'), el('span', 'Cruce sistema')); zona.append(cab);
     v.slice(0, cuantas).forEach(function (f) {
       if (f.fecha !== ultimo) { ultimo = f.fecha; ul = el('ul'); zona.append(el('h3', diaLargo(f.fecha)), ul); }
       ul.append(renglon(f, cual));
@@ -285,7 +285,7 @@
     var li = el('li'), b = el('button'), q = el('span', null, 'que'), n = el('span', null, 'cuanto num'), m = marca(f), signo = f.sentido === 'entra' ? '+' : f.sentido === 'sale' ? '−' : '';
     b.type = 'button'; b.onclick = function () { detalle(f); };
     q.append(el('b', nombre(f)));
-    q.append(el('small', [f.sentido !== 'traslado' && caja(f.caja), f.referencia && 'ref.\u00a0' + f.referencia, f.sentido === 'entra' ? f.asesor : f.tipo === 'TRC' ? '' : f.detalle ? f.detalle[0] + f.detalle.slice(1).toLowerCase() : (TIPOS[f.tipo] || [''])[0]].filter(Boolean).join(' · ')));
+    q.append(el('small', [f.referencia && 'ref.\u00a0' + f.referencia, f.sentido === 'entra' ? f.asesor : f.tipo === 'TRC' ? '' : f.detalle ? f.detalle[0] + f.detalle.slice(1).toLowerCase() : (TIPOS[f.tipo] || [''])[0]].filter(Boolean).join(' · ')));
     if (f.revisar) q.append(el('small', bs(f.bolivares) + ' entre ' + n4.format(f.tasa) + ' da ' + usd(f.bolivares / f.tasa)));
     if (f.nota) q.append(el('small', '“' + f.nota + '”'));
     // Un pago en varios recibos: cada renglón es su parte, para no ver los mismos bolívares dos veces.
@@ -299,7 +299,7 @@
     }
     var e = el('span', m ? m[0] : '', 'marca' + (m && m[1] ? ' ' + m[1] : '')); e.hidden = !m;
     var z = el('span', null, 'numeros');
-    [['Concepto', CONCEPTOS[f.concepto], 'concepto'], ['Factura', f.factura !== cruce(f) && f.factura, 'factura'], ['Cruce sistema', cruce(f), 'cruce']].forEach(function (x) { var s = el('span', null, x[2] + (x[1] ? '' : ' sin')); s.append(el('small', x[0]), el('b', x[1] || '—')); var o = x[2] === 'cruce' ? otros(x[1]) : x[2] === 'concepto' && f.linea === 'miller' ? ['Miller'] : []; if (o[0]) s.append(el('span', o.map(function (y, i) { return i < o.length - 1 ? y.split('\u00a0')[0] : y; }).join(' · '), 'otro')); z.append(s); });
+    [['Caja', donde(f), 'lugar'], ['Concepto', CONCEPTOS[f.concepto], 'concepto'], ['Factura', f.factura !== cruce(f) && f.factura, 'factura'], ['Cruce sistema', cruce(f), 'cruce']].forEach(function (x) { var s = el('span', null, x[2] + (x[1] ? '' : ' sin')); s.append(el('small', x[0]), el('b', x[1] || '—')); var o = x[2] === 'cruce' ? otros(x[1]) : x[2] === 'concepto' && f.linea === 'miller' ? ['Miller'] : []; if (o[0]) s.append(el('span', o.map(function (y, i) { return i < o.length - 1 ? y.split('\u00a0')[0] : y; }).join(' · '), 'otro')); z.append(s); });
     b.append(q, e, n, z); li.append(b);
     return li;
   }
