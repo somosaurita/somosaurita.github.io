@@ -3,13 +3,11 @@
   var C = window.Conciliacion, $ = function (id) { return document.getElementById(id); };
   var TIPOS = { RCBS: ['Recibos en bolívares', 'entra'], RC: ['Recibos en divisas', 'entra'], RCEBC: ['Recibos EBC', 'entra'],
     GV: ['Gastos variables', 'sale'], GF: ['Gastos fijos', 'sale'], GP: ['Gastos de personal', 'sale'], PP: ['Pagos a proveedores', 'sale'], TRC: ['Traslado de cajas', 'traslado'] };
-  var LINEAS = { italiana: 'Italiana', miller: 'Miller', ebc: 'AURA MARKET (EBC)', maracaibo: 'Maracaibo' };
-  // Lo de Miller también se factura en Italiana.
   var TIENDAS = { italiana: 'Italiana', ebc: 'AURA MARKET (EBC)' };
   var CONCEPTOS = Object.assign({}, TIENDAS, { gastos: 'Recibo de gastos', GV: 'Gasto variable', GF: 'Gasto fijo', GP: 'Gasto de personal', PP: 'Pago a proveedor', TRC: 'Traslado', envases: 'Envases (IYC)', diferencia: 'Diferencia', prestamo: 'Préstamo', deuda: 'Deuda pendiente', otro: 'Otro ingreso' });
   var SIN_TIENDA = [['diferencia', /\bDIF/i], ['gastos', /GASTO/i], ['envases', /IYC/i], ['prestamo', /PR[EÉ]STAMO/i], ['deuda', /DEUDA/i]];
   var EFECTIVO = [44, 55];
-  // El equipo escribe RCBN, RCB y EBC en su hoja: buscar así también sirve.
+  // Se muestra solo el número de POS Gold. Quien busque con los nombres viejos (RCBN, RCB, EBC) igual lo encuentra.
   var ALIAS = { RCBS: ['RCBN'], RC: ['RCB', 'RCBN'], RCEBC: ['EBC'], TRC: ['TR'] };
   var CODIGO = /^(it|ebc|iyc|rcbn|rcbs|rcebc|rcb|rc|trc|tr|gv|gf|gp|pp)?[\s:-]*(\d+)$/;
   var CADA = 15000, PAGINA = 120;
@@ -35,6 +33,7 @@
   function diaLargo(f) { var x = new Date(f + 'T12:00').toLocaleDateString('es-VE', { weekday: 'long', day: 'numeric', month: 'long' }); return f === hoy() ? 'Hoy, ' + x : x[0].toUpperCase() + x.slice(1); }
   function momento(n) { return new Date(n).toLocaleString('es-VE', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }); }
   /* Qué es cada movimiento; dónde está el dinero lo dice la caja. Un ingreso lleva su tienda: la que marca POS Gold o la de la factura. Maracaibo es una caja: lo que entra ahí es de Italiana, salvo que sea EBC. Si no es de una tienda, lo dice el detalle. */
+  function tienda(f) { return f.linea ? (f.linea === 'ebc' ? 'ebc' : 'italiana') : ''; }
   function concepto(f) {
     if (f.sentido !== 'entra') return f.tipo;
     if (f.linea === 'ebc' || f.tipo === 'RCEBC') return 'ebc';
@@ -146,7 +145,7 @@
       var c = cruce(f) || '', num = c.replace(/\D/g, '');
       f.codigos = (num ? [c.replace(' ', '')].concat((ALIAS[f.tipo] || []).map(function (x) { return x + num; })) : []).join(' ').toLowerCase().split(' ').concat(f.factura === c ? [] : facturas(f.factura || '', f.detalle || '')).filter(Boolean);
       f.concepto = concepto(f);
-      f.texto = [f.documento, f.codigos.join(' '), LINEAS[f.linea], CONCEPTOS[f.concepto], f.tercero, f.detalle, f.factura, f.referencia && 'ref. ' + f.referencia, f.asesor, f.nota, f.chat, usd(f.valor), monto(f), f.valor / 100, f.bolivares && f.bolivares / 100].join(' ').toLowerCase();
+      f.texto = [f.documento, f.codigos.join(' '), CONCEPTOS[f.concepto], donde(f), f.tercero, f.detalle, f.factura, f.referencia && 'ref. ' + f.referencia, f.asesor, f.nota, f.chat, usd(f.valor), monto(f), f.valor / 100, f.bolivares && f.bolivares / 100].join(' ').toLowerCase();
     });
     filas.sort(function (a, b) { return a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0; });
   }
@@ -167,7 +166,9 @@
       // Sin el saldo de partida nunca se inventa una cifra.
       var falta = c.bolivares && c.saldo_bs == null, li = el('li'), b = el('button', falta ? 'Escribir cuánto hay' : 'Corregir saldo'); b.type = 'button';
       b.onclick = function () { abrirSaldo(c); };
-      li.append(el('span', c.bolivares ? 'Disponible en bolívares' : corto(c.nombre)), el('b', falta ? 'Bs —' : c.bolivares ? bs(c.saldo_bs) : usd(c.saldo), 'num'), b); return li;
+      li.append(el('span', c.bolivares ? 'Disponible en bolívares' : corto(c.nombre)), el('b', falta ? 'Bs —' : c.bolivares ? bs(c.saldo_bs) : usd(c.saldo), 'num'));
+      if (c.bolivares) li.append(el('strong', usd(c.saldo) + ' en POS Gold', 'num'));
+      li.append(b); return li;
     }));
     // Una caja no puede deber dinero: si sale en negativo, falta anotar lo que le llegó de otra.
     var trc = Math.max.apply(null, filas.map(function (f) { return f.sentido === 'traslado' ? Number(cruce(f).replace(/\D/g, '')) : 0; }).concat(0)), resta = datos.cajas.reduce(function (t, c) { return t + (c.sin_anotar || 0); }, 0);
@@ -185,7 +186,7 @@
   }
 
   function listar() {
-    // En la hoja del equipo el efectivo en dólares es uno solo; en POS Gold son dos cajas.
+    // El efectivo en dólares está en dos cajas de POS Gold: se pueden ver juntas.
     var junto = $('caja').value === 'efectivo', cual = junto ? 0 : Number($('caja').value), cuales = junto ? EFECTIVO : cual ? [cual] : null, de = $('concepto').value, q = $('buscar').value.trim().toLowerCase(), num = CODIGO.exec(q);
     // «IT 6884» o «RCBN-3841» es un número completo: no se busca «it» por un lado y «6884» por otro.
     if (num && num[1]) q = num[1] + num[2]; else num = null;
@@ -209,14 +210,14 @@
     v.forEach(function (f) {
       if (f.sentido !== 'traslado') { t[f.sentido] += f.valor; if (f.cuenta === 1) t[f.sentido === 'entra' ? 'ebs' : 'sbs'] += f.bolivares || 0; }
       if (f.cuenta === 1 && (!f.moneda || f.moneda === 'VES')) { t.com += f.comision || 0; if (f.tasa) t.cusd += (f.comision || 0) / f.tasa; }
-      var l = f.linea || (TIENDAS[f.concepto] && f.concepto); if (l) por[l] = (por[l] || 0) + f.valor;
+      if (TIENDAS[f.concepto]) por[f.concepto] = (por[f.concepto] || 0) + f.valor;
     });
     var d = $('totales'); d.textContent = '';
     [['Entró', usd(t.entra) + (t.ebs ? ' (' + bs(t.ebs) + ')' : ''), 'entra'], ['Salió', usd(t.sale) + (t.sbs ? ' (' + bs(t.sbs) + ')' : ''), 'sale'], ['Comisiones pagadas', bs(t.com) + (t.cusd ? ' (' + usd(t.cusd) + ')' : ''), '']].concat(junto ? [['Hay hoy en las dos cajas', usd(datos.cajas.reduce(function (s, c) { return s + (EFECTIVO.indexOf(c.id) >= 0 ? c.saldo : 0); }, 0)), '']] : []).forEach(function (x) {
       var g = el('div'); g.append(el('dt', x[0]), el('dd', x[1], x[2])); d.append(g);
     });
 
-    $('lineas').textContent = Object.keys(LINEAS).filter(function (l) { return por[l]; }).map(function (l) { return LINEAS[l] + ' ' + usd(por[l]); }).join(' · ');
+    $('lineas').textContent = Object.keys(TIENDAS).filter(function (l) { return por[l]; }).map(function (l) { return TIENDAS[l] + ' ' + usd(por[l]); }).join(' · ');
 
     var zona = $('lista'); zona.textContent = '';
     if (!v.length) { zona.append(el('p', tarea && !q && !cuales && !de ? 'Listo, no queda nada de esto por hacer.' : filas.length ? 'Nada coincide con este filtro.' : datos.revisado ? 'No hay movimientos en este mes.' : 'Aquí aparecerán los movimientos cuando conectes POS Gold en Ajustes.', 'vacio')); otroMes(q, zona.firstChild, false); return; }
@@ -262,7 +263,7 @@
 
   /* Todo lo que se puede escribir en el buscador para llegar a este movimiento. */
   function formas(f) {
-    var c = cruce(f), l = [propio(f.tercero)].concat(f.factura === c ? [] : facturas(f.factura || '', f.detalle || '').map(function (x) { return x.replace(/^([a-z]+)/, function (y) { return y.toUpperCase() + '\u00a0'; }); }), c, otros(c), f.referencia && 'ref.\u00a0' + f.referencia, monto(f), usd(f.valor));
+    var c = cruce(f), l = [propio(f.tercero)].concat(f.factura === c ? [] : facturas(f.factura || '', f.detalle || '').map(function (x) { return x.replace(/^([a-z]+)/, function (y) { return y.toUpperCase() + '\u00a0'; }); }), c, f.referencia && 'ref.\u00a0' + f.referencia, monto(f), usd(f.valor));
     return l.filter(function (x, i) { return x && l.indexOf(x) === i; });
   }
 
@@ -276,8 +277,6 @@
   }
   // «Cruce sistema» es como el equipo llama al número del documento en POS Gold. Un traslado anotado aquí lo trae en «factura».
   function cruce(f) { return f.aqui ? (f.tipo === 'TRC' ? f.factura : '') : f.documento; }
-  // Los otros nombres que el equipo le da a ese mismo número en su hoja: RCBS 3841 es su RCBN 3841.
-  function otros(doc) { var p = String(doc || '').split(' '); return p[1] ? (ALIAS[p[0]] || []).map(function (x) { return x + '\u00a0' + p[1]; }) : []; }
   function marca(f) {
     return f.aqui && f.tipo !== 'TRC' ? ['Falta en POS Gold'] : f.pendiente ? ['Sin identificar'] : f.revisar ? ['No cuadra'] : f.chat ? ['Cruzado', 'si'] : f.por_cruzar ? ['Por cruzar'] : null;
   }
@@ -299,7 +298,7 @@
     }
     var e = el('span', m ? m[0] : '', 'marca' + (m && m[1] ? ' ' + m[1] : '')); e.hidden = !m;
     var z = el('span', null, 'numeros');
-    [['Caja', donde(f), 'lugar'], ['Concepto', CONCEPTOS[f.concepto], 'concepto'], ['Factura', f.factura !== cruce(f) && f.factura, 'factura'], ['Cruce sistema', cruce(f), 'cruce']].forEach(function (x) { var s = el('span', null, x[2] + (x[1] ? '' : ' sin')); s.append(el('small', x[0]), el('b', x[1] || '—')); var o = x[2] === 'cruce' ? otros(x[1]) : x[2] === 'concepto' && f.linea === 'miller' ? ['Miller'] : []; if (o[0]) s.append(el('span', o.map(function (y, i) { return i < o.length - 1 ? y.split('\u00a0')[0] : y; }).join(' · '), 'otro')); z.append(s); });
+    [['Caja', donde(f), 'lugar'], ['Concepto', CONCEPTOS[f.concepto], 'concepto'], ['Factura', f.factura !== cruce(f) && f.factura, 'factura'], ['Cruce sistema', cruce(f), 'cruce']].forEach(function (x) { var s = el('span', null, x[2] + (x[1] ? '' : ' sin')); s.append(el('small', x[0]), el('b', x[1] || '—')); z.append(s); });
     b.append(q, e, n, z); li.append(b);
     return li;
   }
@@ -312,13 +311,13 @@
     var com = f.comision ? (f.moneda === 'USD' ? usd(f.comision) : f.moneda === 'COP' ? plata(f.comision, 'COP ') : bs(f.comision)) : '';
     $('cuentas').textContent = ecuacion(monto(f), f.tasa, com, usd(f.valor));
     var d = $('datos'); d.textContent = '';
-    [['Factura', f.factura !== cruce(f) && f.factura], ['Cruce sistema', [cruce(f)].concat(otros(cruce(f))).filter(Boolean).join(' · ')], ['Tipo', (TIPOS[f.tipo] || [f.tipo])[0]], ['Fecha', dia(f.fecha)], ['Caja', donde(f)], ['Referencia', f.referencia], ['Asesor', f.asesor], ['Concepto', CONCEPTOS[f.concepto] + (f.linea === 'miller' ? ' · Miller' : '')], ['Pago completo', f.reparto > 1 && usd(f.valor_total) + ' en ' + f.reparto + ' recibos'],
+    [['Factura', f.factura !== cruce(f) && f.factura], ['Cruce sistema', cruce(f)], ['Tipo', (TIPOS[f.tipo] || [f.tipo])[0]], ['Fecha', dia(f.fecha)], ['Caja', donde(f)], ['Referencia', f.referencia], ['Asesor', f.asesor], ['Concepto', CONCEPTOS[f.concepto]], ['Pago completo', f.reparto > 1 && usd(f.valor_total) + ' en ' + f.reparto + ' recibos'],
       ['Banco de origen', f.banco], ['Detalle', f.aqui ? '' : f.detalle], ['Tasa', f.aqui && f.tasa_tipo], ['Observación', f.nota], ['Anotó', f.aqui ? f.por : f.nota_por], ['Lo encuentras por', formas(f).join(' · ')]].forEach(function (x) { if (x[1]) d.append(el('dt', x[0]), el('dd', x[1])); });
     $('de-pos').hidden = !!f.aqui; $('de-aqui').hidden = !f.aqui; $('b-anular').hidden = !f.aqui;
     $('de-pos').open = !!f.revisar; pie();
     $('tasa-tipo').hidden = !f.tasa;
     document.querySelectorAll('[name=tt]').forEach(function (r) { r.checked = r.value === (f.tasa_tipo || ''); });
-    $('g-linea').hidden = f.sentido !== 'entra'; $('linea').value = f.linea || '';
+    $('g-linea').hidden = f.sentido !== 'entra'; $('linea').value = tienda(f);
     $('corregir').hidden = f.bolivares == null;
     $('c-bs').value = f.bolivares ? n2.format(f.bolivares / 100) : ''; $('c-tasa').value = f.tasa ? n4.format(f.tasa) : ''; $('c-com').value = f.comision ? n2.format(f.comision / 100) : '';
     $('nota').value = f.aqui ? '' : f.nota; $('documento').value = ''; $('e-detalle').textContent = '';
@@ -450,7 +449,7 @@
       if (!$('documento').value.trim()) throw new Error('Escribe el número que tiene en POS Gold.');
       return C.pedir('reportado', { id: abierta.id, documento: $('documento').value });
     }
-    var n = { documento: abierta.documento, tasa_tipo: (document.querySelector('[name=tt]:checked') || {}).value || '', nota: $('nota').value, linea: $('linea').value };
+    var n = { documento: abierta.documento, tasa_tipo: (document.querySelector('[name=tt]:checked') || {}).value || '', nota: $('nota').value, linea: $('linea').value === tienda(abierta) ? abierta.linea || '' : $('linea').value };
     if (!$('corregir').hidden) Object.assign(n, { bolivares: leer($('c-bs').value), tasa: leer($('c-tasa').value), comision: leer($('c-com').value) });
     return C.pedir('nota', n);
   }, 'd-detalle');
@@ -523,7 +522,7 @@
     var b = datos.cajas.filter(function (c) { return c.bolivares; })[0], t = leer($('cierre').value);
     $('cambiaria').hidden = !b || b.saldo_bs == null;
     if (!b || b.saldo_bs == null || !(t > 0)) { $('t-cambiaria').textContent = ''; return; }
-    // Igual que en la hoja: los dólares de la caja deben ser sus bolívares entre la tasa de cierre.
+    // Los dólares de la caja deben ser sus bolívares entre la tasa de cierre.
     var vale = Math.round(b.saldo_bs / t), dif = vale - b.saldo;
     $('t-cambiaria').textContent = bs(b.saldo_bs) + ' son ' + usd(vale) + ' y POS Gold tiene ' + usd(b.saldo) + '. ' + (dif ? 'Diferencia cambiaria por registrar allá: ' + usd(Math.abs(dif)) + (dif < 0 ? ' de salida.' : ' de entrada.') : 'No hay diferencia cambiaria.');
   }
