@@ -59,7 +59,7 @@ button:disabled{opacity:.55;cursor:default}
 #hacer .hecho b{font-size:20px;line-height:1.7}
 
 #movimientos{scroll-margin-top:12px}
-#filtros{display:grid;grid-template-columns:auto minmax(180px,1fr) 180px 210px;gap:10px;align-items:center;margin-top:12px}
+#filtros{display:grid;grid-template-columns:auto minmax(140px,1fr) 238px 200px 170px;gap:10px;align-items:center;margin-top:12px}
 #tipos{display:flex;gap:2px;padding:3px;border-radius:14px;background:rgba(255,255,255,.4)}
 #tipos button{min-height:36px;padding:0 14px;border-radius:11px;font-size:13px}
 #tipos button:hover{background:rgba(255,255,255,.5)}
@@ -73,21 +73,22 @@ button:disabled{opacity:.55;cursor:default}
 #lista ul{border-radius:18px;background:var(--papel);overflow:hidden}
 #lista li{margin:0;border-top:1px solid var(--linea)}
 #lista li:first-child{border-top:0}
-#lista li button,.cabeza{display:grid;grid-template-columns:minmax(0,1fr) 124px 166px 136px 118px;align-items:center;gap:6px 18px;width:100%;padding:13px 18px}
+#lista li button,.cabeza{display:grid;grid-template-columns:minmax(0,1fr) 118px 116px 160px 128px 112px;align-items:center;gap:6px 18px;width:100%;padding:13px 18px}
 .cabeza{padding:12px 18px 0;font-size:12.5px;font-weight:700}
 .cabeza .num{text-align:right}
 .numeros{display:contents}
 .numeros small{display:none;color:var(--suave);font-size:12.5px}
 .numeros b{font-weight:700}
-.factura,.cabeza span:nth-child(4){padding-left:18px}
+.factura,.cabeza span:nth-child(5){padding-left:18px}
 .que small:empty{display:none}
-.factura{grid-area:1/4;min-width:0;overflow-wrap:anywhere}
+.concepto{grid-area:1/2;min-width:0}
+.factura{grid-area:1/5;min-width:0;overflow-wrap:anywhere}
 .factura b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-weight:600}
-.cruce{grid-area:1/5;white-space:nowrap}
+.cruce{grid-area:1/6;white-space:nowrap}
 .cruce b,.otro{display:block}
 .otro{color:var(--suave);font-size:12.5px}
-#lista .marca{grid-area:1/2;justify-self:start}
-#lista .cuanto{grid-area:1/3}
+#lista .marca{grid-area:1/3;justify-self:start}
+#lista .cuanto{grid-area:1/4}
 #lista li button{border-radius:0;font-weight:400;text-align:left}
 #lista li button:hover{background:#fff}
 #lista li button:focus-visible{outline-offset:-3px}
@@ -163,6 +164,12 @@ li{margin:4px 0}
 #personas li{display:flex;align-items:center;justify-content:space-between;min-height:44px;margin:0;border-top:1px solid var(--linea)}
 #enlace{margin-top:12px;padding:12px;border-radius:13px;background:#fffdf9;overflow-wrap:anywhere}
 
+@media(max-width:1240px){
+  #filtros{grid-template-columns:repeat(6,minmax(0,1fr))}
+  #tipos,#buscar{grid-column:span 3}
+  #tipos button{flex:1}
+  #filtros select{grid-column:span 2}
+}
 @media(max-width:900px){
   #lista li button{grid-template-columns:minmax(0,1fr) auto;padding:12px 14px;gap:4px 12px}
   .cabeza,.numeros .sin{display:none}
@@ -193,8 +200,9 @@ li{margin:4px 0}
   #hacer b{grid-row:1/3;align-self:center}
   #hacer .hecho b{font-size:16px}
   .aviso .principal{width:100%}
-  #filtros{grid-template-columns:1fr 1fr}
-  #tipos,#buscar{grid-column:1/-1}
+  #filtros{grid-template-columns:1.4fr 1fr}
+  #tipos,#buscar,#filtros #caja{grid-column:1/-1}
+  #filtros select{grid-column:auto}
   #tipos button{flex:1;padding:0 6px}
   .botones button{flex:1 1 100%}
   .rejilla{grid-template-columns:1fr}
