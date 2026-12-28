@@ -103,8 +103,9 @@ async function repartir(env, canal, contacto) {
 }
 
 /** Sin número de compra, la nota de un cliente queda en la más nueva. */
-export const anotar = (env, de, ref, autor, texto, auto = 0, vez = 0) =>
-  env.DB.prepare("INSERT INTO notas (de, ref, autor, texto, auto, fecha, vez) VALUES (?1,?2,?3,?4,?5,?6, CASE WHEN ?7>0 THEN ?7 WHEN ?1='lead' THEN IFNULL((SELECT vez FROM conversaciones WHERE id=?2),1) ELSE 1 END)").bind(de, ref, autor, texto, auto, Date.now(), vez).run();
+export const anotar = (...a) => anotacion(...a).run();
+export const anotacion = (env, de, ref, autor, texto, auto = 0, vez = 0) =>
+  env.DB.prepare("INSERT INTO notas (de, ref, autor, texto, auto, fecha, vez) VALUES (?1,?2,?3,?4,?5,?6, CASE WHEN ?7>0 THEN ?7 WHEN ?1='lead' THEN IFNULL((SELECT vez FROM conversaciones WHERE id=?2),1) ELSE 1 END)").bind(de, ref, autor, texto, auto, Date.now(), vez);
 
 export const notasDe = async (env, de, ref, vez = 0) =>
   (await env.DB.prepare('SELECT autor, texto, auto, fecha FROM notas WHERE de=?1 AND ref=?2 AND (?3=0 OR vez=?3) ORDER BY fecha DESC, id DESC LIMIT 60').bind(de, ref, vez).all()).results;

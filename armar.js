@@ -214,7 +214,7 @@ function escribir(salida, aura, italiana, cerrados = {}) {
   const crm = fs.readFileSync(path.join(__dirname, 'crm/index.html'), 'utf8');
   const version = String(Date.now()), programa = fs.readFileSync(path.join(__dirname, 'crm/crm.js'), 'utf8');
   exigir(programa.includes("'__VERSION__'"), 'crm.js perdió su versión');
-  poner('crm/index.html', crm.replace(/(src|href)="((?:crm|acceso|historia-tiktok)\.(?:js|css))"/g, '$1="$2?v=' + version + '"'));
+  poner('crm/index.html', crm.replace(/(src|href)="((?:crm|acceso|audio|historia-tiktok)\.(?:js|css))"/g, '$1="$2?v=' + version + '"'));
   poner('crm/crm.js', programa.replace("'__VERSION__'", "'" + version + "'"));
   fs.cpSync(path.join(__dirname, 'conciliacion'), path.join(salida, 'conciliacion'), { recursive: true });
   const conc = fs.readFileSync(path.join(__dirname, 'conciliacion/index.html'), 'utf8');

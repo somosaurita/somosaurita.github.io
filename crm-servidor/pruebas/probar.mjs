@@ -44,9 +44,9 @@ for (let i = 0; i < 8000; i++) tono[44 + i] = 128 + 60 * Math.sin(i / 3);
 const ARCHIVOS = { wfoto: [readFileSync(new URL('../../img/' + readdirSync(new URL('../../img/', import.meta.url)).find((x) => /\.(webp|png)$/.test(x)), import.meta.url))], waudio: [tono], wdoc: [Buffer.from('<script>1</script>')] };
 let n = 0;
 const falso = createServer((q, r) => {
-  let b = '';
-  q.on('data', (d) => (b += d)).on('end', () => {
-    const c = b ? JSON.parse(b) : null, u = new URL(q.url, FALSO), p = u.pathname;
+  const trozos = [];
+  q.on('data', (d) => trozos.push(d)).on('end', () => {
+    const u = new URL(q.url, FALSO), p = u.pathname, crudo = Buffer.concat(trozos), b = p.startsWith('/aviso/') ? '' : crudo.toString(), c = b ? JSON.parse(b) : p.startsWith('/aviso/') && crudo.length ? crudo : null;
     if (p.startsWith('/candados/')) return r.end(candado[p.slice(10, -4)]);
     if (p !== '/llaves.json') pedidos.push({ m: q.method, p, c, h: q.headers });
     if (p === '/llaves.json') { r.writeHead(200); return r.end(JSON.stringify(mapa)); }
@@ -110,6 +110,7 @@ const falso = createServer((q, r) => {
     if (p === '/waha/api/sessions' && q.method === 'POST') return di({ name: c.name, status: 'STARTING' }, 201);
     if (p.endsWith('/auth/qr')) return di({ mimetype: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' });
     if (p.startsWith('/waha/api/sessions/')) return di({ status: 'SCAN_QR_CODE' });
+    if (p === '/waha/api/sendArchivo') return di({ id: 'SA' + ++n, archivo: 'wa:' + JSON.stringify({ t: c.archivo.clase, m: c.archivo.mime, p: 10, n: c.archivo.nombre }) }, 201);
     if (p === '/waha/api/sendText' || p === '/waha/api/sendImage') return di({ id: 'true_' + c.chatId + '_S' + ++n }, 201);
     if (p.endsWith('/oauth2/token/')) return di({ code: 0, data: { open_id: 'TT_A', access_token: 'tt1', refresh_token: 'rt1', expires_in: 1 } });
     if (p.endsWith('/oauth2/refresh_token/')) return di({ code: 0, data: { open_id: 'TT_A', access_token: 'tt2', refresh_token: 'rt2', expires_in: 86400 } });
@@ -806,6 +807,101 @@ try {
   const otroDia = () => fetch(S + '/cdn-cgi/handler/scheduled').then((r) => r.ok);
   const vacio = await deB(); for (let i = 0; i < (dejar ? 1 : 30) && (await deB()) <= 5; i++) await otroDia();
   ok(dejar || vacio === 0 && (await deB()) > 5, 'al otro día recupera solo lo que no se pudo guardar');
+  /* responder a tiempo: avisos con cifras, la cola, respuestas rápidas, despedidas y archivos */
+  {
+    const { toca } = await import('../src/avisos.js'), { despedida } = await import('../src/seguimiento.js');
+    const minuto = () => fetch(S + '/cdn-cgi/handler/scheduled').then(() => new Promise((r) => setTimeout(r, 300)));
+    // Un navegador de verdad: guarda su llave y abre el aviso como lo hace Chrome (RFC 8291).
+    const navegador = async (llave, nombre) => {
+      const par = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']), suya = Buffer.from(await crypto.subtle.exportKey('raw', par.publicKey)), auth = randomBytes(16);
+      await api(llave, 'POST', 'avisos', { punto: V.AVISOS_PRUEBA + nombre, llave: suya.toString('base64url'), auth: auth.toString('base64url') });
+      const sacar = async (sal, clave, info, n) => Buffer.from(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: sal, info }, await crypto.subtle.importKey('raw', clave, 'HKDF', false, ['deriveBits']), n * 8));
+      const abrir = async (c) => {
+        const sal = c.subarray(0, 16), l = c[20], otra = c.subarray(21, 21 + l), pub = await crypto.subtle.importKey('raw', otra, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+        const base = await sacar(auth, Buffer.from(await crypto.subtle.deriveBits({ name: 'ECDH', public: pub }, par.privateKey, 256)), Buffer.concat([Buffer.from('WebPush: info\0'), suya, otra]), 32);
+        const k = await crypto.subtle.importKey('raw', await sacar(sal, base, Buffer.from('Content-Encoding: aes128gcm\0'), 16), 'AES-GCM', false, ['decrypt']);
+        const claro = Buffer.from(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: await sacar(sal, base, Buffer.from('Content-Encoding: nonce\0'), 12) }, k, c.subarray(21 + l)));
+        return JSON.parse(claro.subarray(0, claro.lastIndexOf(2)).toString());
+      };
+      return async () => Promise.all(pedidos.filter((x) => x.p === '/aviso/' + nombre).map((x) => abrir(x.c)));
+    };
+    // La copia de chats viejos ya terminó, y se usa un WhatsApp que siga vinculado.
+    for (const k in chats) chats[k] = [];
+    await minuto();
+    const wa = (await api(deAura, 'GET', 'conversaciones?marca=aura&tipo=whatsapp&muchas=1')).j.find((x) => x.canal === 'Mi número');
+    sql('DELETE FROM equipos_aviso; UPDATE conversaciones SET espera=0, sin_leer=0; UPDATE tareas SET hecha=1');
+    sql(`UPDATE conversaciones SET asignado='vendeaura' WHERE id IN (${wa.id},${tt.id})`);
+    await api(delJefe, 'POST', 'ficha', { id: ig.id, asignado: 'vendeaura', estado: 'abierto' });
+    const deVende = await navegador(deAura, 'v'), deDos = await navegador(de2, 'd'), deBoss = await navegador(delJefe, 'j'), deOtra = await navegador(deIta, 'i');
+    const antes = Date.now();
+    await porMeta(aviso('instagram', 'IG_A', 'ig-1', 'dia1', '¿Tienen el secreto de mango?'));
+    await minuto(); await minuto();
+    const v1 = await deVende();
+
+    ok(v1.length === 1 && v1[0].t === 'nuevo' && v1[0].n === 1 && v1[0].id === ig.id && v1[0].marca === 'aura', 'al llegar un mensaje avisa enseguida, una sola vez, y el navegador lo puede abrir');
+    ok(!/mango|secreto|cliente_ig/i.test(JSON.stringify(v1)) && !(await deDos()).length && !(await deOtra()).length && !(await deBoss()).length, 'el aviso no dice quién escribió ni qué, y solo le llega a quien lo atiende');
+    sql(`UPDATE conversaciones SET espera=${Date.now() - 20 * 60000} WHERE id=${ig.id}`); await minuto();
+    ok((await deVende()).at(-1).t === 'espera' && (await deVende()).at(-1).hace >= 19 * 60000, 'pasados 15 minutos dice cuántos esperan y desde cuándo');
+    sql(`UPDATE conversaciones SET espera=${Date.now() - 61 * 60000} WHERE id=${ig.id}`); await minuto(); await minuto();
+    const j1 = await deBoss();
+
+    ok(j1.length === 1 && j1[0].t === 'equipo' && j1[0].total === 1, 'pasada una hora se entera quien administra, sin repetir');
+    ok((await deVende()).length === 2, 'y a quien atiende no se le insiste cada minuto');
+
+    // Los frenos, con el reloj en la mano.
+    const H = 3600000, ya = Date.now(), e = (o = {}) => ({ usuario: 'ana', marcas: 'aura', admin: 0, avisado: 0, nuevo: 0, supervisa: 0, ...o }), c = (min, o = {}) => ({ id: 1, asignado: 'ana', atiende: 'ana,leo', marca: 'aura', espera: ya - min * 60000, ultimo: ya - min * 60000, sin_leer: 1, ...o });
+    const cual = (...a) => toca(...a, ya).map((x) => x.t).join();
+    ok(cual(e(), [c(1)], []) === 'nuevo' && cual(e({ nuevo: ya - 60000 }), [c(0)], []) === '' && cual(e(), [c(1, { sin_leer: 0 })], []) === '', 'los mensajes seguidos no hacen sonar el teléfono a cada rato, ni lo ya leído');
+    ok(cual(e({ avisado: ya - 3 * H }), [c(200)], []) === 'espera' && cual(e({ avisado: ya - H }), [c(200)], []) === '' && cual(e({ avisado: ya - 3 * H }), [c(25 * 60)], []) === '', 'si sigue esperando lo recuerda a las dos horas, y deja de insistir al día siguiente');
+    ok(cual(e(), [c(1, { asignado: '' })], []) === 'nuevo' && cual(e({ usuario: 'eva' }), [c(1, { asignado: '' })], []) === '' && cual(e({ usuario: 'leo' }), [c(30)], []) === '', 'un chat sin asignar avisa a quienes atienden esa cuenta; el de otro, a nadie más');
+    ok(cual(e({ admin: 1, usuario: 'boss', marcas: 'italiana' }), [c(90)], []) === '' && cual(e({ admin: 1, usuario: 'boss' }), [c(90)], []) === 'equipo', 'quien administra una marca no recibe avisos de la otra');
+
+    const nov = async (k, desde) => (await api(k, 'GET', 'novedades?desde=' + desde)).j;
+    ok((await nov(deAura, antes - 5000)).nuevos[0]?.id === ig.id && (await nov(deAura, Date.now())).nuevos.length === 0 && (await nov(deAura, 0)).sinLeer === 1, 'la pantalla abierta se entera de lo que llega desde la última vez');
+    ok(!(await nov(de2, antes - 5000)).nuevos.length && !(await nov(delJefe, antes - 5000)).nuevos.length && !(await nov(deIta, antes - 5000)).sinLeer, 'y no suena con los clientes de otra persona');
+
+    const at = await api(delJefe, 'GET', 'atrasos?marca=aura'), suyo = at.j.find((x) => x.quien === 'vendeaura');
+    ok(suyo.esperan === 1 && suyo.hora === 1 && suyo.avisos === 1 && at.j.find((x) => x.quien === 'sale')?.avisos === 0 && (await api(deAura, 'GET', 'atrasos?marca=aura')).e === 403, 'quien administra ve cuántos esperan por persona y quién no activó los avisos');
+    ok((await api(delJefe, 'POST', 'recordar', { usuario: 'vendeaura' })).e === 200 && (await deVende()).at(-1).t === 'recordar' && [404, 409].includes((await api(delJefe, 'POST', 'recordar', { usuario: 'sale' })).e) && (await api(delJefe, 'POST', 'recordar', { usuario: 'vende2' })).e === 409 && (await api(deAura, 'POST', 'recordar', { usuario: 'vende2' })).e === 403, 'puede recordarle a su equipo que responda, y a nadie si no hace falta');
+
+    const sig = async (k, q = '') => (await api(k, 'GET', 'siguiente?marca=aura' + q)).j;
+    sql(`UPDATE conversaciones SET espera=${ya - 30 * H} WHERE id=${wa.id}`);
+    const q1 = await sig(deAura), q2 = await sig(deAura, '&salta=' + q1.id);
+    ok(q1.id === ig.id && q1.quedan === 2 && q2.id === wa.id && (await sig(deAura, `&salta=${ig.id},${wa.id}`)).id === 0, 'la cola da primero a quien espera hoy, después a los viejos, y se puede saltar');
+    ok(![ig.id, wa.id].includes((await sig(de2)).id) && (await api(deAura, 'GET', 'siguiente?marca=italiana')).j.quedan === 0, 'la cola nunca muestra clientes de otra persona ni de otra marca');
+
+    const t0 = 5, d = (x, o = {}) => despedida({ espera: t0, ultimo: t0, ultimo_texto: x, ...o });
+    ok(['Gracias', 'Muchas gracias!! 🙏', '🙏🙏', '❤️', 'Vale, gracias', 'ok gracias', 'Amén 🙌', 'Igualmente, feliz año', 'Gracias, buenas noches'].every((x) => d(x)), 'reconoce una despedida');
+    ok(!['Ok, ¿cuánto cuesta?', 'gracias pero no me llegó', 'Sí', 'Hola', 'Buenas noches', 'Feliz tarde', 'Saludos', 'ok', 'Vale', '👍', '🙏?', 'ok lo quiero', '?', '', '12', 'Buenas tardes, precio', '👍 cuánto', 'gracias?'].some((x) => d(x)) && !d('gracias', { espera: 1 }), 'y no confunde una pregunta, un pedido ni un «gracias» después de otra pregunta');
+    await porMeta(aviso('instagram', 'IG_A', 'ig-1', 'dia2', 'Gracias'));
+    sql(`UPDATE conversaciones SET ultimo_texto='¿Precio?' WHERE id=${wa.id}`);
+    ok(!(await api(deAura, 'GET', 'hoy?marca=aura')).j.espera.some((x) => x.despedida), 'si antes del «gracias» había una pregunta sin responder, sigue esperando');
+    sql(`UPDATE conversaciones SET espera=ultimo WHERE id=${ig.id}`);
+    ok((await api(de2, 'POST', 'despedidos', { ids: [ig.id] })).j.n === 0 && (await api(deAura, 'POST', 'despedidos', { ids: [ig.id, wa.id] })).j.n === 1 && (await sig(deAura)).id === wa.id, 'quita juntas solo las despedidas propias, y vuelve a comprobar cada una');
+
+    const rap = async (k, m = 'aura') => (await api(k, 'GET', 'rapidas?marca=' + m)).j;
+    ok((await rap(deAura)).length === 6 && (await rap(deIta, 'italiana')).length === 6 && (await api(deAura, 'GET', 'rapidas?marca=italiana')).e === 400, 'cada marca empieza con sus respuestas rápidas');
+    const mia = await api(deAura, 'POST', 'rapida', { marca: 'aura', titulo: 'Mía', texto: 'Hola {nombre}' }), de = await api(delJefe, 'POST', 'rapida', { marca: 'aura', titulo: 'Horario', texto: 'De 8 a 5', equipo: true });
+    ok(mia.e === 200 && (await rap(deAura)).length === 8 && (await rap(de2)).length === 7 && (await api(deAura, 'POST', 'rapida', { marca: 'aura', titulo: 'x', texto: 'y', equipo: true })).e === 403 && (await api(deAura, 'POST', 'rapida', { marca: 'aura', titulo: ' ', texto: 'y' })).e === 400, 'las propias solo las ve su dueño; las del equipo las pone quien administra');
+    ok((await api(de2, 'POST', 'quitar-rapida', { id: mia.j.id })).e === 404 && (await api(deAura, 'POST', 'rapida', { id: de.j.id, titulo: 'x', texto: 'y' })).e === 404 && (await api(deAura, 'POST', 'rapida', { id: mia.j.id, titulo: 'Mía 2', texto: 'z' })).e === 200 && (await api(deAura, 'POST', 'quitar-rapida', { id: mia.j.id })).e === 200, 'nadie cambia las de otra persona');
+
+    const rato = await api(deAura, 'POST', 'tarea', { id: ig.id, texto: 'Llamarla', minutos: 60 }), tz = (await api(deAura, 'GET', 'conversacion?id=' + ig.id)).j.tareas.find((t) => t.texto === 'Llamarla');
+    ok(rato.e === 200 && Math.abs(tz.vence - Date.now() - H) < 60000 && (await api(deAura, 'POST', 'tarea', { id: ig.id, texto: 'x', minutos: 2 })).e === 400, 'una tarea puede ser para dentro de una hora');
+    sql(`UPDATE tareas SET vence=${Date.now() - 1000} WHERE texto='Llamarla'`); await minuto(); await minuto();
+    ok((await deVende()).filter((x) => x.t === 'tarea').length === 1, 'y avisa a su hora, una sola vez');
+
+    const oga = 'data:audio/ogg;base64,' + 'T2dn'.repeat(50), pdf = 'data:application/pdf;base64,' + 'JVBE'.repeat(50), sale = (id, archivo, texto = '', k = deAura) => api(k, 'POST', 'enviar', { id, texto, archivo });
+    const ultimo = async (id) => (await api(deAura, 'GET', 'conversacion?id=' + id)).j.mensajes.at(-1);
+    ok((await sale(wa.id, { datos: oga, voz: true, segundos: 4 })).e === 200 && pedidos.at(-1).p.endsWith('/sendArchivo') && pedidos.at(-1).c.archivo.voz && pedidos.at(-1).c.archivo.mime === 'audio/ogg; codecs=opus' && pedidos.at(-1).c.archivo.segundos === 4 && (await ultimo(wa.id)).archivos[0].tipo === 'audio', 'manda una nota de voz por WhatsApp y queda en el chat');
+    ok((await sale(wa.id, { datos: pdf, nombre: 'lista/../precios.pdf' }, 'La lista')).e === 200 && pedidos.at(-1).c.archivo.nombre === 'lista .. precios.pdf' && pedidos.at(-1).c.caption === 'La lista' && (await ultimo(wa.id)).texto === 'La lista', 'manda un PDF con texto');
+    const m4a = 'data:audio/mp4;base64,' + 'AAAA'.repeat(50), porIg = await sale(ig.id, { datos: m4a, voz: true }), url = pedidos.at(-1).c?.message?.attachment?.payload?.url, baja = url && await fetch(url);
+    ok(porIg.e === 200 && pedidos.at(-1).c.message.attachment.type === 'audio' && baja.headers.get('content-type') === 'audio/mp4' && (await ultimo(ig.id)).archivos[0].tipo === 'audio', 'manda un audio por Instagram');
+    const hubo = pedidos.length;
+    ok((await sale(ig.id, { datos: pdf })).e === 400 && (await sale(ig.id, { datos: oga })).e === 400 && (await sale(tt.id, { datos: m4a })).e === 400 && (await sale(wa.id, { datos: 'data:text/html;base64,PGI+' })).e === 400 && (await sale(wa.id, { datos: oga }, 'con texto')).e === 400 && (await sale(wa.id, { datos: pdf }, '', de2)).e === 404 && pedidos.length === hubo, 'no manda lo que esa red no acepta, ni por un chat ajeno');
+    // Para ver la pantalla con gente esperando.
+    if (dejar) sql(`UPDATE conversaciones SET espera=${Date.now()} - (id % 9) * 1900000 - 1000000, ultimo=${Date.now()} - (id % 9) * 1900000 - 1000000, sin_leer=1 WHERE id % 3 < 2 AND estado='abierto'; UPDATE conversaciones SET ultimo_texto='Muchas gracias 🙏' WHERE id % 7=1; DELETE FROM equipos_aviso`);
+  }
+
 } catch (e) { fallas++; console.log('FALLA ' + e.stack); }
 
 console.log(`\n${hechas} pruebas, ${fallas} fallas`);

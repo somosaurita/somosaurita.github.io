@@ -162,9 +162,11 @@ export async function recibir(env, req) {
 }
 
 export async function enviar(env, datos, contacto, texto, canal, foto) {
-  const j = foto
+  const j = foto && foto.clase !== 'image'
+    ? await waha(env, '/api/sendArchivo', 'POST', { session: datos.sesion, chatId: contacto, caption: texto, archivo: { clase: foto.clase, mime: foto.mime, datos: foto.datos, nombre: foto.nombre, voz: foto.voz, segundos: foto.segundos } })
+    : foto
     ? await waha(env, '/api/sendImage', 'POST', { session: datos.sesion, chatId: contacto, caption: texto, file: { mimetype: 'image/jpeg', filename: 'foto.jpg', data: foto.datos }, mini: foto.mini, ancho: foto.ancho, alto: foto.alto })
     : await waha(env, '/api/sendText', 'POST', { session: datos.sesion, chatId: contacto, text: texto });
   const id = j.id && typeof j.id === 'object' ? j.id._serialized : j.id;
-  return id || 'env-' + aleatoria().slice(0, 16);
+  return { id: id || 'env-' + aleatoria().slice(0, 16), archivo: foto && foto.clase !== 'image' ? j.archivo : '' };
 }

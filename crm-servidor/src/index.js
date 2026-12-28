@@ -1,9 +1,9 @@
 // CRM de Somos Aurita: recibe los mensajes de las redes, los guarda y los entrega a la pantalla del equipo.
 import { WorkerEntrypoint } from 'cloudflare:workers';
-import { sha256, iguales, descifrar, aleatoria } from './cripto.js';
+import { sha256, iguales, descifrar } from './cripto.js';
 import { Falla, exigir } from './falla.js';
 import { guardarMensaje, anotar, notasDe } from './datos.js';
-import { conArchivos, servir } from './archivos.js';
+import { conArchivos, servir, salida, publicar } from './archivos.js';
 import * as acceso from './acceso.js';
 import * as tarjetas from './tarjetas.js';
 import * as oportunidades from './oportunidades.js';
@@ -11,6 +11,7 @@ import * as respuestas from './respuestas.js';
 import * as asistente from './asistente.js';
 import * as seguimiento from './seguimiento.js';
 import * as avisos from './avisos.js';
+import * as rapidas from './rapidas.js';
 import * as informes from './informes.js';
 import * as pagos from './pagos.js';
 import * as ventas from './ventas.js';
@@ -114,6 +115,14 @@ const RUTAS = {
   'POST tarea': async (env, u, p, b) => seguimiento.crear(env, u, await ventas.deVez(env, await buscarConversacion(env, u, b.id), b.vez), b),
   'POST tarea-hecha': async (env, u, p, b) => seguimiento.terminar(env, u, await buscarConversacion(env, u, b.id), b.tarea),
   'POST atendido': async (env, u, p, b) => seguimiento.atendido(env, u, await buscarConversacion(env, u, b.id)),
+
+  'POST despedidos': (env, u, p, b) => seguimiento.despedidos(env, u, alcance(u), b),
+  'GET siguiente': (env, u, p) => seguimiento.siguiente(env, alcance(u), p),
+  'GET novedades': avisos.novedades,
+
+  'GET rapidas': rapidas.lista,
+  'POST rapida': rapidas.guardar,
+  'POST quitar-rapida': rapidas.quitar,
 
   'GET avisos': (env) => avisos.publica(env),
   'POST avisos': (env, u, p, b) => avisos.activar(env, u, b),
@@ -268,26 +277,27 @@ const RUTAS = {
   'POST comprobante': tarjetas.ponerComprobante,
 
   'POST enviar': async (env, u, p, b, origen) => {
-    const c = await contactos.via(env, await buscarConversacion(env, u, b.id), b.via), texto = String(b.texto || '').trim(), f = b.foto;
-    exigir((texto || f) && texto.length <= 1000, 400, 'Escribe un mensaje de hasta 1000 letras.');
-    let id, foto = null;
-    if (f) {
+    const c = await contactos.via(env, await buscarConversacion(env, u, b.id), b.via), texto = String(b.texto || '').trim(), f = b.foto, x = b.archivo;
+    exigir((texto || f || x) && texto.length <= 1000, 400, 'Escribe un mensaje de hasta 1000 letras.');
+    let r, foto = null;
+    if (x) foto = await salida(env, origen, c.tipo, x, texto);
+    else if (f) {
       exigir(c.tipo === 'whatsapp' || !texto, 400, 'Aquí la foto va sola y el texto aparte.');
       const jpg = (x, tope) => /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(x) && x.length < tope;
       exigir(jpg(String(f.imagen || ''), 1400000), 400, 'Esa foto no se puede mandar. Prueba con otra.');
-      const clave = aleatoria();
-      await env.DB.prepare('INSERT INTO fotos (clave, imagen, fecha) VALUES (?,?,?)').bind(clave, f.imagen.slice(23), Date.now()).run();
-      foto = { url: origen + '/foto/' + clave + '.jpg', datos: f.imagen.slice(23), mini: jpg(String(f.mini || ''), 20000) ? f.mini.slice(23) : '', ancho: Number(f.ancho) || 0, alto: Number(f.alto) || 0 };
+      foto = { clase: 'image', url: await publicar(env, origen, f.imagen.slice(23), 'image/jpeg', 'jpg'), datos: f.imagen.slice(23), mini: jpg(String(f.mini || ''), 20000) ? f.mini.slice(23) : '', ancho: Number(f.ancho) || 0, alto: Number(f.alto) || 0 };
     }
     try {
-      id = await ENVIAR[c.tipo](env, await descifrar(env.CRM_SECRETO, c.datos), c.ext_id, texto, { id: c.canal_id, ext_id: c.canal_ext }, foto);
+      r = await ENVIAR[c.tipo](env, await descifrar(env.CRM_SECRETO, c.datos), c.ext_id, texto, { id: c.canal_id, ext_id: c.canal_ext }, foto);
     } catch (e) {
-      if (foto) await env.DB.prepare('DELETE FROM fotos WHERE clave=?').bind(foto.url.slice(-68, -4)).run().catch(() => {});
+      if (foto?.url) await env.DB.prepare('DELETE FROM fotos WHERE clave=?').bind(foto.url.split('/').pop().slice(0, 64)).run().catch(() => {});
       throw new Falla(502, 'No salió el mensaje. ' + e.message);
     }
+    // WhatsApp devuelve también cómo volver a abrir el archivo; las demás redes, solo el número del mensaje.
+    const id = r.id || r, adjunto = r.archivo || (foto ? (foto.url ? foto.url + (foto.clase === 'image' ? '' : '#' + foto.clase) : 'telefono') : '');
     // El mensaje ya salió: si no se pudo guardar, no se muestra como error, para que nadie lo mande dos veces.
     try {
-    await guardarMensaje(env, { id: c.canal_id }, { id, contacto: c.ext_id, entrante: false, texto, adjunto: foto ? foto.url : '', autor: u.nombre });
+    await guardarMensaje(env, { id: c.canal_id }, { id, contacto: c.ext_id, entrante: false, texto, adjunto, autor: u.nombre });
     // Si el aviso del propio mensaje llegó antes, igual queda el nombre de quien respondió.
     await env.DB.prepare("UPDATE mensajes SET autor=? WHERE conv_id=? AND ext_id=? AND autor=''").bind(u.nombre, c.id, id).run();
     // Un lead sin dueño queda con la primera persona que le responde.
@@ -333,12 +343,16 @@ const RUTAS = {
 };
 
 const ADMIN = {
+  // Quién tiene clientes esperando, y el recordatorio que se le manda a esa persona.
+  'GET atrasos': avisos.atrasos,
+  'POST recordar': avisos.recordar,
+
   'GET reporte': (env, u, p) => seguimiento.reporte(env, alcance(u), p),
 
   // Quién entra, desde qué equipo y cuándo.
   'GET personas': async (env) => {
     const s = (await env.DB.prepare(`SELECT usuario, equipo, creado, visto FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY usuario ORDER BY creado DESC) AS n FROM sesiones) WHERE n<=5`).all()).results;
-    return (await env.DB.prepare('SELECT usuario, nombre, marcas, admin FROM personas WHERE activo=1 ORDER BY nombre').all()).results
+    return (await env.DB.prepare('SELECT usuario, nombre, marcas, admin, (SELECT COUNT(*) FROM equipos_aviso e WHERE e.usuario=personas.usuario) AS avisos FROM personas WHERE activo=1 ORDER BY nombre').all()).results
       .map((x) => ({ ...x, marcas: x.marcas.split(','), admin: !!x.admin, sesiones: s.filter((y) => y.usuario === x.usuario).map(({ usuario, ...y }) => y) }));
   },
 
@@ -409,11 +423,11 @@ async function atender(req, env, ctx) {
   if (post && ruta === '/entrada/zernio') return zernio.recibir(env, req);
   if (!post && ruta === '/zernio/vuelta') return zernio.vuelta(env, url);
   if (ruta === '/tiktok/vuelta') return tiktok.vuelta(env, url);
-  const foto = !post && /^\/foto\/([a-f0-9]{64})\.jpg$/.exec(ruta);
+  const foto = !post && /^\/foto\/([a-f0-9]{64})\.[a-z0-9]{3,4}$/.exec(ruta);
   if (foto) {
-    const x = await env.DB.prepare('SELECT imagen FROM fotos WHERE clave=?').bind(foto[1]).first();
+    const x = await env.DB.prepare('SELECT imagen, mime FROM fotos WHERE clave=?').bind(foto[1]).first();
     exigir(x, 404, 'No existe.');
-    return new Response(Uint8Array.from(atob(x.imagen), (l) => l.charCodeAt(0)), { headers: { 'content-type': 'image/jpeg', 'x-content-type-options': 'nosniff', 'x-robots-tag': 'noindex' } });
+    return new Response(Uint8Array.from(atob(x.imagen), (l) => l.charCodeAt(0)), { headers: { 'content-type': x.mime, ...(!/^(image|audio)\//.test(x.mime) && { 'content-disposition': 'attachment' }), 'x-content-type-options': 'nosniff', 'x-robots-tag': 'noindex' } });
   }
   const archivo = !post && /^\/archivo\/(\d+)\/(\d+)\/(\d+)\/([a-f0-9]{64})$/.exec(ruta);
   if (archivo) return servir(env, archivo, req);

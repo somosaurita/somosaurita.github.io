@@ -48,5 +48,13 @@ WhatsApp por QR no es una conexión oficial y WhatsApp puede bloquear un número
 - `src/seguimiento.js`: sección «Hoy» (esperan respuesta, tareas, por retomar), motivos de pérdida y reporte de la semana. Los días en que se enfría cada etapa están en `ENFRIA`; los motivos, en `MOTIVOS`. Nada de esto le escribe a un cliente.
 - `respuestas`: una fila por cada vez que se contesta a quien esperaba. De ahí sale cuánto tarda cada persona (mediana). «No necesita respuesta» quita la espera sin contar como respuesta.
 - Los índices de `espera`, `cerrado` y `hecha` son parciales: la consulta debe decir `espera>0` tal cual, además del parámetro, o la base recorre todos los chats.
-- `src/avisos.js`: avisos al teléfono con la página cerrada (Web Push), vacíos a propósito para que ningún dato del cliente salga. De 8 a. m. a 8 p. m., máximo uno cada media hora por equipo. Las llaves se crean solas y quedan cifradas en `ajustes`. En iPhone hay que agregar la página a inicio.
+- `src/avisos.js`: avisos al teléfono con la página cerrada (Web Push). Van cifrados para cada navegador (RFC 8291) y solo llevan cifras y el número interno del chat: ni el nombre ni el mensaje del cliente. De 8 a. m. a 8 p. m.: mensaje nuevo (máximo cada 2 minutos), 15 minutos esperando (máximo cada media hora), recordatorio a las 2 horas, tarea a su hora, y a quien administra cuando un cliente del equipo pasa 1 hora (máximo cada hora). Las llaves se crean solas y quedan cifradas en `ajustes`. En iPhone hay que agregar la página a inicio.
 - Copias: la base de Cloudflare guarda 30 días de historia (Time Travel). Para volver atrás: `wrangler d1 time-travel restore aurita-crm --timestamp=...`. Reescribe toda la base: solo con orden de Juan Pablo.
+
+## Responder a tiempo (28-dic-2026)
+- `GET novedades`: lo que la pantalla abierta consulta cada 20 segundos, también con la pestaña atrás. Suena, muestra un cartel y pone el número en la pestaña.
+- `GET siguiente`: la cola «Responder uno por uno». Primero los del último día, por orden de llegada; después los demás, del más nuevo al más viejo.
+- `src/rapidas.js`: respuestas rápidas del equipo (las cambia quien administra) y propias. Se ponen en la caja con «/» o el botón; siempre las envía una persona. `{nombre}` y `{asesor}` se llenan solos.
+- `POST despedidos`: quita juntos los chats donde el cliente solo dio las gracias. Un «ok» o un 👍 no cuentan: pueden ser un «sí».
+- `GET atrasos` y `POST recordar`: solo administradores. El recordatorio le llega a la persona del equipo, nunca a un cliente.
+- Archivos que se mandan (`salida` en `src/archivos.js`): WhatsApp hasta 8 MB, audios, video MP4 y documentos; Facebook 1,3 MB, audios y documentos; Instagram 1,3 MB, solo audios; TikTok solo fotos. Las notas de voz de Chrome salen en WebM y `crm/audio.js` las pasa a Ogg. Si cambia `/api/sendArchivo`, publicar whatsapp-nube primero.

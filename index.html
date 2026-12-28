@@ -860,13 +860,20 @@
     }, 250);
   };
 
+  // Se tocó un aviso con Somos Aurita ya abierto.
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', function (ev) { var d = ev.data || {}; if (d.chat && hayCrm && IDS.some(tiene)) window.hubChat(d.marca, d.chat); });
+    navigator.serviceWorker.startMessages();
+  }
+
   function dentro() {
     var con = IDS.filter(tiene);
     // Kelwin y Gabriela solo tienen Conciliación.
     if (!con.length) return abrirConc();
     // Quien toca un aviso del teléfono va directo al CRM. Al recargar se vuelve a donde se estaba.
-    var antes = location.search === '?crm' ? 'crm' : sessionStorage.getItem(AQUI);
-    if (location.search === '?crm') history.replaceState(null, '', location.pathname);
+    var aviso = /^\?crm(?:=(aura|italiana)\.(\d+))?$/.exec(location.search), antes = aviso ? 'crm' : sessionStorage.getItem(AQUI);
+    if (aviso) history.replaceState(null, '', location.pathname);
+    if (aviso && aviso[2] && hayCrm) return window.hubChat(aviso[1], Number(aviso[2]));
     if (con.indexOf(antes) >= 0) return abrirPanel(antes);
     if (antes === 'crm' && hayCrm) return abrirCrm();
     if (antes === 'conciliacion' && puedeConc()) return abrirConc();

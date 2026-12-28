@@ -148,6 +148,8 @@
     });
     cerrarChat();
     pintarFiltros();
+    rapidas = null; verRapidas(false); saltados = [];
+    contarCola();
   }
   $('b-marca').onclick = function () { var v = $('marcas').hidden; $('marcas').hidden = !v; this.setAttribute('aria-expanded', v); };
   document.addEventListener('click', function (ev) { if (!$('cuenta').contains(ev.target)) { $('marcas').hidden = true; $('b-marca').setAttribute('aria-expanded', false); } });
@@ -192,7 +194,7 @@
   function dia(n) { return new Date(Date.now() - 14400000 + (n || 0) * 86400000).toISOString().slice(0, 10); } // en Venezuela
   function cuando(vence) {
     var d = new Date(vence - 14400000).toISOString().slice(0, 10), hoy = dia();
-    var texto = d < hoy ? 'Vencida: ' + hora(vence) : d === hoy ? 'Hoy' : d === dia(1) ? 'Mañana' : hora(vence);
+    var texto = d < hoy ? 'Vencida: ' + hora(vence) : d === hoy ? (new Date(vence - 14400000).getUTCHours() === 9 && !(vence % 3600000) ? 'Hoy' : 'Hoy, ' + hora(vence)) : d === dia(1) ? 'Mañana' : hora(vence);
     return crear('span', 'reloj' + (d < hoy ? ' tarde' : d === hoy ? ' pronto' : ''), texto);
   }
   function renglon(c, senal, detalle, acciones) {
@@ -213,11 +215,14 @@
     opciones($('h-persona'), [['', 'Todo el equipo']].concat(companeros().map(function (p) { return [p.usuario, p.nombre]; })), elegida);
     if ($('h-persona').selectedIndex < 0) $('h-persona').value = '';
     pintarAvisos();
+    cargarGente();
     return pedir('GET', 'hoy?' + new URLSearchParams({ marca: marca, asignado: yo.admin ? $('h-persona').value : '' })).then(function (r) {
       if (de !== marca) return;
       $('h-n-espera').textContent = r.espera.length + (r.espera.length === 100 ? '+' : '');
       $('h-n-tareas').textContent = r.tareas.length;
       $('h-n-retomar').textContent = r.porRetomar;
+      $('h-empezar').hidden = !!como || !r.espera.length;
+      pintarAdios(r.espera.filter(function (c) { return c.despedida; }));
       llenar($('h-espera'), r.espera.map(function (c) {
         return renglon(c, reloj(c.espera), c.ultimo_texto, [['No necesita respuesta', function () { return pedir('POST', 'atendido', { id: c.id }); }]]);
       }), 'Nadie está esperando.');
@@ -235,15 +240,52 @@
 
   /* Avisos en el teléfono o la computadora, aunque Somos Aurita esté cerrado. */
   var puedeAvisar = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  /* Para quien administra: a quién se le están quedando clientes, y un recordatorio a esa persona. */
+  function cargarGente() {
+    $('h-equipo').hidden = !yo.admin || !!como;
+    if ($('h-equipo').hidden) return;
+    var de = marca;
+    pedir('GET', 'atrasos?marca=' + marca).then(function (l) {
+      if (de !== marca) return;
+      tabla($('h-gente'), ['Persona', 'Esperan', 'Más de 1 hora', 'El más viejo', 'Avisos', ''], l.map(function (x) {
+        var b = '';
+        if (x.quien && x.esperan && x.avisos) { b = crear('button', 'plano', 'Recordarle'); b.onclick = function () { trabajar(b, $('e-equipo2'), function () { return pedir('POST', 'recordar', { usuario: x.quien }).then(function () { b.textContent = 'Recordado'; }); }); }; }
+        return [x.quien ? nombreDe(x.quien) : 'Sin asignar', x.esperan, x.hora, x.desde ? duracion(Date.now() - x.desde) : '—', x.quien ? (x.avisos ? 'Activos' : crear('span', 'reloj tarde', 'Sin activar')) : '—', b];
+      }));
+    }).catch(function () { $('h-equipo').hidden = true; });
+  }
+  // Clientes que solo dijeron «gracias» u «ok»: se quitan juntos, después de verlos.
+  function pintarAdios(l) {
+    var caja = $('h-adios');
+    caja.hidden = !l.length || !!como;
+    if (caja.hidden) return;
+    caja.firstChild.textContent = (l.length === 1 ? 'Un cliente solo se despidió: ' : l.length + ' clientes solo se despidieron: ') + l.slice(0, 6).map(function (c) { return (c.nombre || 'Sin nombre').split(' · ')[0] + ' «' + c.ultimo_texto.slice(0, 30) + '»'; }).join(', ') + (l.length > 6 ? ' y ' + (l.length - 6) + ' más' : '') + '.';
+    caja.lastChild.textContent = l.length === 1 ? 'Quitarlo de la lista' : 'Quitarlos de la lista';
+    caja.lastChild.onclick = function () { trabajar(this, $('e-equipo2'), function () { return pedir('POST', 'despedidos', { ids: l.map(function (c) { return c.id; }) }).then(function () { contarCola(); return Promise.all([cargarHoy(), contarUrgente()]); }).catch(avisar); }); };
+  }
+
   function notaAvisos(t) { $('h-nota').textContent = t; $('h-nota').hidden = !t; }
   function suscribir() {
     return Promise.all([navigator.serviceWorker.register('sw.js').then(function () { return navigator.serviceWorker.ready; }), pedir('GET', 'avisos')]).then(function (r) {
       var b = atob(r[1].llave.replace(/-/g, '+').replace(/_/g, '/')), llave = Uint8Array.from(b, function (c) { return c.charCodeAt(0); });
       return r[0].pushManager.getSubscription().then(function (s) { return s || r[0].pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: llave }); });
-    }).then(function (s) { return pedir('POST', 'avisos', { punto: s.endpoint }); });
+    }).then(function (s) { var k = (s.toJSON() || {}).keys || {}; return pedir('POST', 'avisos', { punto: s.endpoint, llave: k.p256dh, auth: k.auth }); });
   }
+  function conAvisos() { return puedeAvisar && localStorage.getItem('aurita_crm_avisos') === yo.usuario && Notification.permission === 'granted'; }
+  // Quien atiende clientes y no tiene avisos los ve ofrecidos arriba, una vez al día.
+  function pintarFranja() {
+    var toca = !como && yo.usuario && !conAvisos() && localStorage.getItem('crm_avisos_no') !== dia();
+    $('activar').hidden = !toca;
+    if (!toca) return;
+    var negado = 'Notification' in window && Notification.permission === 'denied';
+    $('a-texto').textContent = negado ? 'Este navegador tiene bloqueados los avisos. Toca el candado de la barra de direcciones y permite las notificaciones.' : 'Activa los avisos en este equipo y te enteras de cada mensaje, aunque tengas esto cerrado.';
+    $('a-si').hidden = negado;
+  }
+  $('a-si').onclick = function () { ir('hoy'); $('h-avisos').click(); };
+  $('a-no').onclick = function () { localStorage.setItem('crm_avisos_no', dia()); $('activar').hidden = true; };
   function pintarAvisos() {
-    var b = $('h-avisos'), si = localStorage.getItem('aurita_crm_avisos') === yo.usuario && puedeAvisar && Notification.permission === 'granted';
+    var b = $('h-avisos'), si = conAvisos();
+    pintarFranja();
     b.hidden = !!como || !yo.usuario;
     b.textContent = si ? 'Quitar avisos de este equipo' : 'Avisarme en este equipo';
     b.onclick = function () {
@@ -256,7 +298,7 @@
         : Notification.requestPermission().then(function (p) {
           if (p !== 'granted') throw new Error('El navegador no dio permiso. Actívalo en el candado de la barra de direcciones.');
           return suscribir();
-        }).then(function () { localStorage.setItem('aurita_crm_avisos', yo.usuario); notaAvisos('Listo. De 8 a. m. a 8 p. m. te aviso cuando un cliente tuyo lleve más de 15 minutos esperando o te toque una tarea.'); }))
+        }).then(function () { localStorage.setItem('aurita_crm_avisos', yo.usuario); notaAvisos('Listo. De 8 a. m. a 8 p. m. te aviso cuando te escriba un cliente, cuando alguien lleve más de 15 minutos esperando y cuando te toque una tarea.'); }))
         .catch(function (e) { notaAvisos(e.message); }).then(function () { b.disabled = false; pintarAvisos(); });
     };
   }
@@ -397,13 +439,23 @@
       caja.appendChild(b);
     });
   }
+  /* Lo que se deja a medio escribir en cada chat sigue ahí al volver. */
+  var borradores = {};
+  try { borradores = JSON.parse(sessionStorage.getItem('crm_borradores')) || {}; } catch (e) { /* ninguno guardado */ }
+  function guardarBorrador() {
+    if (!abierta || como) return;
+    var t = $('texto').value;
+    if (t.trim()) borradores[abierta.id] = t; else delete borradores[abierta.id];
+    try { sessionStorage.setItem('crm_borradores', JSON.stringify(borradores)); } catch (e) { /* no cupo */ }
+  }
   function abrir(id) {
     return pedir('GET', 'conversacion?id=' + id).then(function (c) {
       var otra = !abierta || abierta.id !== c.id;
       // Mientras el servidor se actualiza puede contestar sin esto.
       c.vias = c.vias || [{ id: 0, tipo: c.tipo, canal: c.canal }]; c.numeros = c.numeros || []; c.otros = c.otros || [];
+      if (otra) guardarBorrador();
       abierta = c;
-      if (otra) { $('texto').value = borrador = ''; $('e-enviar').textContent = $('n-ia').textContent = ''; ponerFoto(null); viaElegida = null; pintarFicha(); if (innerWidth > 1180) $('ficha').hidden = false; }
+      if (otra) { borrador = ''; $('texto').value = borradores[c.id] || ''; $('e-enviar').textContent = $('n-ia').textContent = ''; ponerFoto(null); ponerArchivo(null); dejarDeGrabar(); verRapidas(false); viaElegida = null; pintarFicha(); if (innerWidth > 1180) $('ficha').hidden = false; }
       pintarNotas($('p-notas'), c.notas);
       pintarTareas(c.tareas);
       ponerDatos();
@@ -420,6 +472,7 @@
   }
   function irAlChat(id) { return ir('chats').then(function () { return abrir(id); }); }
   function cerrarChat() {
+    guardarBorrador(); dejarDeGrabar(); verRapidas(false);
     document.body.classList.remove('con-chat');
     abierta = null;
     $('ficha').hidden = true;
@@ -483,6 +536,7 @@
     opciones($('e-via'), l.map(function (x) { return [x.id, origen(x)]; }), toca);
     if ($('e-via').selectedIndex < 0) $('e-via').value = 0;
     $('por').hidden = l.length < 2;
+    pintarPlazo();
     var tels = [abierta.telefono].concat(abierta.numeros).filter(function (t, i, a) { return t && a.indexOf(t) === i; });
     var nums = yo.canales.filter(function (c) { return c.tipo === 'whatsapp' && c.marca === abierta.marca; });
     nums.sort(function (a, b) { return b.atiende.indexOf(abierta.asignado) - a.atiende.indexOf(abierta.asignado); });
@@ -498,7 +552,17 @@
     opciones($('w-canal'), nums.map(function (c) { return [c.id, 'Desde ' + c.nombre]; }), $('w-canal').value);
     if ($('w-canal').selectedIndex < 0) $('w-canal').selectedIndex = 0;
   }
-  $('e-via').onchange = function () { viaElegida = Number(this.value); };
+  $('e-via').onchange = function () { viaElegida = Number(this.value); pintarPlazo(); };
+  /* Instagram y Facebook dejan responder 24 horas después del último mensaje del cliente; TikTok, 48. */
+  var PLAZO = { instagram: 24, facebook: 24, tiktok: 48 };
+  function pintarPlazo() {
+    var v = via(), h = PLAZO[v.tipo], p = $('plazo'), u = abierta.mensajes.filter(function (m) { return m.entrante && (m.via || 0) === v.id; }).pop(), queda = h && u ? u.fecha + h * 3600000 - Date.now() : null;
+    $('b-audio').hidden = v.tipo === 'tiktok';
+    p.hidden = queda === null || queda > 6 * 3600000 || !!como;
+    if (p.hidden) return;
+    p.className = queda > 0 ? 'pronto' : 'tarde';
+    p.textContent = queda > 0 ? 'Te quedan ' + duracion(queda) + ' para responder por ' + REDES[v.tipo] + '.' : 'Pasaron más de ' + h + ' horas desde su último mensaje: ' + REDES[v.tipo] + ' puede rechazar tu respuesta. Si te dio su celular, síguelo por WhatsApp.';
+  }
   $('w-ir').onclick = function () {
     var id = abierta.id;
     trabajar(this, $('e-wa'), function () {
@@ -629,7 +693,7 @@
   $('p-estado').onchange = verMotivo;
   $('c-atendido').onclick = function () {
     var id = abierta.id;
-    trabajar(this, $('e-enviar'), function () { return pedir('POST', 'atendido', { id: id }).then(function () { contarUrgente(); return Promise.all([abierta && abierta.id === id && abrir(id), cargarLista()]); }); });
+    trabajar(this, $('e-enviar'), function () { return pedir('POST', 'atendido', { id: id }).then(function () { contarUrgente(); contarCola(); return Promise.all([abierta && abierta.id === id && abrir(id), cargarLista()]); }); });
   };
   function pintarTareas(l) { var id = abierta.id; ponerTareas($('p-tareas'), $('e-tarea'), id, l, function () { if (abierta && abierta.id === id) return abrir(id); }); }
   function ponerTareas(ul, error, id, l, luego) {
@@ -640,7 +704,8 @@
       ul.appendChild(con(li, f));
     });
   }
-  var CUANDO = [['0', 'Hoy'], ['1', 'Mañana'], ['3', 'En 3 días'], ['7', 'En una semana'], ['30', 'En un mes']];
+  var CUANDO = [['m60', 'En 1 hora'], ['m180', 'En 3 horas'], ['0', 'Hoy'], ['1', 'Mañana'], ['3', 'En 3 días'], ['7', 'En una semana'], ['30', 'En un mes']];
+  function para(c) { return c.charAt(0) === 'm' ? { minutos: Number(c.slice(1)) } : { dia: c === 'otro' ? $('p-dia').value : dia(Number(c)) }; }
   opciones($('p-cuando'), CUANDO.concat([['otro', 'Elegir día']]), '1');
   opciones($('v-cuando'), CUANDO, '1');
   $('p-cuando').onchange = function () { $('p-dia').hidden = this.value !== 'otro'; $('p-dia').min = dia(); if (!$('p-dia').hidden && !$('p-dia').value) $('p-dia').value = dia(1); };
@@ -648,7 +713,7 @@
     ev.preventDefault();
     var id = abierta.id, c = $('p-cuando').value;
     trabajar(ev.submitter, $('e-tarea'), function () {
-      return pedir('POST', 'tarea', { id: id, texto: $('p-tarea').value, dia: c === 'otro' ? $('p-dia').value : dia(Number(c)) }).then(function () { $('p-tarea').value = ''; contarUrgente(); if (abierta && abierta.id === id) return abrir(id); });
+      return pedir('POST', 'tarea', Object.assign({ id: id, texto: $('p-tarea').value }, para(c))).then(function () { $('p-tarea').value = ''; contarUrgente(); if (abierta && abierta.id === id) return abrir(id); });
     });
   };
   function pintarNotas(ul, notas) {
@@ -673,7 +738,196 @@
     });
   }
   $('b-foto').onclick = function () { $('foto').click(); };
-  $('foto').onchange = function () { if (this.files[0]) cargarFoto(this.files[0]); };
+  $('foto').onchange = function () { var f = this.files[0]; this.value = ''; if (f) adjuntar(f); };
+  function adjuntar(f) { ponerArchivo(null); if (/^image\//.test(f.type)) return cargarFoto(f); ponerFoto(null); return cargarArchivo(f, f.name); }
+  $('f-enviar').ondragover = $('mensajes').ondragover = function (ev) { ev.preventDefault(); };
+  $('f-enviar').ondrop = $('mensajes').ondrop = function (ev) { ev.preventDefault(); if (!como && ev.dataTransfer.files[0]) adjuntar(ev.dataTransfer.files[0]); };
+
+  /* Un audio, un video o un documento por enviar. */
+  var archivo = null, grabacion = null, relojAudio = 0;
+  var POR_NOMBRE = { pdf: 'application/pdf', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', csv: 'text/csv', txt: 'text/plain', mp3: 'audio/mpeg', mp4: 'video/mp4' };
+  function ponerArchivo(a) {
+    var caja = $('archivo-lista'), s = caja.querySelector('audio');
+    if (archivo && archivo.url) URL.revokeObjectURL(archivo.url);
+    archivo = a;
+    caja.hidden = !a;
+    s.hidden = !a || !a.url;
+    if (a && a.url) s.src = a.url; else s.removeAttribute('src');
+    caja.firstChild.textContent = !a ? '' : a.url ? '' : a.nombre + ' · ' + tamano(a.peso);
+  }
+  function cargarArchivo(blob, nombre, voz) {
+    var id = abierta.id, tipo = POR_NOMBRE[(nombre.split('.').pop() || '').toLowerCase()] || blob.type.split(';')[0], tope = via().tipo === 'whatsapp' ? 8 : 1.3;
+    return trabajar($('b-foto'), $('e-enviar'), function () {
+      if (blob.size > tope * 1048576) return Promise.reject(new Error('Ese archivo pesa ' + tamano(blob.size) + '. Por ' + REDES[via().tipo] + ' el máximo es de ' + String(tope).replace('.', ',') + ' MB.'));
+      return new Promise(function (bien, mal) { var l = new FileReader(); l.onload = function () { bien(l.result); }; l.onerror = function () { mal(new Error('Ese archivo no se puede leer.')); }; l.readAsDataURL(new Blob([blob], { type: tipo })); }).then(function (d) {
+        if (abierta && abierta.id === id) ponerArchivo({ datos: d, nombre: nombre, peso: blob.size, voz: !!(voz && voz.nota), segundos: voz ? voz.segundos : 0, url: voz ? URL.createObjectURL(blob) : '' });
+      });
+    });
+  }
+  $('archivo-quitar').onclick = function () { ponerArchivo(null); };
+  function dejarDeGrabar() { clearInterval(relojAudio); if (grabacion) grabacion.cancelar(); grabacion = null; $('grabando').hidden = true; $('b-audio').disabled = false; }
+  $('b-audio').onclick = function () {
+    var b = this, id = abierta.id;
+    b.disabled = true; $('e-enviar').textContent = '';
+    AudioCrm.grabar(via().tipo === 'whatsapp' ? 'ogg' : 'mp4').then(function (g) {
+      if (!abierta || abierta.id !== id) { b.disabled = false; return g.cancelar(); }
+      ponerFoto(null); ponerArchivo(null);
+      grabacion = g;
+      $('grabando').hidden = false;
+      var ver = function () { var s = Math.floor((Date.now() - g.inicio) / 1000); $('g-tiempo').textContent = Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2); if (s >= 300) $('g-listo').click(); };
+      ver(); relojAudio = setInterval(ver, 500);
+    }).catch(function (e) { b.disabled = false; $('e-enviar').textContent = e.message; });
+  };
+  $('g-cancelar').onclick = dejarDeGrabar;
+  $('g-listo').onclick = function () {
+    var g = grabacion;
+    if (!g) return;
+    grabacion = null; dejarDeGrabar();
+    g.terminar().then(function (r) { if (abierta) return cargarArchivo(r.blob, 'audio.' + ({ 'audio/ogg': 'ogg', 'audio/mp4': 'm4a' }[r.blob.type] || 'm4a'), { segundos: r.segundos, nota: r.voz }); }).catch(function (e) { $('e-enviar').textContent = e.message; });
+  };
+
+  /* Respuestas rápidas: se elige, se pone en la caja y la persona la revisa y la envía. */
+  var rapidas = null, editando = null;
+  function primerNombre() { var n = (abierta.persona || (abierta.nombre || '').split(' · ')[0]).trim(); return /^\p{L}/u.test(n) ? n.split(/\s+/)[0] : ''; }
+  function rellenar(t) {
+    var n = primerNombre();
+    // Sin nombre no queda una coma suelta: «Hola, {nombre}.» pasa a «Hola.».
+    return (n ? t.replace(/\{nombre\}/gi, n) : t.replace(/,?\s*\{nombre\},?/gi, '')).replace(/\{asesor\}/gi, yo.nombre.split(' ')[0]);
+  }
+  function verRapidas(si) {
+    $('rapidas').hidden = !si;
+    $('b-rapidas').setAttribute('aria-expanded', !!si);
+    $('r-editar').hidden = true; $('r-lista').hidden = false;
+    if (!si) return;
+    $('rq').value = '';
+    var de = marca;
+    return (rapidas ? Promise.resolve() : pedir('GET', 'rapidas?marca=' + marca).then(function (l) { if (de === marca) rapidas = l; })).then(pintarRapidas).catch(function (e) { $('e-enviar').textContent = e.message; });
+  }
+  function llano(s) { return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+  function lasQue(q) { q = llano(q.trim()); return (rapidas || []).filter(function (r) { return !q || llano(r.titulo + ' ' + r.texto).indexOf(q) >= 0; }); }
+  function pintarRapidas() {
+    var caja = $('r-lista'), l = lasQue($('rq').value);
+    caja.textContent = '';
+    l.forEach(function (r) {
+      var f = crear('div', 'rapida'), b = con(crear('button', ''), crear('b', '', r.titulo), crear('span', '', rellenar(r.texto)));
+      b.type = 'button'; b.onclick = function () { usarRapida(r); };
+      f.appendChild(b);
+      if (r.mia || yo.admin) { var e = boton(f, 'Cambiar', function () { editarRapida(r); }); e.setAttribute('aria-label', 'Cambiar ' + r.titulo); }
+      caja.appendChild(f);
+    });
+    if (!l.length) caja.appendChild(crear('p', 'suave', 'Ninguna respuesta coincide. Toca «Nueva» para guardarla.'));
+  }
+  function usarRapida(r) {
+    var t = $('texto'), antes = t.value.charAt(0) === '/' ? '' : t.value.trim();
+    t.value = (antes ? antes + '\n' : '') + rellenar(r.texto);
+    verRapidas(false); t.focus();
+  }
+  function editarRapida(r) {
+    editando = r;
+    $('r-editar').hidden = false; $('r-lista').hidden = true;
+    $('r-titulo').value = r ? r.titulo : ''; $('r-texto').value = r ? r.texto : $('texto').value.charAt(0) === '/' ? '' : $('texto').value;
+    $('r-equipo').checked = r ? !r.mia : yo.admin; $('r-para').hidden = !yo.admin || !!r || !yo.usuario;
+    $('r-quitar').hidden = !r;
+    $('r-titulo').focus();
+  }
+  function cambiarRapida(b, ruta, cuerpo) { trabajar(b, $('e-enviar'), function () { return pedir('POST', ruta, cuerpo).then(function () { rapidas = null; return verRapidas(true); }); }); }
+  $('b-rapidas').onclick = function () { var v = $('rapidas').hidden; verRapidas(v); if (v && CON_TECLADO.matches) $('rq').focus(); };
+  $('r-cerrar').onclick = function () { verRapidas(false); $('texto').focus(); };
+  $('r-nueva').onclick = function () { editarRapida(null); };
+  $('rq').oninput = function () { $('r-editar').hidden = true; $('r-lista').hidden = false; pintarRapidas(); };
+  $('rapidas').onkeydown = function (ev) {
+    if (ev.key === 'Escape') { ev.preventDefault(); $('r-cerrar').click(); }
+    if (ev.key === 'Enter' && ev.target.tagName === 'INPUT') { ev.preventDefault(); if (ev.target === $('rq')) { var r = lasQue($('rq').value)[0]; if (r) usarRapida(r); } }
+  };
+  $('r-guardar').onclick = function () { cambiarRapida(this, 'rapida', { id: editando ? editando.id : undefined, marca: marca, titulo: $('r-titulo').value, texto: $('r-texto').value, equipo: !editando && yo.admin && ($('r-equipo').checked || !yo.usuario) }); };
+  $('r-quitar').onclick = function () { if (confirm('¿Quitar «' + editando.titulo + '»?')) cambiarRapida(this, 'quitar-rapida', { id: editando.id }); };
+  // Con «/» al principio se buscan sin soltar el teclado; Enter pone la primera.
+  $('texto').oninput = function () {
+    var t = this.value;
+    if (t.charAt(0) === '/' && t.indexOf('\n') < 0) {
+      if ($('rapidas').hidden) { verRapidas(true).then(function () { $('rq').value = $('texto').value.slice(1); pintarRapidas(); }); } else { $('rq').value = t.slice(1); pintarRapidas(); }
+    } else if (!$('rapidas').hidden && !t && $('r-editar').hidden) verRapidas(false);
+    guardarBorrador();
+  };
+
+  /* La cola: el próximo cliente sin responder, sin volver a la lista. */
+  var saltados = [], quedan = 0;
+  function contarCola() {
+    var de = marca;
+    return pedir('GET', 'siguiente?marca=' + marca).then(function (r) { if (de === marca) { quedan = r.quedan; pintarCola(); } }).catch(function () {});
+  }
+  function pintarCola() {
+    $('cola').hidden = $('n-empezar').hidden = !quedan || !!como;
+    $('cola').firstChild.textContent = quedan === 1 ? 'Queda 1 cliente sin responder' : 'Quedan ' + quedan + ' clientes sin responder';
+    $('n-empezar').textContent = 'Responder uno por uno (' + quedan + ')';
+  }
+  function siguiente() {
+    if (abierta && abierta.espera && saltados.indexOf(abierta.id) < 0) saltados.push(abierta.id);
+    var pide = function () { return pedir('GET', 'siguiente?marca=' + marca + '&salta=' + saltados.slice(-60).join(',')); };
+    return pide().then(function (r) {
+      // Se llegó al final: los que se saltaron vuelven a salir.
+      if (r.id || !saltados.length) return r;
+      saltados = abierta && abierta.espera && r.quedan > 1 ? [abierta.id] : [];
+      return pide();
+    }).then(function (r) {
+      quedan = r.quedan; pintarCola();
+      if (!r.id) return avisar({ message: 'No queda nadie sin responder.' });
+      return (seccion === 'chats' ? abrir(r.id) : irAlChat(r.id)).then(function () { if (CON_TECLADO.matches) $('texto').focus(); });
+    }).catch(avisar);
+  }
+  $('n-saltar').onclick = $('n-empezar').onclick = $('h-empezar').onclick = siguiente;
+
+  /* Mensajes que van llegando: suenan, salen en una esquina y se cuentan en la pestaña. */
+  var desde = 0, sonido = localStorage.getItem('crm_sonido') !== 'no', aparato = null;
+  function sonar() {
+    if (!sonido) return;
+    try {
+      aparato = aparato || new (window.AudioContext || window.webkitAudioContext)();
+      if (aparato.state === 'suspended') aparato.resume();
+      [[880, 0], [1175, 0.16]].forEach(function (n) {
+        var o = aparato.createOscillator(), g = aparato.createGain(), t = aparato.currentTime + n[1];
+        o.frequency.value = n[0]; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+        o.connect(g).connect(aparato.destination); o.start(t); o.stop(t + 0.32);
+      });
+    } catch (e) { /* el navegador no deja sonar hasta que se toque la página */ }
+  }
+  function pintarSonido() { $('h-sonido').textContent = sonido ? 'Sonido encendido' : 'Sonido apagado'; $('h-sonido').setAttribute('aria-pressed', sonido); }
+  $('h-sonido').onclick = function () { sonido = !sonido; localStorage.setItem('crm_sonido', sonido ? 'si' : 'no'); pintarSonido(); sonar(); };
+  pintarSonido();
+  function ponerTitulo(n) {
+    // El CRM vive dentro de Somos Aurita: la pestaña que se ve es la de afuera.
+    var d = document;
+    try { if (window.top !== window) d = window.top.document; } catch (e) { /* abierto en otra página */ }
+    d.title = (n ? '(' + n + ') ' : '') + d.title.replace(/^\(\d+\) /, '');
+  }
+  function escuchar() {
+    if (!yo || como || !yo.usuario) return;
+    pedir('GET', 'novedades?desde=' + desde).then(function (r) {
+      ponerTitulo(r.sinLeer);
+      // La hora la pone el servidor: el reloj del equipo puede estar mal.
+      if (!desde) desde = r.ahora;
+      if (!r.nuevos.length) return;
+      desde = r.nuevos[0].ultimo;
+      // El chat que se está leyendo no se anuncia.
+      var l = r.nuevos.filter(function (c) { return document.hidden || !abierta || abierta.id !== c.id || seccion !== 'chats'; });
+      if (!l.length) return;
+      sonar();
+      l.slice(0, 3).reverse().forEach(anunciar);
+    }).catch(function () {});
+  }
+  function anunciar(c) {
+    var caja = $('llegan'), ya = caja.querySelector('[data-id="' + c.id + '"]'), a = crear('div', 'llega'), b = crear('button', '');
+    if (ya) ya.remove();
+    a.dataset.id = c.id;
+    con(b, crear('b', '', c.nombre || 'Cliente sin nombre'), crear('span', '', c.ultimo_texto), crear('small', '', REDES[c.tipo] + ' · ' + CORTAS[c.marca]));
+    b.onclick = function () { a.remove(); window.abrirChat(c.marca, c.id); };
+    con(a, b); boton(a, '✕', function () { a.remove(); }).setAttribute('aria-label', 'Cerrar este aviso');
+    caja.appendChild(a);
+    while (caja.children.length > 3) caja.firstChild.remove();
+    setTimeout(function () { a.remove(); }, 15000);
+  }
+  // También con la pestaña atrás: justo ahí es cuando hace falta que suene.
+  setInterval(escuchar, 20000);
   $('foto-quitar').onclick = function () { ponerFoto(null); };
   $('texto').onpaste = function (ev) {
     var f = [].filter.call(ev.clipboardData.files, function (x) { return /^image\//.test(x.type); })[0];
@@ -684,22 +938,32 @@
     ev.preventDefault();
     var texto = $('texto').value.trim(), id = abierta.id, f = foto, por = via();
     // Con Enter se puede repetir antes de que salga el primero: no se manda dos veces.
-    if ((!texto && !f) || $('enviar').disabled || $('b-foto').disabled) return;
+    var x = archivo;
+    if ((!texto && !f && !x) || $('enviar').disabled || $('b-foto').disabled) return;
     var mandar = function (cuerpo) {
       cuerpo.id = id; cuerpo.via = por.id;
       return pedir('POST', 'enviar', cuerpo).then(function (r) {
         if (r.aviso) avisar({ message: r.aviso });
         if (!abierta || abierta.id !== id) return;
         if (cuerpo.foto) ponerFoto(null);
+        if (cuerpo.archivo) ponerArchivo(null);
         // Solo se borra lo que ya salió: lo que se haya escrito mientras tanto se queda.
-        if (cuerpo.texto && $('texto').value.trim() === texto) $('texto').value = '';
+        if (cuerpo.texto && $('texto').value.trim() === texto) $('texto').value = borrador = '';
+        guardarBorrador();
       });
     };
     // En WhatsApp el texto va al pie de la foto; en las demás redes sale aparte, después de la foto.
     var junto = por.tipo === 'whatsapp';
+    // Un audio va siempre solo; un documento o un video, con el texto al pie en WhatsApp.
+    if (x) {
+      var solo = !junto || /^data:audio/.test(x.datos), va = { datos: x.datos, nombre: x.nombre, voz: x.voz, segundos: x.segundos };
+      return void trabajar($('enviar'), $('e-enviar'), function () {
+        return mandar(solo ? { archivo: va } : { archivo: va, texto: texto }).then(function () { return solo && texto && mandar({ texto: texto }); }).then(function () { contarCola(); if (abierta && abierta.id === id) return abrir(id); });
+      });
+    }
     trabajar($('enviar'), $('e-enviar'), function () {
       return (f && !junto ? mandar({ foto: f }).then(function () { return texto && mandar({ texto: texto }); }) : mandar(f ? { foto: f, texto: texto } : { texto: texto }))
-        .then(function () { if (abierta && abierta.id === id) return abrir(id); });
+        .then(function () { contarCola(); if (abierta && abierta.id === id) return abrir(id); });
     });
   };
   // En la computadora Enter envía y Mayús+Enter baja de línea. En el teléfono Enter baja de línea, como en WhatsApp.
@@ -707,6 +971,7 @@
   $('texto').onkeydown = function (ev) {
     if (ev.key !== 'Enter' || ev.isComposing || ev.shiftKey || !(CON_TECLADO.matches || ev.ctrlKey || ev.metaKey)) return;
     ev.preventDefault();
+    if (!$('rapidas').hidden && this.value.charAt(0) === '/') { var r = lasQue(this.value.slice(1))[0]; if (r) usarRapida(r); return; }
     if (!ev.repeat) $('f-enviar').requestSubmit();
   };
   // La IA solo escribe el borrador en la caja: lo revisa y lo envía la persona.
@@ -979,7 +1244,7 @@
   };
   $('v-ftarea').onsubmit = function (ev) {
     ev.preventDefault();
-    trabajar(ev.submitter, $('v-etarea'), function () { return pedir('POST', 'tarea', { id: venta.id, vez: venta.vez, texto: $('v-tarea').value, dia: dia(Number($('v-cuando').value)) }).then(function () { $('v-tarea').value = ''; contarUrgente(); return refrescarVenta(); }); });
+    trabajar(ev.submitter, $('v-etarea'), function () { return pedir('POST', 'tarea', Object.assign({ id: venta.id, vez: venta.vez, texto: $('v-tarea').value }, para($('v-cuando').value))).then(function () { $('v-tarea').value = ''; contarUrgente(); return refrescarVenta(); }); });
   };
   $('v-fnota').onsubmit = function (ev) {
     ev.preventDefault();
@@ -1069,9 +1334,9 @@
       var t = $('q-tabla');
       t.textContent = '';
       var h = t.appendChild(crear('thead')).appendChild(crear('tr'));
-      ['Nombre', 'Marcas', 'Administra', 'Últimas entradas', ''].forEach(function (x) { h.appendChild(crear('th', '', x)); });
+      ['Nombre', 'Marcas', 'Avisos', 'Administra', 'Últimas entradas', ''].forEach(function (x) { h.appendChild(crear('th', '', x)); });
       var b = t.appendChild(crear('tbody'));
-      if (!r.length) b.appendChild(crear('tr')).appendChild(crear('td', 'suave', 'Nadie ha entrado todavía.')).colSpan = 5;
+      if (!r.length) b.appendChild(crear('tr')).appendChild(crear('td', 'suave', 'Nadie ha entrado todavía.')).colSpan = 6;
       r.forEach(function (p) {
         var n = crear('input'), a = crear('input'), g = crear('button', 'plano', 'Guardar'), s = crear('td');
         n.value = n.defaultValue = p.nombre; n.maxLength = 60; n.setAttribute('aria-label', 'Nombre de ' + p.usuario);
@@ -1080,7 +1345,7 @@
         g.onclick = function () {
           trabajar(g, $('e-equipo'), function () { return pedir('POST', 'persona', { usuario: p.usuario, nombre: n.value, admin: a.checked }).then(function () { return Promise.all([cargarYo(), cargarEquipo()]); }); });
         };
-        b.appendChild(con(crear('tr'), con(crear('td'), n, crear('small', '', p.usuario)), crear('td', '', p.marcas.map(function (m) { return MARCAS[m]; }).join(', ')), con(crear('td'), a), s, con(crear('td'), g)));
+        b.appendChild(con(crear('tr'), con(crear('td'), n, crear('small', '', p.usuario)), crear('td', '', p.marcas.map(function (m) { return MARCAS[m]; }).join(', ')), crear('td', '', p.avisos ? 'Activos' + (p.avisos > 1 ? ' en ' + p.avisos + ' equipos' : '') : 'Sin activar'), con(crear('td'), a), s, con(crear('td'), g)));
       });
     });
   }
@@ -1258,7 +1523,7 @@
     return pedir('GET', 'cambio').then(function (r) {
       if (r.cambio === cambio) return;
       cambio = r.cambio;
-      contarUrgente();
+      contarUrgente(); contarCola();
       if (seccion === 'chats') return Promise.all([cargarLista(), abierta && abrir(abierta.id)]);
       if (seccion !== 'equipo' && seccion !== 'ajustes') return CARGAR[seccion]();
     }).catch(avisar);
@@ -1269,6 +1534,12 @@
   setInterval(function () { if (yo && seccion === 'chats') pintarLista(); }, 60000);
   document.addEventListener('visibilitychange', alDia);
   $('zona').addEventListener('click', function () { $('aviso').hidden = true; }, true);
+
+  // Se tocó un aviso con esta pantalla ya abierta.
+  if (window.top === window && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', function (ev) { if (ev.data && ev.data.chat) window.abrirChat(ev.data.marca, ev.data.chat); });
+    navigator.serviceWorker.startMessages();
+  }
 
   // La oficina 3D pide abrir un chat. Devuelve falso mientras el CRM todavía está entrando.
   window.abrirChat = function (m, id) {
@@ -1290,8 +1561,10 @@
       var m = localStorage.getItem(MARCA);
       seccion = 'chats';
       elegirMarca(yo.marcas.indexOf(m) >= 0 ? m : yo.marcas[0]);
+      pintarFranja();
       // La dirección de los avisos puede cambiar sola: se confirma cada vez que se abre.
       if (!como && puedeAvisar && localStorage.getItem('aurita_crm_avisos') === yo.usuario && Notification.permission === 'granted') suscribir().catch(function () {});
+      setTimeout(escuchar, 1500);
       return ir('chats').then(alDia);
     }).catch(function (e) {
       // La llave guardada ya no sirve: se pide otra con la sesión de Somos Aurita.

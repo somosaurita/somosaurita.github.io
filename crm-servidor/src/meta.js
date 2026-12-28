@@ -205,7 +205,7 @@ async function leerCanal(env, canal, cupo) {
 }
 
 export async function enviar(env, datos, contacto, texto, canal, foto) {
-  const j = await pedir(env, '/' + (datos.sistema || 'me') + '/messages', datos.token, { recipient: { id: contacto }, messaging_type: 'RESPONSE', message: foto ? { attachment: { type: 'image', payload: { url: foto.url } } } : { text: texto } });
+  const j = await pedir(env, '/' + (datos.sistema || 'me') + '/messages', datos.token, { recipient: { id: contacto }, messaging_type: 'RESPONSE', message: foto ? { attachment: { type: foto.clase, payload: { url: foto.url } } } : { text: texto } });
   return j.message_id;
 }
 

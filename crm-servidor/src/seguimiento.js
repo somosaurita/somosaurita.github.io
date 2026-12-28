@@ -1,6 +1,6 @@
 // A quién hay que atender hoy, las tareas de cada cliente y el reporte de la semana. Aquí no se le escribe a ningún cliente.
 import { exigir } from './falla.js';
-import { anotar } from './datos.js';
+import { anotar, anotacion } from './datos.js';
 
 const DIA = 86400000, CARACAS = 4 * 3600000;
 export const TARDE = 900000; // 15 minutos, igual que el reloj rojo de la pantalla
@@ -49,7 +49,7 @@ export async function hoy(env, alcance, p) {
     env.DB.prepare(`SELECT COUNT(*) AS n ${DE} WHERE ${r.f} AND ${a.f}`).bind(...r.v, ...a.v),
   ]);
   return {
-    espera: espera.results, viejas: viejas.results[0].n, tareas: tareas.results, manana,
+    espera: espera.results.map((c) => ({ ...c, despedida: despedida(c) })), viejas: viejas.results[0].n, tareas: tareas.results, manana,
     retomar: retomar.results.map((c) => ({ ...c, consejo: ENFRIA[c.etapa][2] })), porRetomar: cuantas.results[0].n,
   };
 }
@@ -70,11 +70,12 @@ export const tareasDe = async (env, conv, vez = 0) =>
 const tocar = (env, conv) => env.DB.prepare('UPDATE conversaciones SET cambio=? WHERE id=?').bind(Date.now(), conv).run();
 
 export async function crear(env, u, c, b) {
-  const texto = String(b.texto || '').trim().slice(0, 200), dia = /^\d{4}-\d\d-\d\d$/.test(b.dia || '') ? Date.parse(b.dia + 'T09:00:00-04:00') : NaN;
+  // Para un día, o para dentro de un rato: «en 1 hora».
+  const texto = String(b.texto || '').trim().slice(0, 200), rato = Math.floor(Number(b.minutos)) || 0, dia = rato >= 5 && rato <= 1440 ? Date.now() + rato * 60000 : /^\d{4}-\d\d-\d\d$/.test(b.dia || '') ? Date.parse(b.dia + 'T09:00:00-04:00') : NaN;
   exigir(texto, 400, 'Escribe qué hay que hacer.');
   exigir(dia >= inicioDia() && dia < Date.now() + 366 * DIA, 400, 'Elige un día de hoy en adelante.');
   await env.DB.prepare('INSERT INTO tareas (conv_id, texto, vence, creo, creado, vez) VALUES (?,?,?,?,?,?)').bind(c.id, texto, dia, u.nombre, Date.now(), c.vez).run();
-  await anotar(env, 'lead', c.id, u.nombre, `Tarea para el ${b.dia.split('-').reverse().slice(0, 2).join('/')}: ${texto}`, 1, c.vez);
+  await anotar(env, 'lead', c.id, u.nombre, `Tarea para ${rato ? 'dentro de ' + (rato % 60 ? rato + ' min' : rato / 60 + ' h') : 'el ' + b.dia.split('-').reverse().slice(0, 2).join('/')}: ${texto}`, 1, c.vez);
   await tocar(env, c.id);
   return { ok: true };
 }
@@ -93,6 +94,39 @@ export async function atendido(env, u, c) {
   await env.DB.prepare('UPDATE conversaciones SET espera=0, sin_leer=0, cambio=? WHERE id=?').bind(Date.now(), c.id).run();
   await anotar(env, 'lead', c.id, u.nombre, 'Marcó que no necesita respuesta', 1);
   return { ok: true };
+}
+
+/** El cliente solo se despidió: un único mensaje que da las gracias o es puro emoji. Un «ok» o un 👍 solos pueden ser un «sí, envíalo»: esos siguen esperando. */
+const llano = (t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const ADIOS = /^(ok|okey|okay|oki|vale|(muchas|mil|muchisimas)? ?gracias|igualmente|amen|bendiciones|saludos|feliz (dia|tarde|noche|semana|navidad|ano)( nuevo)?|(buen|buena|buenas|lindo|linda) (dia|tarde|noche|tardes|noches)|que (este|estes|tenga|tengas|pase|pases) (un )?(feliz|buen|buena|lindo|linda) (dia|tarde|noche)|a (la orden|usted|ti)|amiga?o?|y|igual|para ti|tambien)$/;
+export function despedida(c) {
+  if (c.espera !== c.ultimo) return false;
+  const t = llano(c.ultimo_texto), partes = t.replace(/[^\p{L}\p{N}?¿,.!\n ]/gu, ' ').split(/[,.!\n]+/).map((x) => x.trim().replace(/ +/g, ' ')).filter(Boolean);
+  if (!partes.length) return /[🙏❤😊🥰😘🤗💕💖🙌]/u.test(t) && !/[?¿👍👌✅🤝]/u.test(t);
+  // «Buenas noches» o «saludos» solos son un saludo: alguien que empieza a escribir.
+  if (!/\b(gracias|igualmente|amen)\b/.test(t)) return false;
+  // «ok gracias amiga»: se quita lo conocido y no puede quedar nada.
+  return partes.every((x) => { let r = x; for (let i = 0; i < 4 && r && !ADIOS.test(r); i++) { const p = r.split(' '); let n = p.length; while (n && !ADIOS.test(p.slice(0, n).join(' '))) n--; if (!n) return false; r = p.slice(n).join(' '); } return !r || ADIOS.test(r); });
+}
+
+/** Quita de «esperan respuesta» los chats donde el cliente solo se despidió. Cada uno se vuelve a comprobar aquí. */
+export async function despedidos(env, u, alcance, b) {
+  const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(Number))].filter(Boolean).slice(0, 80);
+  exigir(ids.length, 400, 'No hay chats que quitar.');
+  const l = (await env.DB.prepare(`SELECT v.id, v.espera, v.ultimo, v.ultimo_texto ${DE} WHERE v.espera>0 AND v.id IN (${ids.map(() => '?').join(',')}) AND ${alcance.f.join(' AND ')}`).bind(...ids, ...alcance.v).all()).results.filter(despedida);
+  // Si entró otro mensaje en este momento, ese chat no se toca.
+  if (l.length) await env.DB.batch(l.flatMap((c) => [env.DB.prepare('UPDATE conversaciones SET espera=0, sin_leer=0, cambio=? WHERE id=? AND ultimo=?').bind(Date.now(), c.id, c.ultimo), anotacion(env, 'lead', c.id, u.nombre, 'Marcó que no necesita respuesta', 1)]));
+  return { ok: true, n: l.length };
+}
+
+/** El próximo cliente por responder: primero los del último día, por orden de llegada; después los demás, del más nuevo al más viejo. */
+export async function siguiente(env, alcance, p) {
+  const a = acotado(alcance, p), dia = Date.now() - DIA, salta = (p.get('salta') || '').split(',').map(Number).filter(Boolean).slice(0, 60), fuera = salta.length ? ` AND v.id NOT IN (${salta.map(() => '?').join(',')})` : '';
+  const [uno, todos] = await env.DB.batch([
+    env.DB.prepare(`SELECT v.id ${DE} WHERE v.espera>0 AND ${a.f}${fuera} ORDER BY v.espera<${dia}, CASE WHEN v.espera<${dia} THEN -v.espera ELSE v.espera END LIMIT 1`).bind(...a.v, ...salta),
+    env.DB.prepare(`SELECT COUNT(*) AS n ${DE} WHERE v.espera>0 AND ${a.f}`).bind(...a.v),
+  ]);
+  return { id: uno.results[0]?.id || 0, quedan: todos.results[0].n };
 }
 
 export const mediana = (l) => { if (!l.length) return 0; const o = [...l].sort((a, b) => a - b), m = o.length >> 1; return o.length % 2 ? o[m] : (o[m - 1] + o[m]) / 2; };

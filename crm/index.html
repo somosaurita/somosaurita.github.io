@@ -37,15 +37,19 @@
 
   <div id="zona">
     <p id="aviso" role="status" hidden></p>
+    <div id="activar" class="franja" hidden><span id="a-texto"></span><button id="a-si" class="principal">Activar avisos</button><button id="a-no" class="plano">Ahora no</button></div>
 
     <section id="s-hoy" class="pagina" hidden>
       <header class="cabeza"><h1>Hoy</h1>
         <select id="h-persona" aria-label="De quién" hidden></select>
+        <button id="h-sonido" class="plano" aria-pressed="true">Sonido</button>
         <button id="h-avisos" class="plano" hidden>Avisarme en este equipo</button>
+        <button id="h-empezar" class="principal" hidden>Responder uno por uno</button>
       </header>
       <p id="h-nota" class="suave" role="status" hidden></p>
+      <div id="h-equipo" class="tarjeta suelta" hidden><h2>Cómo va cada persona</h2><p class="suave">Clientes con más de 15 minutos esperando, de los últimos 7 días.</p><p id="e-equipo2" class="error" role="alert"></p><div class="rueda"><table id="h-gente"></table></div></div>
       <div class="tres">
-        <div class="tarjeta"><h2>Esperan respuesta <span id="h-n-espera" class="cuenta"></span></h2><p class="suave">Primero quien lleva más tiempo.</p><div id="h-espera"></div></div>
+        <div class="tarjeta"><h2>Esperan respuesta <span id="h-n-espera" class="cuenta"></span></h2><p class="suave">Primero quien lleva más tiempo.</p><div id="h-adios" hidden><p></p><button class="plano">Quitarlos de la lista</button></div><div id="h-espera"></div></div>
         <div class="tarjeta"><h2>Tareas <span id="h-n-tareas" class="cuenta"></span></h2><p class="suave">Las creas en la ficha de cada cliente.</p><div id="h-tareas"></div></div>
         <div class="tarjeta"><h2>Por retomar <span id="h-n-retomar" class="cuenta"></span></h2><p class="suave">Ventas abiertas que se están enfriando. Al escribirles salen de aquí.</p><div id="h-retomar"></div></div>
       </div>
@@ -91,7 +95,7 @@
         <button id="mas" class="plano" hidden>Ver más</button>
       </aside>
       <main id="chat">
-        <div id="vacio" class="centro"><p class="suave">Elige una conversación para leerla y responder.</p></div>
+        <div id="vacio" class="centro"><div><p class="suave">Elige una conversación para leerla y responder.</p><button id="n-empezar" class="principal" hidden></button></div></div>
         <div id="abierto" hidden>
           <header>
             <button id="volver" class="plano" aria-label="Volver a la lista">←</button>
@@ -112,12 +116,27 @@
           <form id="f-enviar">
             <p id="e-enviar" class="error" role="alert"></p>
             <p id="n-ia" class="suave" role="status"></p>
+            <p id="plazo" hidden></p>
+            <div id="rapidas" hidden>
+              <div class="fila"><input id="rq" type="search" placeholder="Buscar respuesta" aria-label="Buscar respuesta rápida"><button type="button" id="r-nueva" class="plano">Nueva</button><button type="button" id="r-cerrar" class="plano" aria-label="Cerrar respuestas rápidas">✕</button></div>
+              <div id="r-editar" hidden>
+                <label for="r-titulo">Nombre</label><input id="r-titulo" maxlength="60" placeholder="Ejemplo: Horario de entrega">
+                <label for="r-texto">Mensaje</label><textarea id="r-texto" rows="3" maxlength="1000"></textarea>
+                <p class="suave">Escribe {nombre} donde vaya el nombre del cliente y {asesor} donde vaya el tuyo.</p>
+                <label id="r-para" class="marca"><input type="checkbox" id="r-equipo"><span>Para todo el equipo</span></label>
+                <div class="fila"><button type="button" id="r-quitar" class="plano peligro">Quitar</button><button type="button" id="r-guardar" class="principal">Guardar</button></div>
+              </div>
+              <div id="r-lista"></div>
+            </div>
             <div id="por" class="fila" hidden><label for="e-via">Responder por</label><select id="e-via"></select></div>
-            <textarea id="texto" rows="2" maxlength="1000" placeholder="Escribir un mensaje" aria-label="Respuesta"></textarea>
+            <textarea id="texto" rows="2" maxlength="1000" placeholder="Escribe un mensaje, o / para una respuesta rápida" aria-label="Respuesta"></textarea>
             <div id="foto-lista" hidden><img alt="Foto por enviar"><button type="button" id="foto-quitar" class="plano">Quitar foto</button></div>
-            <input type="file" id="foto" accept="image/*" hidden>
-            <div class="fila"><button type="button" id="b-foto" class="plano">Foto</button><button type="button" id="sugerir" class="plano">Escribir con IA</button><button id="enviar" class="principal">Enviar</button></div>
+            <div id="archivo-lista" hidden><span></span><audio controls hidden></audio><button type="button" id="archivo-quitar" class="plano">Quitar</button></div>
+            <div id="grabando" hidden><span class="punto"></span><b id="g-tiempo">0:00</b><span>Grabando</span><button type="button" id="g-cancelar" class="plano">Cancelar</button><button type="button" id="g-listo" class="principal">Terminar</button></div>
+            <input type="file" id="foto" accept="image/*,video/mp4,.pdf,.doc,.docx,.xls,.xlsx,.pptx,.csv,.txt,audio/mpeg" hidden>
+            <div class="fila botones"><button type="button" id="b-foto" class="plano">Adjuntar</button><button type="button" id="b-audio" class="plano">Audio</button><button type="button" id="b-rapidas" class="plano" aria-expanded="false">Rápidas</button><button type="button" id="sugerir" class="plano">Escribir con IA</button><button id="enviar" class="principal">Enviar</button></div>
           </form>
+          <div id="cola" hidden><span></span><button type="button" id="n-saltar" class="plano">Siguiente sin responder</button></div>
         </div>
       </main>
       <aside id="ficha" hidden>
@@ -327,7 +346,10 @@
   </div>
 </dialog>
 
+<div id="llegan" aria-live="polite"></div>
+
 <script src="acceso.js"></script>
+<script src="audio.js"></script>
 <script src="crm.js"></script>
 </body>
 </html>
