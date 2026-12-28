@@ -9,6 +9,9 @@
   "services": [{ "binding": "CRM", "service": "aurita-crm" },
     // Para cruzar cada pago con su chat. Publicar primero el CRM.
     { "binding": "CHATS", "service": "aurita-crm", "entrypoint": "ParaConciliacion" }],
-  "d1_databases": [{ "binding": "DB", "database_name": "aurita-conciliacion", "database_id": "PENDIENTE", "migrations_dir": "migraciones" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "aurita-conciliacion", "database_id": "PENDIENTE", "migrations_dir": "migraciones" },
+    // La copia de seguridad diaria va en otra base. También la crea el flujo de GitHub.
+    { "binding": "COPIAS", "database_name": "aurita-conciliacion-copias", "database_id": "COPIAS_ID" }],
+  "triggers": { "crons": ["0 7 * * *"] },
   "vars": { "ORIGEN": "https://somosaurita.github.io", "LLAVES_URL": "https://somosaurita.github.io/llaves.json" }
 }

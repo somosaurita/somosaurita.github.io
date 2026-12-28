@@ -41,11 +41,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          base() { $WRANGLER d1 list --json | jq -r '.[] | select(.name=="aurita-conciliacion") | .uuid'; }
-          ID=$(base)
-          if [ -z "$ID" ]; then $WRANGLER d1 create aurita-conciliacion; ID=$(base); fi
-          test -n "$ID"
-          sed -i "s/PENDIENTE/$ID/" wrangler.jsonc
+          base() { $WRANGLER d1 list --json | jq -r --arg n "$1" '.[] | select(.name==$n) | .uuid'; }
+          for x in aurita-conciliacion:PENDIENTE aurita-conciliacion-copias:COPIAS_ID; do
+            ID=$(base "${x%%:*}")
+            # Desde otra carpeta: aquí leería wrangler.jsonc, que todavía no tiene los números.
+            if [ -z "$ID" ]; then (cd /tmp && $WRANGLER d1 create "${x%%:*}"); ID=$(base "${x%%:*}"); fi
+            test -n "$ID"
+            sed -i "s/${x##*:}/$ID/" wrangler.jsonc
+          done
           $WRANGLER d1 migrations apply aurita-conciliacion --remote
           $WRANGLER deploy | tee /tmp/salida.txt
 

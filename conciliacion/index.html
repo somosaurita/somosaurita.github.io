@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <title>Conciliación · Somos Aurita</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="conciliacion.css?v=2134">
+<link rel="stylesheet" href="conciliacion.css?v=2135">
 </head>
 <body>
 
@@ -30,6 +30,7 @@
     <h1>Conciliación</h1>
     <span id="estado" role="status"></span>
     <input id="mes" type="month" aria-label="Mes">
+    <button id="b-mes" class="plano" hidden></button>
     <button id="b-ajustes">Ajustes</button>
     <button id="b-cuadre" class="plano">Contar cajas</button>
     <button id="b-anotar" class="principal">Anotar movimiento</button>
@@ -88,6 +89,8 @@
       <details id="x-historial" hidden><summary></summary><p></p><ul></ul></details>
     </section>
     <dl id="datos"></dl>
+    <p id="n-cerrado" class="suave" hidden></p>
+    <details id="cambios"><summary>Historial de cambios</summary><ul class="historial"></ul></details>
     <details id="de-pos"><summary>Corregir o escribir una observación</summary>
       <fieldset id="tasa-tipo"><legend>Tasa</legend>
         <label><input type="radio" name="tt" value="negociada"> Negociada</label>
@@ -170,6 +173,19 @@
   <div id="q-revisar"></div>
 </dialog>
 
+<dialog id="d-mes" aria-labelledby="t-mes">
+  <div class="fila"><h2 id="t-mes"></h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
+  <p id="n-mes"></p>
+  <p id="p-mes" hidden></p>
+  <p id="e-mes" class="error" role="alert"></p>
+  <button type="button" id="b-hacer-mes" class="principal"></button>
+</dialog>
+
+<dialog id="d-historial" aria-labelledby="t-historial">
+  <div class="fila"><h2 id="t-historial">Últimos cambios</h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
+  <ul class="historial"></ul>
+</dialog>
+
 <dialog id="d-aviso" aria-labelledby="t-aviso">
   <h2 id="t-aviso">Pasamos del Excel a la plataforma</h2>
   <ol>
@@ -194,6 +210,11 @@
     </ol>
     <p id="n-favorito" class="error" role="status"></p>
   </section>
+  <h3>Historial</h3>
+  <p>Quién cambió qué, y qué decía antes. <button type="button" id="b-historial" class="plano">Ver los últimos cambios</button></p>
+  <h3>Copia de seguridad</h3>
+  <p id="n-copia"></p>
+  <p class="botones" id="botones-copia" hidden><button type="button" id="b-bajar-copia" class="plano">Bajar la última</button><button type="button" id="b-copiar" class="plano">Hacer una ahora</button></p>
   <h3>Quiénes entran</h3>
   <ul id="personas"></ul>
   <p id="enlace" hidden></p>
@@ -203,6 +224,6 @@
 <script src="acceso.js?v=2112"></script>
 <script src="cuadrar.js?v=2124" data-posgold="https://comercializadoracc.goldpos.com.co"></script>
 <script src="pegar.js?v=2131"></script>
-<script src="conciliacion.js?v=2134"></script>
+<script src="conciliacion.js?v=2135"></script>
 </body>
 </html>

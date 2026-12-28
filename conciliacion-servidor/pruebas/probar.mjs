@@ -11,6 +11,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { observacion, numero, filaApi, facturas } from '../src/leer.js';
 import { unir } from '../src/api.js';
 import { documento } from '../src/pdf.js';
+import { hoy as hoyVe } from '../src/control.js';
+import { ordenes } from '../restaurar.mjs';
 
 const aqui = fileURLToPath(new URL('..', import.meta.url)), dejar = process.argv.includes('--dejar');
 const S = 'http://127.0.0.1:8795', W = process.env.WRANGLER || 'npx --yes wrangler@4.176.0';
@@ -125,10 +127,10 @@ rmSync(aqui + '.wrangler', { recursive: true, force: true });
 writeFileSync(aqui + '.dev.vars', `SECRETO=prueba\nORIGEN=${process.env.ORIGEN || 'http://localhost:8791'}\nLLAVES_URL=http://127.0.0.1:8796/llaves.json\nCRM_URL=http://127.0.0.1:8796\n`);
 // El CRM de verdad, con su propia base, para probar el cruce de punta a punta. Va sin la IA ni sus otros servidores.
 const CONF = '-c prueba.jsonc', CRM = '-c prueba-crm.jsonc';
-writeFileSync(aqui + 'prueba.jsonc', readFileSync(aqui + 'wrangler.jsonc', 'utf8').replace('PENDIENTE', 'conciliacion'));
+writeFileSync(aqui + 'prueba.jsonc', readFileSync(aqui + 'wrangler.jsonc', 'utf8').replace('PENDIENTE', 'conciliacion').replace('COPIAS_ID', 'copias'));
 writeFileSync(aqui + 'prueba-crm.jsonc', JSON.stringify({ name: 'aurita-crm', main: '../crm-servidor/src/index.js', compatibility_date: '2026-12-01', d1_databases: [{ binding: 'DB', database_name: 'aurita-crm', database_id: 'crm', migrations_dir: '../crm-servidor/migraciones' }] }));
 for (const [b, c] of [['aurita-conciliacion', CONF], ['aurita-crm', CRM]]) execSync(`${W} d1 migrations apply ${b} --local ${c}`, { cwd: aqui, stdio: 'ignore', env: { ...process.env, CI: '1' } });
-const srv = spawn(`${W} dev ${CONF} ${CRM} --port 8795 --ip 127.0.0.1`, { cwd: aqui, shell: true, stdio: 'ignore' });
+const srv = spawn(`${W} dev ${CONF} ${CRM} --port 8795 --test-scheduled --ip 127.0.0.1`, { cwd: aqui, shell: true, stdio: 'ignore' });
 const fin = (c) => { falso.close(); if (process.platform === 'win32') { try { execSync(`taskkill /pid ${srv.pid} /t /f`, { stdio: 'ignore' }); } catch {} } else srv.kill(); for (const x of ['.dev.vars', 'prueba.jsonc', 'prueba-crm.jsonc']) rmSync(aqui + x, { force: true }); process.exit(c); };
 for (let i = 0; i < 120; i++) { try { await fetch(S); break; } catch { await new Promise((r) => setTimeout(r, 500)); } }
 const api = async (ruta, llave, cuerpo) => {
@@ -462,6 +464,60 @@ try {
     const g = (await mes()).pos.find((y) => y.documento === 'GV 1600');
     await ed({ id, cambios: { monto: 26000, tasa: 1115, comision: 78, fecha: g.fecha } }); const u = await ed({ id, cambios: { referencia: '4218' } });
     ok(u.unido === 'GV 1600' && !(await a1()) && total(await enBanco()) === s0, 'al corregir la referencia se une con POS Gold y no se cuenta doble');
+  }
+  {
+    ok(hoyVe(Date.parse('2026-12-29T03:30Z')) === '2026-12-28' && hoyVe(Date.parse('2026-12-29T04:30Z')) === '2026-12-29', 'a las 12:30 de la madrugada ya es el día nuevo en Venezuela');
+    const mes = async (m = '2026-12') => api('datos?mes=' + m, jp), hist = async (c) => (await api('historial?clave=' + encodeURIComponent(c), ke)).lista;
+    const caja51 = async () => (await mes()).cajas.find((c) => c.id === 51).saldo_bs, s0 = await caja51();
+
+    // Historial: qué decía antes y quién lo cambió.
+    const x0 = (await mes()).pos.find((y) => y.documento === 'RCBS 4127'), n0 = (await hist('RCBS 4127')).length;
+    await api('editar', ke, { documento: 'RCBS 4127', cambios: { nota: 'para el historial', tasa: 1101 } });
+    let h = await hist('RCBS 4127');
+    ok(h.length === n0 + 1 && h[0].por === 'Kelwin' && JSON.stringify(h[0].cambios) === JSON.stringify([['tasa', 1100, 1101], ['nota', '', 'para el historial']]), 'el historial dice quién cambió y qué decía antes');
+    await api('editar', ke, { documento: 'RCBS 4127', cambios: { nota: 'para el historial' } });
+    ok((await hist('RCBS 4127')).length === n0 + 1, 'guardar sin cambiar nada no ensucia el historial');
+    await api('comisiones', ke, { lista: [{ documento: 'RCBS 4127', comision: 100 }] });
+    h = await hist('RCBS 4127'); ok(JSON.stringify(h[0].cambios) === JSON.stringify([['comision', x0.comision, 10000]]), 'la comisión también queda en el historial');
+    await api('editar', ke, { documento: 'RCBS 4127', cambios: { nota: x0.nota, tasa: x0.tasa, comision: x0.comision / 100 } });
+    const nuevo = { pedido: 'historial-prueba-001', tipo: 'GV', fecha: '2026-12-24', caja: 51, moneda: 'VES', monto: 11000, tasa: 1100, tasa_tipo: 'negociada', comision: 33, quien: 'PRUEBA', referencia: '', asesor: '', banco: '', factura: '', nota: '' };
+    await api('anotar', ke, nuevo); await api('anotar', ke, nuevo);
+    const id = (await mes()).anotados.find((y) => y.pedido === nuevo.pedido).id;
+    await api('editar', jp, { id, cambios: { monto: 22000 } }); await api('anular', ke, { id, motivo: 'era prueba' });
+    h = await hist('a' + id);
+    ok(h.length === 3 && h[2].que === 'Anotó el movimiento' && h[1].por === 'Juan Pablo' && h[1].cambios.some((c) => c[0] === 'monto' && c[1] === 1100000 && c[2] === 2200000) && h[0].cambios[0][2] === 'era prueba', 'lo anotado guarda cuándo se creó, se editó y se anuló, sin repetirse');
+    ok((await api('historial', '')).e === 401 && await caja51() === s0, 'el historial no se ve sin entrar y el banco quedó igual');
+
+    // Meses cerrados.
+    bd.prepare("INSERT INTO pos (id, caja, documento, tipo, nat, fecha, tercero, valor, asesor, detalle, factura, referencia, tasa, bolivares, comision, linea, huella) VALUES ('51:7', 51, 'RCBS 3001', 'RCBS', 'D', '2026-10-15', 'CLIENTE OCTUBRE', 1000, 'LY', '', 'IT 1', '55', 1000, 1000000, NULL, 'italiana', 'historia')").run();
+    ok((await api('cerrar', ke, { mes: '2026-12' })).e === 400 && (await api('cerrar', ke, { mes: 'x' })).e === 400, 'el mes en curso no se puede cerrar');
+    ok((await api('editar', ke, { documento: 'RCBS 3001', cambios: { nota: 'antes' } })).ok && (await api('cerrar', ke, { mes: '2026-10' })).ok && (await mes('2026-10')).cierres[0].por === 'Kelwin', 'Kelwin puede cerrar octubre');
+    const octubre = { ...nuevo, pedido: 'cerrado-prueba-0001', fecha: '2026-10-20' };
+    const frenos = [await api('editar', ke, { documento: 'RCBS 3001', cambios: { nota: 'x' } }), await api('nota', jp, { documento: 'RCBS 3001', tasa_tipo: '', nota: 'x', linea: '' }), await api('comisiones', ke, { lista: [{ documento: 'RCBS 3001', comision: 15 }] }), await api('anotar', ke, octubre)];
+    ok(frenos.every((r) => r.e === 423 && /Octubre de 2026 está cerrado/.test(r.error)) && (await mes('2026-10')).pos.find((y) => y.documento === 'RCBS 3001').nota === 'antes', 'en un mes cerrado no cambia nada, ni para Juan Pablo');
+    await api('anotar', ke, { ...nuevo, pedido: 'cerrado-prueba-0002' });
+    const id2 = (await mes()).anotados.find((y) => y.pedido === 'cerrado-prueba-0002').id;
+    ok((await api('editar', ke, { id: id2, cambios: { fecha: '2026-10-20' } })).e === 423, 'tampoco se le puede meter un movimiento de otro mes');
+    await api('anular', ke, { id: id2, motivo: 'prueba' });
+    ok((await api('abrir', ke, { mes: '2026-10' })).e === 403 && (await api('abrir', mi.llave, { mes: '2026-10' })).ok && (await api('editar', ke, { documento: 'RCBS 3001', cambios: { nota: 'ya' } })).ok, 'solo Juan Pablo o Miller lo abren');
+
+    // Cuándo se cuadró por última vez.
+    ok((await api('cuadrado', ke, { mal: 'x' })).e === 400 && (await api('cuadrado', ke, { mal: 0 })).ok, 'el cuadre queda anotado');
+    const c = await mes(); ok(c.cuadrada.por === 'Kelwin' && c.cuadrada.mal === 0 && c.ultimo >= '2026-12-19', 'la pantalla sabe quién cuadró y cuándo');
+
+    // Copia de seguridad: se hace sola, se puede bajar y con ella se vuelve a armar todo.
+    ok((await api('copiar', ke, {})).e === 403 && (await api('copia?dia=' + hoyVe(), ke)).e === 403, 'la copia no la maneja cualquiera');
+    ok((await fetch(S + '/__scheduled?cron=0+7+*+*+*')).ok && (await api('ajustes', jp)).copias?.[0]?.dia === hoyVe(), 'la copia diaria se hace sola');
+    const k = await api('copia?dia=' + hoyVe(), jp), texto = JSON.stringify(k.tablas);
+    ok(k.tablas.pos.length > 5 && k.tablas.notas && k.tablas.historial.length && !['personas', 'sesiones', 'intentos', 'conectores'].some((t) => k.tablas[t]) && !texto.includes('sesion'), 'la copia lleva los movimientos y ninguna clave');
+    const nueva = new DatabaseSync(':memory:');
+    for (const m of readdirSync(aqui + 'migraciones').sort()) nueva.exec(readFileSync(aqui + 'migraciones/' + m, 'utf8'));
+    nueva.exec('BEGIN;' + ordenes(k) + 'COMMIT');
+    ok(Object.keys(k.tablas).every((t) => JSON.stringify(nueva.prepare(`SELECT * FROM "${t}"`).all()) === JSON.stringify(k.tablas[t])), 'con la copia se vuelve a armar todo igual, dato por dato');
+    const copiasBd = readdirSync(carpeta).filter((x) => /^[0-9a-f]{64}\.sqlite$/.test(x)).map((x) => new DatabaseSync(carpeta + x, { timeout: 5000 })).find((b) => b.prepare("SELECT 1 FROM sqlite_master WHERE name='partes'").get()); for (const [d] of [['2020-01-01'], ['2026-10-01'], ['2026-10-02']]) copiasBd.prepare('INSERT INTO copias VALUES (?,1,1,1,?)').run(d, 'x');
+    await api('copiar', jp, {}); const quedan = (await api('ajustes', jp)).copias.map((y) => y.dia);
+    ok(quedan.includes('2026-10-01') && !quedan.includes('2026-10-02') && !quedan.includes('2020-01-01') && quedan.filter((d) => d === hoyVe()).length === 1, 'se borran las copias viejas y queda la primera de cada mes');
+    bd.prepare("DELETE FROM pos WHERE id='51:7'").run(); bd.prepare("DELETE FROM notas WHERE documento='RCBS 3001'").run(); bd.exec("UPDATE ajustes SET valor=valor+1 WHERE clave='version'");
   }
   {
     const ve = async (l) => (await api('datos?mes=2026-12', l)).yo.aviso;

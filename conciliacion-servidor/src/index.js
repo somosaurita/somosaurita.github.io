@@ -6,6 +6,8 @@ import { Falla, exigir } from './falla.js';
 import { leido, comparar, unir } from './api.js';
 import { observacion, facturas } from './leer.js';
 import * as cruces from './cruces.js';
+import * as control from './control.js';
+import { abierto, apuntar, diferencias } from './control.js';
 
 const SENTIDO = { RC: 'entra', RCBS: 'entra', RCEBC: 'entra', GV: 'sale', GF: 'sale', GP: 'sale', PP: 'sale', TRC: 'traslado' };
 const TASAS = ['negociada', 'personal'], LINEAS = ['', 'italiana', 'miller', 'ebc', 'maracaibo'];
@@ -59,8 +61,11 @@ const sinMover = (env, vieja, pasos) => {
 async function ponerNota(env, u, b) {
   const doc = texto(b.documento, 40);
   exigir(b.tasa_tipo === '' || TASAS.includes(b.tasa_tipo), 400, 'La tasa es negociada o personal.');
-  const de = await env.DB.prepare('SELECT MAX(tasa) tasa, MAX(bolivares) bolivares, MAX(comision) comision, MAX(linea) linea, MAX(fecha) fecha FROM pos WHERE documento=? HAVING COUNT(*)>0').bind(doc).first();
+  const [{ results: [de] }, { results: [n] }] = await env.DB.batch([
+    env.DB.prepare('SELECT MAX(tasa) tasa, MAX(bolivares) bolivares, MAX(comision) comision, MAX(linea) linea, MAX(fecha) fecha FROM pos WHERE documento=? HAVING COUNT(*)>0').bind(doc),
+    env.DB.prepare('SELECT * FROM notas WHERE documento=?').bind(doc)]);
   exigir(de, 404, 'No encontré ese documento.');
+  await abierto(env, de.fecha);
   const l = texto(b.linea, 20);
   exigir(LINEAS.includes(l), 400, 'Elige de quién es el ingreso.');
   // Solo se guarda lo que es distinto de POS Gold; así, si allá lo corrigen, se ve lo nuevo.
@@ -72,9 +77,12 @@ async function ponerNota(env, u, b) {
   };
   const tasa = puesto(b.tasa, de.tasa, Number), bolivares = puesto(b.bolivares, de.bolivares, centavos), comision = de.comision == null && String(b.comision ?? '').trim() !== '' && Number(b.comision) === 0 ? 0 : puesto(b.comision, de.comision, centavos);
   exigir(tasa !== 0 && bolivares !== 0, 400, 'La tasa y los bolívares no pueden quedar en cero.');
+  const vale = (x) => ({ bolivares: x?.bolivares ?? de.bolivares, tasa: x?.tasa ?? de.tasa, comision: x?.comision ?? de.comision, linea: x?.linea ?? de.linea, tasa_tipo: x?.tasa_tipo || '', nota: x?.nota || '' });
+  const cambio = diferencias(vale(n), vale({ bolivares, tasa, comision, linea: l, tasa_tipo: b.tasa_tipo, nota: texto(b.nota, 500) }));
   await env.DB.batch([
     ...sinMover(env, de.fecha <= CIERRE, [env.DB.prepare('INSERT OR REPLACE INTO notas (documento, tasa_tipo, nota, linea, tasa, bolivares, comision, por, cuando) VALUES (?,?,?,?,?,?,?,?,?)')
       .bind(doc, b.tasa_tipo, texto(b.nota, 500), l === de.linea ? null : l, tasa, bolivares, comision, u.nombre, Date.now())]),
+    ...(cambio.length ? [apuntar(env, u, doc, 'Cambió', cambio)] : []),
     subir(env),
   ]);
 }
@@ -125,7 +133,7 @@ const RUTAS = {
     const aj = Object.fromEntries((await env.DB.prepare('SELECT * FROM ajustes').all()).results.map((x) => [x.clave, x.valor]));
     const comun = { v: aj.version, revisado: aj.revisado, ahora: Date.now() };
     if (p.get('v') === String(aj.version)) return { ...comun, igual: true };
-    const [pos, anotados, cajas, cuadres] = await env.DB.batch([
+    const [pos, anotados, cajas, cuadres, cierres, cuadradas, ultimo] = await env.DB.batch([
       // saldo y saldo_bs: cómo quedó la caja después de cada movimiento, como en la hoja.
       // Se va del saldo de hoy hacia atrás, para leer solo desde el mes pedido.
       // revisar: los bolívares entre la tasa no dan los dólares del recibo.
@@ -144,8 +152,12 @@ const RUTAS = {
       env.DB.prepare("SELECT * FROM anotados WHERE documento IS NULL AND anulado IS NULL AND (tipo<>'TRC' OR fecha LIKE ?) ORDER BY fecha DESC, id DESC").bind(mes + '-%'),
       env.DB.prepare(`SELECT c.id, c.nombre, c.bolivares, ${SALDO} saldo, CASE WHEN c.bolivares=1 AND c.ajuste_bs IS NOT NULL THEN c.ajuste_bs + ${SUMA_BS} - (${SIN_ANOTAR}) END saldo_bs, c.bs_auto, ${SIN_ANOTAR} sin_anotar FROM cajas c ORDER BY c.orden, c.id`),
       env.DB.prepare('SELECT caja, fecha, sistema, contado, por, MAX(cuando) cuando FROM cuadres GROUP BY caja'),
+      env.DB.prepare('SELECT mes, por, cuando FROM cierres'),
+      env.DB.prepare('SELECT cuando, por, mal FROM cuadradas ORDER BY cuando DESC LIMIT 1'),
+      env.DB.prepare("SELECT MAX(fecha) fecha FROM pos WHERE tipo<>'TRC' AND valor<>0"),
     ]);
-    return { ...comun, yo: { nombre: u.nombre, invita: !!u.invita, aviso: u.aviso === 1 }, pos: pos.results, anotados: anotados.results, cajas: cajas.results, cuadres: cuadres.results };
+    return { ...comun, yo: { nombre: u.nombre, invita: !!u.invita, aviso: u.aviso === 1 }, pos: pos.results, anotados: anotados.results, cajas: cajas.results, cuadres: cuadres.results,
+      cierres: cierres.results, cuadrada: cuadradas.results[0] || null, ultimo: ultimo.results[0]?.fecha || '' };
   },
 
   'POST nota': async (env, u, p, b) => { await ponerNota(env, u, b); return { ok: true }; },
@@ -154,23 +166,26 @@ const RUTAS = {
   'POST comisiones': async (env, u, p, b) => {
     const lista = (Array.isArray(b.lista) ? b.lista : []).map((x) => [texto(x.documento, 40), x.comision === '' || x.comision == null ? NaN : centavos(x.comision)]);
     exigir(lista.length && lista.length <= 100 && lista.every(([, c]) => entero(c) && c >= 0), 400, 'Revisa la comisión.');
-    const hay = new Map((await env.DB.prepare('SELECT documento, MAX(fecha) fecha, MAX(bolivares) bs FROM pos WHERE valor<>0 AND documento IN (SELECT value FROM json_each(?)) GROUP BY documento').bind(JSON.stringify(lista.map(([d]) => d))).all()).results.map((x) => [x.documento, x]));
+    const hay = new Map((await env.DB.prepare('SELECT documento, MAX(fecha) fecha, MAX(bolivares) bs, COALESCE((SELECT comision FROM notas n WHERE n.documento=pos.documento), MAX(comision)) comision FROM pos WHERE valor<>0 AND documento IN (SELECT value FROM json_each(?)) GROUP BY documento').bind(JSON.stringify(lista.map(([d]) => d))).all()).results.map((x) => [x.documento, x]));
     for (const [d, c] of lista) {
       exigir(hay.get(d)?.bs, 404, `${d} no tiene bolívares.`);
       exigir(c < hay.get(d).bs / 5, 400, `La comisión de ${d} es demasiado alta.`);
     }
+    await abierto(env, ...[...hay.values()].map((x) => x.fecha));
     const poner = ([d, c]) => env.DB.prepare("INSERT INTO notas (documento, tasa_tipo, nota, comision, por, cuando) VALUES (?,'','',?,?,?) ON CONFLICT (documento) DO UPDATE SET comision=excluded.comision, por=excluded.por, cuando=excluded.cuando").bind(d, c, u.nombre, Date.now());
     const vieja = ([d]) => hay.get(d).fecha <= CIERRE, antes = lista.filter(vieja);
-    await env.DB.batch([...sinMover(env, antes.length, antes.map(poner)), ...lista.filter((x) => !vieja(x)).map(poner), subir(env)]);
+    await env.DB.batch([...sinMover(env, antes.length, antes.map(poner)), ...lista.filter((x) => !vieja(x)).map(poner), ...lista.filter(([d, c]) => hay.get(d).comision !== c).map(([d, c]) => apuntar(env, u, d, 'Cambió', [['comision', hay.get(d).comision, c]])), subir(env)]);
     return { ok: true };
   },
 
   'POST anotar': async (env, u, p, b) => {
-    const f = await revisar(env, b), k = Object.keys(f);
+    const f = await revisar(env, b), k = Object.keys(f), ahora = Date.now();
+    await abierto(env, f.fecha);
     // «pedido» es único: si la red falla y se envía otra vez, no se duplica.
     await env.DB.batch([
       env.DB.prepare(`INSERT INTO anotados (pedido, creado, por, ${k}) VALUES (?,?,?${',?'.repeat(k.length)}) ON CONFLICT (pedido) DO NOTHING`)
-        .bind(b.pedido, Date.now(), u.nombre, ...k.map((x) => f[x])),
+        .bind(b.pedido, ahora, u.nombre, ...k.map((x) => f[x])),
+      env.DB.prepare("INSERT INTO historial (cuando, por, clave, que) SELECT ?2, ?3, 'a'||id, 'Anotó el movimiento' FROM anotados WHERE pedido=?1 AND creado=?2").bind(b.pedido, ahora, u.nombre),
       subir(env),
     ]);
     return { ok: true };
@@ -198,10 +213,12 @@ const RUTAS = {
     exigir(a, 404, 'Ese movimiento ya está en POS Gold o fue anulado.');
     const f = await revisar(env, { ...a, monto: a.monto / 100, comision: a.comision / 100, ...cambios, pedido: a.pedido,
       repetido: b.repetido || !['referencia', 'monto', 'moneda', 'caja'].some((k) => k in cambios) }, true), k = Object.keys(f);
+    await abierto(env, a.fecha, f.fecha);
+    const cambio = diferencias(a, f);
     // Si con la corrección ya coincide con un documento de POS Gold, quedan unidos.
     const r = await env.DB.batch([
       env.DB.prepare(`UPDATE anotados SET ${k.map((x) => x + '=?')}, editado=? WHERE id=? AND documento IS NULL AND anulado IS NULL`).bind(...k.map((x) => f[x]), `${u.nombre}, ${new Date().toISOString()}`, a.id),
-      ...unir(env, f.caja), subir(env),
+      ...unir(env, f.caja), ...(cambio.length ? [apuntar(env, u, 'a' + a.id, 'Cambió', cambio)] : []), subir(env),
       env.DB.prepare('SELECT documento FROM anotados WHERE id=?').bind(a.id)]);
     exigir(r[0].meta.changes, 404, 'Ese movimiento ya está en POS Gold o fue anulado.');
     return { ok: true, unido: r.at(-1).results[0].documento };
@@ -210,9 +227,10 @@ const RUTAS = {
   'POST anular': async (env, u, p, b) => {
     const motivo = texto(b.motivo, 300);
     exigir(motivo, 400, 'Escribe por qué se anula.');
+    await abierto(env, (await env.DB.prepare('SELECT fecha FROM anotados WHERE id=?').bind(Number(b.id)).first())?.fecha);
     const r = await env.DB.prepare('UPDATE anotados SET anulado=? WHERE id=? AND anulado IS NULL').bind(`${new Date().toISOString()} ${u.nombre}: ${motivo}`, Number(b.id)).run();
     exigir(r.meta.changes, 404, 'Ese movimiento ya estaba anulado.');
-    await subir(env).run();
+    await env.DB.batch([apuntar(env, u, 'a' + Number(b.id), 'Anuló el movimiento', [['motivo', null, motivo]]), subir(env)]);
     return { ok: true };
   },
 
@@ -222,7 +240,7 @@ const RUTAS = {
     const a = await env.DB.prepare('SELECT caja FROM anotados WHERE id=? AND documento IS NULL AND anulado IS NULL').bind(Number(b.id)).first();
     exigir(a, 404, 'Ese movimiento ya no está pendiente.');
     exigir(await env.DB.prepare('SELECT 1 FROM pos WHERE documento=? AND caja=?').bind(doc, a.caja).first(), 404, 'No veo ese documento de POS Gold en esta caja. Escríbelo como RCBS 4127.');
-    await env.DB.batch([env.DB.prepare('UPDATE anotados SET documento=? WHERE id=?').bind(doc, Number(b.id)), subir(env)]);
+    await env.DB.batch([env.DB.prepare('UPDATE anotados SET documento=? WHERE id=?').bind(doc, Number(b.id)), apuntar(env, u, 'a' + Number(b.id), 'Lo unió con ' + doc), subir(env)]);
     return { ok: true };
   },
 
@@ -230,10 +248,11 @@ const RUTAS = {
   'POST saldo': async (env, u, p, b) => {
     const real = centavos(b.real);
     exigir(String(b.real ?? '').trim() !== '' && entero(real), 400, 'Escribe el saldo del banco.');
+    const antes = await env.DB.prepare(`SELECT CASE c.bolivares WHEN 1 THEN c.ajuste_bs + ${SUMA_BS} - (${SIN_ANOTAR}) ELSE ${SALDO} END s FROM cajas c WHERE c.id=?`).bind(Number(b.caja)).first();
     // Las demás cajas se llevan en dólares.
     const r = await env.DB.prepare(`UPDATE cajas AS c SET ajuste_bs=CASE bolivares WHEN 1 THEN ?1 - (${SUMA_BS}) ELSE ajuste_bs END, bs_auto=0, saldo=CASE bolivares WHEN 1 THEN saldo ELSE ?1 - ${TRASLADOS('dolares')} END WHERE id=?2`).bind(real, Number(b.caja)).run();
     exigir(r.meta.changes, 404, 'Elige la caja.');
-    await subir(env).run();
+    await env.DB.batch([apuntar(env, u, 'caja:' + Number(b.caja), 'Corrigió el saldo', [['saldo', antes?.s ?? null, real]]), subir(env)]);
     return { ok: true };
   },
 
@@ -241,10 +260,10 @@ const RUTAS = {
   'POST cuadre': async (env, u, p, b) => {
     const lista = Array.isArray(b.cajas) ? b.cajas.slice(0, 60).map((x) => ({ caja: Number(x.caja), contado: centavos(x.contado) })) : [];
     exigir(lista.length && lista.every((x) => Number.isInteger(x.caja) && entero(x.contado)), 400, 'Escribe cuánto hay en al menos una caja.');
-    const hoy = new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10);
+    const hoy = control.hoy();
     await env.DB.batch([...lista.map((x) => env.DB.prepare(`INSERT OR REPLACE INTO cuadres (caja, fecha, sistema, contado, por, cuando)
         SELECT c.id, ?, CASE c.bolivares WHEN 1 THEN COALESCE(c.ajuste_bs + ${SUMA_BS} - (${SIN_ANOTAR}), ?) ELSE ${SALDO} END, ?, ?, ? FROM cajas c WHERE c.id=?`)
-      .bind(hoy, x.contado, x.contado, u.nombre, Date.now(), x.caja)), subir(env)]);
+      .bind(hoy, x.contado, x.contado, u.nombre, Date.now(), x.caja)), ...lista.map((x) => apuntar(env, u, 'caja:' + x.caja, 'Contó la caja', [['contado', null, x.contado]])), subir(env)]);
     return { ok: true };
   },
 
@@ -262,8 +281,8 @@ const RUTAS = {
   },
   'GET cruce': (env, u, p) => cruces.ver(env, p.get('documento')),
   'GET chats': (env, u, p) => cruces.buscar(env, p.get('q')),
-  'POST cruzar': async (env, u, p, b) => { const r = await cruces.cruzar(env, u, b); await subir(env).run(); return r; },
-  'POST descruzar': async (env, u, p, b) => { const r = await cruces.descruzar(env, u, b); await subir(env).run(); return r; },
+  'POST cruzar': async (env, u, p, b) => { const r = await cruces.cruzar(env, u, b); await env.DB.batch([apuntar(env, u, texto(b.documento, 40), 'Lo cruzó con el chat de ' + r.chat), subir(env)]); return r; },
+  'POST descruzar': async (env, u, p, b) => { const r = await cruces.descruzar(env, u, b); await env.DB.batch([apuntar(env, u, texto(b.documento, 40), 'Quitó el cruce con el chat'), subir(env)]); return r; },
 
   'POST enterado': async (env, u) => { await env.DB.prepare('UPDATE personas SET aviso=? WHERE usuario=? AND aviso=1').bind(Date.now(), u.usuario).run(); return { ok: true }; },
   'GET ajustes': async (env) => {
@@ -271,7 +290,7 @@ const RUTAS = {
       env.DB.prepare('SELECT usuario, nombre, via, clave IS NOT NULL lista, aviso FROM personas'),
       env.DB.prepare("SELECT ultimo FROM conectores WHERE via='nube'"),
     ]);
-    return { personas: personas.results, nube: nube.results[0]?.ultimo || null };
+    return { personas: personas.results, nube: nube.results[0]?.ultimo || null, copias: await control.copias(env).catch((e) => { console.error('copias', e.message); return null; }) };
   },
   // Carga única de meses anteriores a noviembre. Son movimientos que ya pasaron: el saldo de hoy de cada caja no puede cambiar.
   'POST historia': async (env, u, p, b) => {
@@ -285,6 +304,7 @@ const RUTAS = {
       const o = observacion(x.obs, x.caja, x.tipo);
       return { id: `${x.caja}:${x.id}`, caja: x.caja, documento: doc, tipo: x.tipo, nat: x.nat, fecha: x.fecha, tercero: texto(x.tercero, 160), valor, ...o, huella: 'historia' };
     });
+    await abierto(env, ...filas.map((x) => x.fecha));
     const mover = (s) => env.DB.prepare(`UPDATE cajas AS c SET ajuste_bs=ajuste_bs ${s} (${SUMA_BS}) WHERE bolivares=1 AND ajuste_bs IS NOT NULL`);
     const r = await env.DB.batch([mover('+'), ...listas.map((f) => { const k = Object.keys(f); return env.DB.prepare(`INSERT INTO pos (${k}) VALUES (${k.map(() => '?')}) ON CONFLICT (id) DO NOTHING`).bind(...Object.values(f)); }), mover('-'), subir(env)]);
     return { ok: true, nuevas: r.slice(1, -2).reduce((t, x) => t + x.meta.changes, 0) };
@@ -317,9 +337,23 @@ const RUTAS = {
           env.DB.prepare(`UPDATE pos SET valor=?4 WHERE documento=?1 AND caja=?2 AND ${uno}`).bind(doc, x.caja, x.nat, valor));
       }
     }
-    const r = await env.DB.batch([...pasos, subir(env)]);
-    return { ok: true, cambios: r.slice(0, -1).reduce((t, x) => t + x.meta.changes, 0) };
+    const r = await env.DB.batch([...pasos, subir(env)]), cambios = r.slice(0, -1).reduce((t, x) => t + x.meta.changes, 0);
+    if (cambios) await apuntar(env, u, 'cuadre', 'Trajo de POS Gold ' + [...new Set(filas.map((x) => `${x.tipo} ${x.numero}`))].slice(0, 30).join(', ')).run();
+    return { ok: true, cambios };
   },
+  // Se avisa al terminar de comparar, haya habido cambios o no: así se sabe cuándo se cuadró por última vez.
+  'POST cuadrado': async (env, u, p, b) => {
+    const mal = Number(b.mal);
+    exigir(Number.isInteger(mal) && mal >= 0 && mal < 100, 400, 'No entiendo el cuadre.');
+    await env.DB.batch([env.DB.prepare('INSERT OR REPLACE INTO cuadradas (cuando, por, mal) VALUES (?,?,?)').bind(Date.now(), u.nombre, mal), subir(env)]);
+    return { ok: true };
+  },
+  'GET historial': async (env, u, p) => ({ lista: await control.historial(env, texto(p.get('clave'), 40)) }),
+  'POST cerrar': async (env, u, p, b) => { await control.cerrar(env, u, texto(b.mes, 7)); await subir(env).run(); return { ok: true }; },
+  'POST abrir': async (env, u, p, b) => { await control.abrir(env, u, texto(b.mes, 7)); await subir(env).run(); return { ok: true }; },
+  // La copia lleva todos los movimientos: solo la bajan Juan Pablo y Miller.
+  'POST copiar': async (env, u) => { exigir(u.invita, 403, 'Solo Juan Pablo o Miller manejan las copias.'); return { ok: true, ...(await control.copiar(env)) }; },
+  'GET copia': async (env, u, p) => { exigir(u.invita, 403, 'Solo Juan Pablo o Miller manejan las copias.'); return control.bajar(env, p.get('dia')); },
   'GET comparar': (env) => comparar(env),
   'POST invitar': (env, u, p, b) => { exigir(u.invita, 403, 'Solo Juan Pablo o Miller pueden invitar.'); return acceso.invitar(env, acceso.limpio(b.usuario)); },
 };
@@ -341,6 +375,8 @@ async function atender(req, env) {
 }
 
 export default {
+  // Todos los días a las 3 de la madrugada en Venezuela.
+  async scheduled(ev, env) { console.log('copia', JSON.stringify(await control.copiar(env))); },
   async fetch(req, env) {
     const headers = {
       'access-control-allow-origin': env.ORIGEN, 'access-control-allow-headers': 'authorization,content-type',
