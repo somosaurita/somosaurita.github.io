@@ -3,6 +3,7 @@
 import { exigir } from './falla.js';
 import { cifrar, descifrar } from './cripto.js';
 import { TARDE, inicioDia } from './seguimiento.js';
+import { estado } from './whatsapp.js';
 
 const HORA = 3600000, CADA = HORA / 2, SEGUIDO = 120000, REPITE = 2 * HORA, SEMANA = 168 * HORA;
 const url64 = (b) => btoa(typeof b === 'string' ? b : String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -95,6 +96,36 @@ export function toca(e, chats, tareas, ahora) {
   return l;
 }
 
+const SEGURO = 600000, SIN = 'WhatsApp no logra conectarse. Toca «Ver estado» y, si sale un código, escanéalo otra vez.';
+/** Los WhatsApp que figuran bien se comprueban cada 10 minutos: a veces se caen sin decirlo. Al que ya se cayó no se le pregunta, porque eso le prepara un código nuevo. */
+async function comprobar(env, ahora) {
+  const l = (await env.DB.prepare("SELECT id, nombre, ext_id FROM canales WHERE activo=1 AND tipo='whatsapp' AND (falla='' OR falla=?) AND visto>0 AND visto<? LIMIT 20").bind(SIN, ahora - SEGURO).all()).results;
+  await Promise.all(l.map(async (c) => {
+    const e = await estado(env, c.ext_id).then((x) => x.estado, (x) => { console.error(c.nombre, x.message); return ''; });
+    await env.DB.prepare('UPDATE canales SET falla=?, visto=CASE WHEN ? THEN ? ELSE visto END WHERE id=?').bind(e === 'WORKING' ? '' : SIN, e === 'WORKING' ? 1 : 0, ahora, c.id).run();
+  }));
+}
+const leToca = (c, x) => x.marcas.includes(c.marca) && (x.admin || c.abrio === x.usuario || c.atiende.split(',').includes(x.usuario));
+const CAIDAS = "SELECT id, marca, tipo, nombre, abrio, atiende, cayo, aviso FROM canales WHERE activo=1 AND falla<>'' AND cayo>0 AND cayo<=? ORDER BY cayo";
+/** Cada minuto: qué cuentas dejaron de funcionar. A los 10 minutos se avisa a quien la atiende y a quien administra, y una vez al día mientras siga así. */
+export async function caidas(env, ahora = Date.now()) {
+  await comprobar(env, ahora);
+  await env.DB.batch([
+    env.DB.prepare("UPDATE canales SET cayo=? WHERE activo=1 AND falla<>'' AND cayo=0").bind(ahora),
+    env.DB.prepare("UPDATE canales SET cayo=0, aviso=0 WHERE falla='' AND cayo>0"),
+  ]);
+  const hora = new Date(ahora - 4 * HORA).getUTCHours();
+  if (!env.AVISOS_PRUEBA && (hora < 8 || hora >= 20)) return;
+  const l = (await env.DB.prepare(CAIDAS).bind(ahora - SEGURO).all()).results.filter((c) => c.aviso < ahora - 24 * HORA);
+  if (!l.length) return;
+  const equipos = (await env.DB.prepare('SELECT e.*, p.admin, p.marcas FROM equipos_aviso e JOIN personas p ON p.usuario=e.usuario AND p.activo=1 LIMIT 100').all()).results.map((e) => ({ ...e, marcas: e.marcas.split(',') }));
+  const suyas = equipos.map((e) => [e, l.filter((c) => leToca(c, e))]).filter((x) => x[1].length);
+  if (!suyas.length) return;
+  const [k, firma] = await firmante(env), listas = new Set();
+  await Promise.all(suyas.map(async ([e, cs]) => { if (await mandar(env, e, { t: 'caida', n: cs.length, tipo: cs[0].tipo, nombre: cs[0].nombre, marca: cs[0].marca }, k, firma)) cs.forEach((c) => listas.add(c.id)); }));
+  for (const id of listas) await env.DB.prepare('UPDATE canales SET aviso=? WHERE id=?').bind(ahora, id).run();
+}
+
 /** Cada minuto, de 8 a. m. a 8 p. m. en Venezuela. */
 export async function avisar(env, ahora = Date.now()) {
   const hora = new Date(ahora - 4 * HORA).getUTCHours();
@@ -116,12 +147,13 @@ export async function avisar(env, ahora = Date.now()) {
 
 /** Los mensajes que le acaban de llegar a esta persona y cuántos tiene sin leer. Con esto suena la pantalla. */
 export async function novedades(env, u, p) {
-  if (!u.usuario) return { nuevos: [], sinLeer: 0, ahora: Date.now() };
+  if (!u.usuario) return { nuevos: [], sinLeer: 0, caidas: [], ahora: Date.now() };
   const desde = Math.max(Number(p.get('desde')) || Infinity, Date.now() - 3600000);
   const l = (await env.DB.prepare(ESPERAN).bind(Date.now() - SEMANA).all()).results.filter((c) => u.marcas.includes(c.marca) && c.sin_leer > 0 && esDe(c, u.usuario));
   const ids = l.filter((c) => c.ultimo > desde).sort((a, b) => b.ultimo - a.ultimo).slice(0, 5).map((c) => c.id);
   const nuevos = ids.length ? (await env.DB.prepare(`SELECT v.id, v.nombre, v.ultimo, v.ultimo_texto, c.tipo, c.marca FROM conversaciones v JOIN canales c ON c.id=v.canal_id WHERE v.id IN (${ids.map(() => '?').join(',')}) ORDER BY v.ultimo DESC`).bind(...ids).all()).results : [];
-  return { nuevos, sinLeer: l.length, ahora: Date.now() };
+  const caidas = (await env.DB.prepare(CAIDAS).bind(Date.now() - SEGURO).all()).results.filter((c) => leToca(c, u)).map((c) => ({ id: c.id, marca: c.marca, tipo: c.tipo, nombre: c.nombre, cayo: c.cayo, puede: !!u.admin || c.abrio === u.usuario }));
+  return { nuevos, sinLeer: l.length, caidas, ahora: Date.now() };
 }
 
 /** Para quien administra: cuántos clientes tiene esperando cada persona, desde cuándo, y si recibe avisos. */

@@ -504,5 +504,5 @@ export default {
     return r;
   },
 
-  scheduled: (evento, env) => Promise.all([meta.revisar(env), oportunidades.mover(env).catch((e) => console.error('oportunidades', e.message)), avisos.avisar(env).catch((e) => console.error('avisos', e.message))]),
+  scheduled: (evento, env) => Promise.all([meta.revisar(env), oportunidades.mover(env).catch((e) => console.error('oportunidades', e.message)), avisos.avisar(env).catch((e) => console.error('avisos', e.message)), avisos.caidas(env).catch((e) => console.error('caídas', e.message))]),
 };

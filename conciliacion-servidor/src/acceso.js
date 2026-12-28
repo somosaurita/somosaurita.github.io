@@ -109,5 +109,13 @@ export async function quien(env, req) {
   if (Date.now() - u.creado > DIA) await env.DB.prepare('UPDATE sesiones SET creado=? WHERE llave=?').bind(Date.now(), await sha256(llave)).run();
   return u;
 }
+/** Juan Pablo y Miller miran la pantalla como otra persona. Solo mirar: nada se guarda a nombre de nadie. */
+export async function verComo(env, u, como, metodo) {
+  exigir(u.invita, 403, 'Solo Juan Pablo o Miller pueden ver como otra persona.');
+  const x = await env.DB.prepare('SELECT usuario, nombre, invita FROM personas WHERE usuario=?').bind(como).first();
+  exigir(x, 404, 'Esa persona no está en Conciliación.');
+  exigir(metodo === 'GET', 403, 'Estás viendo como ' + x.nombre + '. Vuelve a tu vista para cambiar algo.');
+  return x;
+}
 export const salir = async (env, req) =>
   env.DB.prepare('DELETE FROM sesiones WHERE llave=?').bind(await sha256((req.headers.get('authorization') || '').replace(/^Bearer /, ''))).run();

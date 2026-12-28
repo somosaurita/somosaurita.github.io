@@ -6,6 +6,18 @@ export function queEs(adjunto) {
   return { image: 'Foto', video: 'Video', audio: 'Audio', sticker: 'Sticker', enlace: 'Publicación compartida', file: x.n || 'Documento' }[x.t] || '[archivo]';
 }
 
+/**
+ * Lo que sale sin que lo escriba una persona: el aviso a quien comenta, la IA de Meta y el saludo de WhatsApp Business.
+ * La IA de Meta cambia sus palabras, pero contesta en segundos; desde Business Suite una persona tarda más de un minuto.
+ * «tras» son los milisegundos desde el último mensaje del cliente. Si cambia, cambia también en la próxima medición de «respuestas».
+ */
+export function automatico(tipo, m, tras) {
+  const t = String(m.texto || '');
+  if (m.entrante || m.autor) return false;
+  if (tipo === 'whatsapp') return tras < 60000 && (/^¡Bienvenid/.test(t) || t.includes('Gracias por contactar a '));
+  return (tipo === 'facebook' || tipo === 'instagram') && (tras < 60000 || /^(Estás respondiendo .+ comentario de un usuario|Etiqueta automática agregada)|Gracias por comentar/.test(t));
+}
+
 /** Guarda un mensaje y pone al día su conversación. Repetir el mismo aviso no duplica nada. */
 export async function guardarMensaje(env, canal, m) {
   const ahora = Date.now();
@@ -21,16 +33,19 @@ export async function guardarMensaje(env, canal, m) {
   const r = await env.DB.prepare('INSERT OR IGNORE INTO mensajes (conv_id, ext_id, entrante, texto, adjunto, autor, fecha, via) VALUES (?,?,?,?,?,?,?,?)')
     .bind(conv.id, m.id, m.entrante ? 1 : 0, m.texto || '', m.adjunto || '', m.autor || '', fecha, ruta ? ruta.id : 0).run();
   if (r.meta.changes) {
-    // Antes de borrar la espera, queda cuánto esperó el cliente por esta respuesta.
-    if (!m.entrante) await env.DB.prepare('INSERT INTO respuestas (conv_id, fecha, tardo) SELECT id, ?1, ?1-espera FROM conversaciones WHERE id=?2 AND espera>0 AND espera<?1').bind(fecha, conv.id).run();
+    const antes = !m.entrante && !m.autor ? (await env.DB.prepare('SELECT MAX(fecha) AS f FROM mensajes WHERE conv_id=? AND entrante=1 AND fecha<=?').bind(conv.id, fecha).first()).f : null;
+    const persona = !m.entrante && !automatico(canal.tipo, m, antes ? fecha - antes : Infinity) ? 1 : 0;
+    // Queda cuánto esperó el cliente por una persona. Si ya le había contestado un automático, escribirle después de 7 días es retomarlo, no responderle.
+    if (persona) await env.DB.prepare(`INSERT INTO respuestas (conv_id, fecha, tardo) SELECT id, ?1, ?1-falta FROM conversaciones WHERE id=?2 AND falta>0 AND falta<?1 AND (espera>0 OR ?1-falta<=${7 * 86400000})`).bind(fecha, conv.id).run();
     const resumen = (m.texto || queEs(m.adjunto)).slice(0, 140);
     await env.DB.prepare(`UPDATE conversaciones SET
         ultimo_texto = CASE WHEN ?1 >= ultimo THEN ?2 ELSE ultimo_texto END, ultimo = MAX(ultimo, ?1),
         sin_leer = CASE WHEN ?3 = 1 THEN sin_leer + 1 ELSE 0 END, creado = CASE WHEN creado < 1100000000000 THEN ?1 ELSE creado END,
-        respuesta = CASE WHEN ?3 = 0 AND respuesta = 0 AND espera > 0 THEN MAX(1, ?1 - espera) ELSE respuesta END,
+        respuesta = CASE WHEN ?8 = 1 AND respuesta = 0 AND falta > 0 THEN MAX(1, ?1 - falta) ELSE respuesta END,
+        falta = CASE WHEN ?8 = 1 THEN 0 WHEN ?3 = 1 AND falta = 0 THEN ?1 ELSE falta END,
         espera = CASE WHEN ?3 = 0 THEN 0 WHEN espera = 0 THEN ?1 ELSE espera END,
         nombre = CASE WHEN nombre = '' THEN ?4 ELSE nombre END, telefono = CASE WHEN telefono = '' THEN ?7 ELSE telefono END, cambio = ?5 WHERE id = ?6`)
-      .bind(fecha, resumen, m.entrante ? 1 : 0, m.nombre || '', ahora, conv.id, m.telefono || '').run();
+      .bind(fecha, resumen, m.entrante ? 1 : 0, m.nombre || '', ahora, conv.id, m.telefono || '', persona).run();
   } else if (canal.tipo === 'whatsapp' && (m.texto || (m.adjunto && !m.adjunto.startsWith('nota:')))) {
     // Era un mensaje que no se podía abrir y el teléfono por fin lo entregó.
     const x = await env.DB.prepare("UPDATE mensajes SET texto=?, adjunto=? WHERE conv_id=? AND ext_id=? AND adjunto LIKE 'nota:%'").bind(m.texto || '', m.adjunto || '', conv.id, m.id).run();
@@ -60,11 +75,11 @@ export async function guardarHistoria(env, canal, lista) {
     }));
   }
   for (const c of chats.values()) if (c.ultimo < ahora - 7 * 86400000) c.espera = c.sinLeer = 0;
-  const a = await env.DB.prepare(`INSERT INTO conversaciones (canal_id, ext_id, nombre, telefono, asignado, etapa, creado, ultimo, ultimo_texto, espera, sin_leer, cambio)
-      SELECT ?1, value->>'contacto', value->>'nombre', value->>'telefono', ?4, 'Lead entrante', value->>'creado', value->>'ultimo', value->>'texto', value->>'espera', value->>'sinLeer', ?3 FROM json_each(?2) WHERE NOT EXISTS (SELECT 1 FROM rutas r WHERE r.canal_id=?1 AND r.ext_id=value->>'contacto')
+  const a = await env.DB.prepare(`INSERT INTO conversaciones (canal_id, ext_id, nombre, telefono, asignado, etapa, creado, ultimo, ultimo_texto, espera, falta, sin_leer, cambio)
+      SELECT ?1, value->>'contacto', value->>'nombre', value->>'telefono', ?4, 'Lead entrante', value->>'creado', value->>'ultimo', value->>'texto', value->>'espera', value->>'espera', value->>'sinLeer', ?3 FROM json_each(?2) WHERE NOT EXISTS (SELECT 1 FROM rutas r WHERE r.canal_id=?1 AND r.ext_id=value->>'contacto')
       ON CONFLICT (canal_id, ext_id) DO UPDATE SET creado = CASE WHEN creado < 1100000000000 THEN excluded.creado ELSE MIN(creado, excluded.creado) END, cambio = excluded.cambio,
         ultimo_texto = CASE WHEN excluded.ultimo > ultimo THEN excluded.ultimo_texto ELSE ultimo_texto END,
-        espera = CASE WHEN excluded.ultimo > ultimo THEN excluded.espera ELSE espera END,
+        espera = CASE WHEN excluded.ultimo > ultimo THEN excluded.espera ELSE espera END, falta = CASE WHEN excluded.ultimo > ultimo THEN excluded.falta ELSE falta END,
         sin_leer = CASE WHEN excluded.ultimo > ultimo THEN excluded.sin_leer ELSE sin_leer END, ultimo = MAX(ultimo, excluded.ultimo)`)
     .bind(canal.id, JSON.stringify([...chats.values()]), ahora, /^[^,]+$/.test(canal.atiende) ? canal.atiende : '').run();
   const b = await env.DB.prepare(`INSERT INTO mensajes (conv_id, ext_id, entrante, texto, adjunto, fecha, via)
@@ -115,5 +130,5 @@ export const canalPor = (env, tipo, ext) =>
 
 export const guardarCanal = (env, marca, tipo, nombre, ext, datos) =>
   env.DB.prepare(`INSERT INTO canales (marca, tipo, nombre, ext_id, datos, creado) VALUES (?,?,?,?,?,?)
-    ON CONFLICT (tipo, ext_id) DO UPDATE SET marca=excluded.marca, nombre=excluded.nombre, datos=excluded.datos, activo=1, falla='', historia=''`)
+    ON CONFLICT (tipo, ext_id) DO UPDATE SET marca=excluded.marca, nombre=excluded.nombre, datos=excluded.datos, activo=1, falla='', cayo=0, aviso=0, historia=''`)
     .bind(marca, tipo, nombre, String(ext), datos, Date.now()).run();

@@ -18,6 +18,7 @@ const V = {
   ADMINS: 'x,' + createHash('sha256').update('aura-equipo:jefe').digest('hex'), AMBAS: createHash('sha256').update('aura-equipo:doble').digest('hex'), IA_URL: FALSO + '/ia', DATOS_URL: FALSO + '/datos/', AVISOS_PRUEBA: FALSO + '/aviso/', ESPERA_MS: '-1000', REVISAR_MS: '1500',
 };
 let fallas = 0, hechas = 0;
+const estados = {}; // cómo dice estar cada WhatsApp de mentira
 const ok = (c, t) => { hechas++; if (!c) fallas++; console.log((c ? 'bien  ' : 'FALLA ') + t); };
 const firmar = (clave, t, alg = 'sha256') => createHmac(alg, clave).update(t).digest('hex');
 
@@ -109,7 +110,7 @@ const falso = createServer((q, r) => {
     if (p.startsWith('/meta/')) return di({ username: 'cliente_ig', first_name: 'Ana', last_name: 'Prueba' });
     if (p === '/waha/api/sessions' && q.method === 'POST') return di({ name: c.name, status: 'STARTING' }, 201);
     if (p.endsWith('/auth/qr')) return di({ mimetype: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' });
-    if (p.startsWith('/waha/api/sessions/')) return di({ status: 'SCAN_QR_CODE' });
+    if (p.startsWith('/waha/api/sessions/')) return di({ status: estados[p.split('/').pop()] || 'SCAN_QR_CODE' });
     if (p === '/waha/api/sendArchivo') return di({ id: 'SA' + ++n, archivo: 'wa:' + JSON.stringify({ t: c.archivo.clase, m: c.archivo.mime, p: 10, n: c.archivo.nombre }) }, 201);
     if (p === '/waha/api/sendText' || p === '/waha/api/sendImage') return di({ id: 'true_' + c.chatId + '_S' + ++n }, 201);
     if (p.endsWith('/oauth2/token/')) return di({ code: 0, data: { open_id: 'TT_A', access_token: 'tt1', refresh_token: 'rt1', expires_in: 1 } });
@@ -283,6 +284,7 @@ try {
   ok((await fallaWa()).includes('escanea'), 'avisa si WhatsApp cierra un número');
   await avisaWa('WORKING');
   ok((await fallaWa()) === '', 'quita el aviso cuando vuelve');
+  estados[numeros[1]] = 'WORKING';
 
   /* TikTok */
   const { url } = (await api(A, 'POST', 'conectar-tiktok', { marca: 'aura' })).j;
@@ -898,6 +900,31 @@ try {
     ok(porIg.e === 200 && pedidos.at(-1).c.message.attachment.type === 'audio' && baja.headers.get('content-type') === 'audio/mp4' && (await ultimo(ig.id)).archivos[0].tipo === 'audio', 'manda un audio por Instagram');
     const hubo = pedidos.length;
     ok((await sale(ig.id, { datos: pdf })).e === 400 && (await sale(ig.id, { datos: oga })).e === 400 && (await sale(tt.id, { datos: m4a })).e === 400 && (await sale(wa.id, { datos: 'data:text/html;base64,PGI+' })).e === 400 && (await sale(wa.id, { datos: oga }, 'con texto')).e === 400 && (await sale(wa.id, { datos: pdf }, '', de2)).e === 404 && pedidos.length === hubo, 'no manda lo que esa red no acepta, ni por un chat ajeno');
+    // Cuentas caídas: se avisan a los 10 minutos, una vez, y solo a quien le tocan.
+    {
+      const v2 = (await api(A, 'GET', 'yo')).j.canales.find((c) => c.nombre === 'Ventas 2'), M = 60000, de = async (k) => (await api(k, 'GET', 'novedades')).j.caidas.filter((c) => c.id === v2.id);
+      const pone = (x) => sql(`UPDATE canales SET ${x} WHERE id=${v2.id}`);
+      pone(`visto=${Date.now() - 11 * M}`); await minuto();
+      ok((await fallaWa()) === '', 'comprueba solo si el WhatsApp sigue conectado');
+      estados[numeros[1]] = 'STARTING'; pone(`visto=${Date.now() - 11 * M}`); await minuto(); await minuto();
+      ok((await fallaWa()).includes('no logra conectarse') && !(await de(delJefe)).length, 'nota al WhatsApp que se cayó sin decirlo, y espera antes de alarmar');
+      pone(`cayo=${Date.now() - 11 * M}, atiende='vende2'`); await minuto(); await minuto();
+      const c1 = await de(delJefe), alTel = (await deDos()).filter((x) => x.t === 'caida');
+      ok(c1.length === 1 && c1[0].puede && alTel.length === 1 && alTel[0].nombre === 'Ventas 2', 'a los 10 minutos sale en pantalla, y al teléfono una sola vez');
+      ok(!(await de(v2.marca === 'aura' ? deIta : deAura)).length, 'y no le sale a la otra marca');
+      estados[numeros[1]] = 'WORKING'; await minuto(); await minuto();
+      ok((await fallaWa()) === '' && !(await de(delJefe)).length, 'cuando vuelve, el aviso se quita solo');
+    }
+    // El tiempo de respuesta cuenta solo lo que escribe una persona.
+    {
+      const T = Date.now() - 3600000, cuenta = async () => (await api(delJefe, 'GET', 'reporte?marca=aura')).j, eco = (id, texto, hace, mio) => { const o = aviso('instagram', 'IG_A', 'ig-persona', id, texto), e = o.entry[0].messaging[0]; e.timestamp = T + hace; if (mio) { e.message.is_echo = true; [e.sender, e.recipient] = [{ id: 'IG_A' }, { id: 'ig-persona' }]; } return porMeta(o); };
+      const total = async () => { const r = await cuenta(); return r.esta.respuestas + r.antes.respuestas; }, n0 = await total();
+      await eco('per1', 'Hola, ¿precio?', 0); await eco('per2', '¡Qué bueno! Soy Diana', 9000, 1); await eco('per3', '¿Y a Mérida?', 20000); await eco('per4', 'Sí, enviamos', 29000, 1);
+      ok(await total() === n0, 'lo que contesta la IA de Meta no cuenta como respuesta del equipo');
+      await eco('per5', 'Buen día, le escribe Ana', 1800000, 1);
+      const cp = (await api(delJefe, 'GET', 'conversaciones?tipo=instagram&muchas=1')).j.find((c) => c.ultimo_texto === 'Buen día, le escribe Ana');
+      ok(await total() === n0 + 1 && (await api(delJefe, 'GET', 'conversacion?id=' + cp.id)).j.respuesta === 1800000, 'y la persona cuenta desde el primer mensaje del cliente');
+    }
     // Quien comentó y solo recibió el mensaje automático.
     {
     const H = Date.now() - 600000, SOLO = "Estás respondiendo el comentario de un usuario en una publicación", GRACIAS = '¡Hola Ana! 👋 Gracias por comentar, qué bueno';

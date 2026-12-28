@@ -281,7 +281,7 @@
   // «Ver como»: quien administra ve toda la plataforma como otra persona. Dura lo que dure esta pestaña y no deja cambiar nada.
   var COMO = 'hub_como', JEFES = ['juanpablo', 'miller', 'misael'], como = null;
   var GENTE = [['raul', 'Raúl'], ['reyner', 'Reyner'], ['leonel', 'Leonel'], ['mariaangela', 'María Angela'], ['thomas', 'Thomas'], ['luis', 'Luis'], ['lucia', 'Lucía'], ['yerson', 'Yerson'], ['gabriel', 'Gabriel'], ['angeles', 'Ángeles'],
-    ['mike', 'Mike'], ['joshua', 'Joshua'], ['jesus', 'Jesús'], ['roibeth', 'Roibeth'], ['juanpablo', 'Juan Pablo'], ['miller', 'Miller'], ['misael', 'Misael']];
+    ['mike', 'Mike'], ['joshua', 'Joshua'], ['jesus', 'Jesús'], ['roibeth', 'Roibeth'], ['juanpablo', 'Juan Pablo'], ['miller', 'Miller'], ['misael', 'Misael'], ['kelwin', 'Kelwin'], ['gabriela', 'Gabriela']];
   function manda() { return JEFES.indexOf(limpio(localStorage.getItem(YO) || '')) >= 0; }
   try { como = JSON.parse(sessionStorage.getItem(COMO)); } catch (x) { /* sin nadie elegido */ }
   if (!manda() || !como || !como.u) { como = null; sessionStorage.removeItem(COMO); }
@@ -310,7 +310,7 @@
         return Promise.all(IDS.map(function (id) { return huella(id, g[0]).then(function (h) { return mapa[id][h] ? id : ''; }); }))
           .then(function (m) { return { u: g[0], n: g[1], marcas: m.filter(Boolean) }; });
       }));
-    }).then(function (l) { return l.filter(function (p) { return p.marcas.length && p.u !== limpio(localStorage.getItem(YO) || ''); }); });
+    }).then(function (l) { return l.filter(function (p) { return (p.marcas.length || (Conc.es(p.u) && Conc.deCasa(localStorage.getItem(YO) || ''))) && p.u !== limpio(localStorage.getItem(YO) || ''); }); });
   }
   function pintarViendo() {
     $('viendo').hidden = !como;
@@ -776,7 +776,7 @@
   function abrirCrm() { mostrarMarco('crm', 'CRM', 'crm/?v=' + Date.now()); }
 
   // A Juan Pablo y a Miller el botón les sale siempre. La entrada la cuida el servidor.
-  function puedeConc() { return (!como || Conc.deCasa(como.u)) && (Conc.abierta() || Conc.deCasa(localStorage.getItem(YO) || '')); }
+  function puedeConc() { return (!como || Conc.es(como.u)) && (Conc.abierta() || Conc.deCasa(localStorage.getItem(YO) || '')); }
   function veConc() { return hayConc && puedeConc(); }
   function abrirConc() { mostrarMarco('conciliacion', 'Conciliación', 'conciliacion/?v=' + Date.now()); }
 
@@ -886,14 +886,14 @@
 
   function inicio(mensaje) {
     $('e').textContent = mensaje || '';
-    if (IDS.some(tiene) || Conc.abierta()) return dentro();
+    if (IDS.some(tiene) || Conc.abierta() || como) return dentro();
     if (!$('portada').children.length) IDS.forEach(function (id) { $('portada').appendChild(pieza(id)); });
     ver('entrar');
     $('u').focus();
   }
 
   function repintar() {
-    if (!IDS.some(tiene) && !Conc.abierta()) return;
+    if (!IDS.some(tiene) && !Conc.abierta() && !como) return;
     var f = Array.prototype.filter.call($('marcos').children, function (x) { return !x.hidden; })[0];
     if (f && !$('taller').hidden) pintarBarra(f.id.replace('marco-', ''));
   }

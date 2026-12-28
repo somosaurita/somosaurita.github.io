@@ -18,7 +18,10 @@ window.Conciliacion = (function () {
   function propia(usuario, clave) { return derivar(clave, TE.encode('aurita-conciliacion:' + limpio(usuario))); }
 
   async function pedir(ruta, cuerpo) {
-    var s = await servidor, llave = localStorage.getItem(LLAVE), r, d;
+    var s = await servidor, llave = localStorage.getItem(LLAVE), como = null, r, d;
+    // «Ver como» del hub: el servidor responde lo que ve esa persona y no deja guardar nada.
+    try { como = JSON.parse(sessionStorage.getItem('hub_como')); } catch (e) { /* sin nadie elegido */ }
+    if (como && como.u && !/^(entrar|salir|invitacion|aceptar)$/.test(ruta)) ruta += (ruta.indexOf('?') < 0 ? '?' : '&') + 'como=' + encodeURIComponent(como.u);
     if (!s) throw new Error('Conciliación todavía no está encendida.');
     try {
       r = await fetch(s + '/api/' + ruta, { method: cuerpo ? 'POST' : 'GET', headers: Object.assign({ 'content-type': 'application/json' }, llave ? { authorization: 'Bearer ' + llave } : {}), body: cuerpo && JSON.stringify(cuerpo) });

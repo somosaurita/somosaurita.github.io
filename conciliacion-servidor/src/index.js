@@ -381,7 +381,8 @@ async function atender(req, env) {
   });
   if (clave === 'POST salir') { await acceso.salir(env, req); return { ok: true }; }
   exigir(Object.hasOwn(RUTAS, clave), 404, 'No existe.');
-  return RUTAS[clave](env, await acceso.quien(env, req), url.searchParams, cuerpo);
+  const u = await acceso.quien(env, req), como = acceso.limpio(url.searchParams.get('como'));
+  return RUTAS[clave](env, como ? await acceso.verComo(env, u, como, req.method) : u, url.searchParams, cuerpo);
 }
 
 export default {

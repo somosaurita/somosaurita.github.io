@@ -156,6 +156,9 @@ try {
 
   const pase = (await api('invitar', jp, { usuario: 'miller' })).enlace.split('=')[1];
   ok((await api('invitar', ke, { usuario: 'miller' })).e === 403, 'Kelwin no puede sacar un pase de Miller');
+  const comoK = await api('datos?mes=2026-12&como=kelwin', jp);
+  ok(comoK.yo?.nombre === 'Kelwin' && !comoK.yo.invita && !comoK.yo.aviso && (await api('datos?mes=2026-12', jp)).yo.nombre === 'Juan Pablo', 'Juan Pablo ve Conciliación como Kelwin y vuelve a su vista');
+  ok((await api('enterado?como=kelwin', jp, {})).e === 403 && (await api('datos?mes=2026-12&como=miller', ke)).e === 403 && (await api('datos?mes=2026-12&como=misael', jp)).e === 404, 'viendo como otro no se guarda nada, y Kelwin no puede ver como nadie');
   const mi = await api('aceptar', '', { codigo: pase });
   ok(mi.llave && (await api('datos?mes=2026-12', mi.llave)).yo.nombre === 'Miller', 'Miller entra con su pase, sin clave');
   ok((await api('aceptar', '', { codigo: pase })).e === 404, 'el pase sirve una sola vez');

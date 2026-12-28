@@ -91,7 +91,7 @@ export async function terminar(env, u, c, tarea) {
 /** El cliente solo dijo «gracias»: deja de contar como que espera. No cuenta como respuesta. */
 export async function atendido(env, u, c) {
   if (!c.espera) return { ok: true };
-  await env.DB.prepare('UPDATE conversaciones SET espera=0, sin_leer=0, cambio=? WHERE id=?').bind(Date.now(), c.id).run();
+  await env.DB.prepare('UPDATE conversaciones SET espera=0, falta=0, sin_leer=0, cambio=? WHERE id=?').bind(Date.now(), c.id).run();
   await anotar(env, 'lead', c.id, u.nombre, 'Marcó que no necesita respuesta', 1);
   return { ok: true };
 }
@@ -115,7 +115,7 @@ export async function despedidos(env, u, alcance, b) {
   exigir(ids.length, 400, 'No hay chats que quitar.');
   const l = (await env.DB.prepare(`SELECT v.id, v.espera, v.ultimo, v.ultimo_texto ${DE} WHERE v.espera>0 AND v.id IN (${ids.map(() => '?').join(',')}) AND ${alcance.f.join(' AND ')}`).bind(...ids, ...alcance.v).all()).results.filter(despedida);
   // Si entró otro mensaje en este momento, ese chat no se toca.
-  if (l.length) await env.DB.batch(l.flatMap((c) => [env.DB.prepare('UPDATE conversaciones SET espera=0, sin_leer=0, cambio=? WHERE id=? AND ultimo=?').bind(Date.now(), c.id, c.ultimo), anotacion(env, 'lead', c.id, u.nombre, 'Marcó que no necesita respuesta', 1)]));
+  if (l.length) await env.DB.batch(l.flatMap((c) => [env.DB.prepare('UPDATE conversaciones SET espera=0, falta=0, sin_leer=0, cambio=? WHERE id=? AND ultimo=?').bind(Date.now(), c.id, c.ultimo), anotacion(env, 'lead', c.id, u.nombre, 'Marcó que no necesita respuesta', 1)]));
   return { ok: true, n: l.length };
 }
 

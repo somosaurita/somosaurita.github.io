@@ -906,6 +906,7 @@
     if (!yo || como || !yo.usuario) return;
     pedir('GET', 'novedades?desde=' + desde).then(function (r) {
       ponerTitulo(r.sinLeer);
+      pintarCaidas(r.caidas || []);
       // La hora la pone el servidor: el reloj del equipo puede estar mal.
       if (!desde) desde = r.ahora;
       if (!r.nuevos.length) return;
@@ -916,6 +917,22 @@
       sonar();
       l.slice(0, 3).reverse().forEach(anunciar);
     }).catch(function () {});
+  }
+  /* Cuentas que dejaron de funcionar: se ven arriba en todo el CRM hasta que vuelvan. */
+  function pintarCaidas(l) {
+    var caja = $('caidas'), firma = JSON.stringify(l) + dia();
+    if (caja.dataset.firma === firma) return;
+    caja.dataset.firma = firma;
+    caja.textContent = '';
+    l.forEach(function (c) {
+      var wa = c.tipo === 'whatsapp', f = crear('div', 'franja caida');
+      con(f, crear('span', '', (wa ? 'El WhatsApp de ' : REDES[c.tipo] + ' ') + c.nombre + ' (' + CORTAS[c.marca] + ') está desconectado desde ' + fecha(c.cayo).replace(/\.$/, '') + '. No entran ni salen sus mensajes.' + (c.puede ? '' : ' Pídele a quien administra que lo conecte otra vez.')));
+      if (c.puede) boton(f, 'Volver a conectar', function () {
+        if (c.marca !== marca) elegirMarca(c.marca);
+        ir('ajustes').then(function () { if (wa) seguirQr('id=' + c.id); }).catch(avisar);
+      });
+      caja.appendChild(f);
+    });
   }
   function anunciar(c) {
     var caja = $('llegan'), ya = caja.querySelector('[data-id="' + c.id + '"]'), a = crear('div', 'llega'), b = crear('button', '');

@@ -316,6 +316,7 @@ dialog .principal{margin-left:auto}
 #o-ia[hidden]{display:none}
 .franja{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 16px;background:var(--azul2);font-weight:600}
 .franja span{flex:1;min-width:220px}
+.franja.caida{background:#fbe3e0;color:#8c1d18;border-bottom:1px solid #f3c6c1}
 #h-adios{margin:8px 0;padding:10px 12px;border-radius:8px;background:var(--fondo);font-size:13px}
 #h-adios p{margin:0 0 8px;overflow-wrap:anywhere}
 #h-equipo td{vertical-align:middle}
@@ -335,7 +336,7 @@ dialog .principal{margin-left:auto}
 .rapida>button:first-child:hover{background:var(--azul2)}
 .rapida b,.rapida span{display:block}
 .rapida span{font-size:13px;color:var(--suave);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.franja,#aviso{flex:none}
+#caidas,.franja,#aviso{flex:none}
 .rapida .plano{min-height:32px;font-size:12.5px}
 #archivo-lista,#grabando{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:8px}
 #archivo-lista span{font-weight:600;overflow-wrap:anywhere}

@@ -141,7 +141,7 @@ export async function recibir(env, req) {
   }
   if (a.event === 'session.status') {
     const falla = { WORKING: '', FAILED: 'WhatsApp cerró la conexión. Toca «Ver estado» y escanea el código otra vez.' }[p.status];
-    if (falla !== undefined) await env.DB.prepare("UPDATE canales SET falla=? WHERE tipo='whatsapp' AND ext_id=?").bind(falla, String(a.session)).run();
+    if (falla !== undefined) await env.DB.prepare("UPDATE canales SET falla=?1, visto=CASE WHEN ?1='' THEN ?3 ELSE visto END WHERE tipo='whatsapp' AND ext_id=?2").bind(falla, String(a.session), Date.now()).run();
     return new Response('ok');
   }
   const contacto = p.fromMe ? p.to || p.from : p.from;

@@ -10,6 +10,7 @@ function texto(d) {
   if (d.t === 'tarea') return [d.n === 1 ? 'Tienes una tarea para ahora' : 'Tienes ' + d.n + ' tareas para ahora', 'Tócalo para ver al cliente.'];
   if (d.t === 'equipo') return [clientes(d.n) + ' del equipo' + (d.n === 1 ? ' pasó' : ' pasaron') + ' 1 hora sin respuesta', 'En total hay ' + d.total + ' esperando más de una hora.'];
   if (d.t === 'recordar') return [(d.de || 'Tu supervisor') + ' te recuerda responder', clientes(d.n) + va + rato(d.hace) + '.'];
+  if (d.t === 'caida') return [d.n === 1 ? 'Se desconectó ' + ({ whatsapp: 'el WhatsApp de ', instagram: 'Instagram ', facebook: 'Facebook ', tiktok: 'TikTok ' }[d.tipo] || '') + d.nombre : 'Hay ' + d.n + ' cuentas desconectadas', 'No entran ni salen mensajes. Abre el CRM para volver a conectar.'];
   return ['Somos Aurita', 'Tienes clientes esperando respuesta o una tarea para hoy.'];
 }
 self.addEventListener('push', function (ev) {
