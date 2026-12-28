@@ -46,10 +46,12 @@ export function columnas(texto, caja, tipo = 'RC') {
 
 export function observacion(texto, caja, tipo = '') {
   const t = String(texto || ''), p = t.split('\t').map((x) => x.trim());
-  const bs = [...t.matchAll(/Bs\.?\s*(-?[\d.,]+)/gi)].map((m) => Math.abs(numero(m[1]) || 0)).filter(Boolean);
+  // Una diferencia cambiaria no mueve bolívares, y desde la columna 12 lo que hay es el saldo de la hoja, no un pago.
+  const pago = /DIFERENCIA CAMBIARIA/i.test(t) ? '' : p.slice(0, 12).join('\t');
+  const bs = [...pago.matchAll(/Bs\.?\s*(-?[\d.,]+)/gi)].map((m) => Math.abs(numero(m[1]) || 0)).filter(Boolean);
   const r = { asesor: '', detalle: '', factura: '', referencia: '', tasa: null, bolivares: bs.length ? centavos(bs[0]) : null, comision: null, linea: linea(p, caja, tipo) };
-  // La comisión es el segundo monto en bolívares, siempre mucho menor que el primero.
-  if (bs[1] && bs[1] < bs[0] / 5) r.comision = centavos(bs[1]);
+  // La comisión es el segundo monto en bolívares: 1,5 % de lo que entra o 0,30 % de lo que sale, mínimo Bs 14. Si es mucho más, es el saldo.
+  if (bs[1] && bs[1] < bs[0] / 5 && (bs[1] <= 14.01 || bs[1] <= bs[0] * (/^(G|PP|TRC)/.test(tipo) ? 0.0032 : 0.06))) r.comision = centavos(bs[1]);
   if (p.length > 4) {
     r.asesor = p[1].slice(0, 20); r.detalle = p[2]; r.referencia = p[3]; r.tasa = numero(p[4]);
     // En las cajas de efectivo la cuarta columna es la factura y la quinta el talonario.

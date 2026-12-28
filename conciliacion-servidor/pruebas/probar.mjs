@@ -55,6 +55,10 @@ ok(o.tasa === 1080 && o.bolivares === 148400000 && o.comision === 2226000 && o.f
 ok(observacion(obs('MM', 'PAGO X IT 6526 EBC 1564', '1', '1.085', 'Bs10,00', '', '$1')).factura === 'IT 6526 · EBC 1564', 'lee dos facturas');
 o = observacion('19/12/2026 IT TRASLADO A USDT 1647 1.114 Bs6.349.800,00 $5.700,00');
 ok(o.tasa === 1114 && o.bolivares === 634980000 && o.referencia === '1647' && o.comision === null, 'lee una observación sin tabuladores');
+o = observacion('28/09/2026\tIT\tDIFERENCIA CAMBIARIA 28/09/2026\t\t975\t\t\t\t\t$20,80\t\t$0,00\t$0,00\tBs1.962.000,38', 51, 'GV');
+ok(o.bolivares === null && o.comision === null, 'el saldo copiado de la hoja no es un pago');
+o = observacion('21/9/2026\tIT\tTRASLADO A USDT\t2460\t955\t\t\tBs9.998.850,00\t\t\t\t$10.470,00\t$0,00\tBs724.823,55', 51, 'TRC');
+ok(o.bolivares === 999885000 && o.comision === null && observacion('21/9/2026 IT TRASLADO A USDT 2460 955 Bs9.998.850,00 Bs724.823,55', 51, 'TRC').comision === null, 'el saldo copiado de la hoja no es una comisión');
 ok(observacion('').bolivares === null && observacion(null).detalle === '', 'aguanta una observación vacía');
 o = observacion('5/12/2026\tLY\tPAGO CLIENTE\tIT6911\t\t\t\t\tUSD  115,00', 44, 'RC');
 ok(o.linea === 'maracaibo' && o.factura === 'IT 6911' && o.referencia === '', 'en efectivo lee la factura y que es de Maracaibo');
