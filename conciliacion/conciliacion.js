@@ -478,7 +478,7 @@
   function enviar(form, error, hacer, dlg) {
     $(form).addEventListener('submit', async function (ev) {
       ev.preventDefault();
-      var b = $(form).querySelector('button.principal');
+      var b = $(form).querySelector('button.principal:not([type=button])');
       $(error).textContent = ''; b.disabled = true;
       try { await hacer(); $(dlg).close(); await traer(true); } catch (e) {
         if (e.estado === 401) { localStorage.removeItem(C.LLAVE); b.disabled = false; return abrir(); }
