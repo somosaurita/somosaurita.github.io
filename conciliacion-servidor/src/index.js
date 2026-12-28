@@ -49,6 +49,13 @@ const SALDO = `c.saldo + ${TRASLADOS('dolares')}`;
 const SIN_ANOTAR = `CASE WHEN c.bs_auto=1 THEN CAST(ROUND(COALESCE((SELECT SUM(-s) FROM (SELECT ${SALDO} s FROM cajas c WHERE c.bolivares=0) WHERE s<-100), 0)
   * COALESCE((SELECT tasa FROM pos WHERE tasa>0 AND bolivares>0 ORDER BY fecha DESC, id DESC LIMIT 1), 0)) AS INTEGER) ELSE 0 END`;
 
+// El saldo en bolívares parte del cierre del 21-dic: corregir algo de antes cambia cómo se ve ese día, no lo que hay hoy en el banco.
+const CIERRE = '2026-12-21';
+const sinMover = (env, vieja, pasos) => {
+  const mover = (s) => env.DB.prepare(`UPDATE cajas AS c SET ajuste_bs=ajuste_bs ${s} (${SUMA_BS}) WHERE bolivares=1 AND bs_auto=1 AND ajuste_bs IS NOT NULL`);
+  return vieja ? [mover('+'), ...pasos, mover('-')] : pasos;
+};
+
 const RUTAS = {
   'GET datos': async (env, u, p) => {
     const mes = p.get('mes');
@@ -66,6 +73,7 @@ const RUTAS = {
           (${cruces.ES_PAGO('p.')} AND ${cruces.ES_CLIENTE('p.tercero')} AND p.chat IS NULL AND p.cuenta=1 AND p.fecha>='${cruces.DESDE}') por_cruzar,
           (p.nat='D' AND p.tipo LIKE 'RC%' AND p.detalle LIKE 'PENDIENTE%') pendiente,
           (p.tasa IS NOT NULL AND p.bolivares IS NOT NULL AND ABS(p.bolivares/p.tasa-p.valor_total)>100) revisar,
+          (p.nat='D' AND p.tipo LIKE 'RC%' AND p.linea='' AND p.nota='' AND p.bolivares IS NOT NULL AND c.base IS NOT NULL AND p.fecha>='2026-12-01') al_reves,
           c.saldo - COALESCE(SUM(CASE p.nat WHEN 'D' THEN p.valor ELSE -p.valor END) OVER despues, 0) + ${TRASLADOS('dolares', 'AND a.fecha<=p.fecha')} saldo,
           c.base - COALESCE(SUM(p.mueve) OVER despues, 0) + ${TRASLADOS_BS} saldo_bs
         FROM (SELECT *, CASE WHEN bolivares IS NULL THEN 0 ELSE ${MUEVE} END mueve FROM (${movimientos('AND p.fecha>=?')})) p JOIN c ON c.id=p.caja
@@ -81,7 +89,7 @@ const RUTAS = {
   'POST nota': async (env, u, p, b) => {
     const doc = texto(b.documento, 40);
     exigir(b.tasa_tipo === '' || TASAS.includes(b.tasa_tipo), 400, 'La tasa es negociada o personal.');
-    const de = await env.DB.prepare('SELECT MAX(tasa) tasa, MAX(bolivares) bolivares, MAX(comision) comision, MAX(linea) linea FROM pos WHERE documento=? HAVING COUNT(*)>0').bind(doc).first();
+    const de = await env.DB.prepare('SELECT MAX(tasa) tasa, MAX(bolivares) bolivares, MAX(comision) comision, MAX(linea) linea, MAX(fecha) fecha FROM pos WHERE documento=? HAVING COUNT(*)>0').bind(doc).first();
     exigir(de, 404, 'No encontré ese documento.');
     const l = texto(b.linea, 20);
     exigir(LINEAS.includes(l), 400, 'Elige de quién es el ingreso.');
@@ -92,13 +100,28 @@ const RUTAS = {
       exigir(Number.isFinite(n) && n >= 0 && n <= 1e15, 400, 'Revisa los números.');
       return n === (antes ?? 0) ? null : n;
     };
-    const tasa = puesto(b.tasa, de.tasa, Number), bolivares = puesto(b.bolivares, de.bolivares, centavos), comision = puesto(b.comision, de.comision, centavos);
+    const tasa = puesto(b.tasa, de.tasa, Number), bolivares = puesto(b.bolivares, de.bolivares, centavos), comision = de.comision == null && String(b.comision ?? '').trim() !== '' && Number(b.comision) === 0 ? 0 : puesto(b.comision, de.comision, centavos);
     exigir(tasa !== 0 && bolivares !== 0, 400, 'La tasa y los bolívares no pueden quedar en cero.');
     await env.DB.batch([
-      env.DB.prepare('INSERT OR REPLACE INTO notas (documento, tasa_tipo, nota, linea, tasa, bolivares, comision, por, cuando) VALUES (?,?,?,?,?,?,?,?,?)')
-        .bind(doc, b.tasa_tipo, texto(b.nota, 500), l === de.linea ? null : l, tasa, bolivares, comision, u.nombre, Date.now()),
+      ...sinMover(env, de.fecha <= CIERRE, [env.DB.prepare('INSERT OR REPLACE INTO notas (documento, tasa_tipo, nota, linea, tasa, bolivares, comision, por, cuando) VALUES (?,?,?,?,?,?,?,?,?)')
+        .bind(doc, b.tasa_tipo, texto(b.nota, 500), l === de.linea ? null : l, tasa, bolivares, comision, u.nombre, Date.now())]),
       subir(env),
     ]);
+    return { ok: true };
+  },
+
+  // POS Gold no trae la comisión de casi ningún gasto ni traslado: aquí se dice cuánto cobró el banco (cero = no cobró).
+  'POST comisiones': async (env, u, p, b) => {
+    const lista = (Array.isArray(b.lista) ? b.lista : []).map((x) => [texto(x.documento, 40), x.comision === '' || x.comision == null ? NaN : centavos(x.comision)]);
+    exigir(lista.length && lista.length <= 100 && lista.every(([, c]) => entero(c) && c >= 0), 400, 'Revisa la comisión.');
+    const hay = new Map((await env.DB.prepare('SELECT documento, MAX(fecha) fecha, MAX(bolivares) bs FROM pos WHERE valor<>0 AND documento IN (SELECT value FROM json_each(?)) GROUP BY documento').bind(JSON.stringify(lista.map(([d]) => d))).all()).results.map((x) => [x.documento, x]));
+    for (const [d, c] of lista) {
+      exigir(hay.get(d)?.bs, 404, `${d} no tiene bolívares.`);
+      exigir(c < hay.get(d).bs / 5, 400, `La comisión de ${d} es demasiado alta.`);
+    }
+    const poner = ([d, c]) => env.DB.prepare("INSERT INTO notas (documento, tasa_tipo, nota, comision, por, cuando) VALUES (?,'','',?,?,?) ON CONFLICT (documento) DO UPDATE SET comision=excluded.comision, por=excluded.por, cuando=excluded.cuando").bind(d, c, u.nombre, Date.now());
+    const vieja = ([d]) => hay.get(d).fecha <= CIERRE, antes = lista.filter(vieja);
+    await env.DB.batch([...sinMover(env, antes.length, antes.map(poner)), ...lista.filter((x) => !vieja(x)).map(poner), subir(env)]);
     return { ok: true };
   },
 

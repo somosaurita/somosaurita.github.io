@@ -386,6 +386,24 @@ try {
   await api('cuadrar', jp, { filas: [{ ...seis, valor: 0 }] }); await api('cuadrar', jp, { filas: [{ ...seis, valor: 0 }] });
   const k3 = await cajasDe();
   ok(k3[49].saldo === k2[49].saldo - 4320 && !(await api('datos?mes=2026-12', jp)).pos.some((x) => x.documento === 'RC 5806'), 'lo que anularon en POS Gold deja de contar, una sola vez');
+  // Comisiones que POS Gold no trae: las de antes del cierre no mueven lo que hay hoy; las nuevas sí.
+  const gasto = (n, fecha, bs, o) => ({ id: `51:${8e11 + n}`, documento: 'GV ' + n, fecha, bs, ...o });
+  for (const g of [gasto(9001, '2026-12-20', 10000000), gasto(9002, '2026-12-23', 10000000), gasto(9003, '2026-12-23', 200000)]) bd.prepare("INSERT INTO pos (id, caja, documento, tipo, nat, fecha, tercero, valor, asesor, detalle, factura, referencia, tasa, bolivares, comision, linea, huella) VALUES (?,51,?,'GV','C',?,'X',9091,'IT','GASTO','',?,1100,?,NULL,'','x')").run(g.id, g.documento, g.fecha, g.documento, g.bs);
+  const enBanco = async () => (await cajasDe())[51], c0 = await enBanco(), total = (c) => c.saldo_bs + c.sin_anotar, pone = (documento, comision, quien = ke) => api('comisiones', quien, { lista: [{ documento, comision }] });
+  ok((await pone('GV 9002', 300, '')).e === 401 && (await pone('GV 9002', '')).e === 400 && (await pone('GV 9002', -1)).e === 400 && (await pone('GV 9002', 90000)).e === 400 && (await pone('GV 7777777', 1)).e === 404, 'una comisión sin sentido no se guarda');
+  await pone('GV 9002', 300); await pone('GV 9002', 300);
+  ok(total(await enBanco()) === total(c0) - 30000, 'la comisión de un gasto baja el banco una sola vez');
+  await pone('GV 9001', 300); const c1 = await enBanco();
+  ok(total(c1) === total(c0) - 30000, 'una comisión de antes del cierre no cambia lo que hay hoy');
+  await pone('GV 9003', 0);
+  const g9 = (n) => api('datos?mes=2026-12', jp).then((x) => x.pos.find((y) => y.documento === 'GV ' + n));
+  ok((await g9(9003)).comision === 0 && (await g9(9001)).comision === 30000 && (await g9(9003)).nota_por === 'Kelwin', '«no cobró» queda anotado, con quién lo dijo');
+  const escribe = (documento, x) => api('nota', ke, { documento, tasa_tipo: '', nota: 'n', linea: '', tasa: 1100, ...x });
+  await escribe('GV 9002', { bolivares: 100000, comision: '' }); ok((await g9(9002)).comision === null, 'borrar la comisión la deja otra vez por poner');
+  await escribe('GV 9002', { bolivares: 100000, comision: 0 }); ok((await g9(9002)).comision === 0, 'una comisión en cero se respeta');
+  const c2 = await enBanco(); await escribe('GV 9001', { bolivares: 50000, comision: 300 });
+  ok(total(await enBanco()) === total(c2), 'corregir los bolívares de antes del cierre no cambia lo que hay hoy');
+  bd.exec("DELETE FROM notas WHERE documento LIKE 'GV 900_'; DELETE FROM pos WHERE documento LIKE 'GV 900_'");
   const lista = (await busca('IT6780')).split(','), viejos = (await busca('it 4000')).split(',');
   ok(lista.join() === 'RC 5805' && viejos.join() === 'RCBS 901' && await busca('4000') === 'RCBS 901' && await busca('IT400') === '' && (await busca('IT 8001')).split(',').sort().join() === 'RCBS 5001,RCBS 5003', 'por el número de factura salen todos sus pagos, de cualquier mes');
   await api('salir', ke, {});

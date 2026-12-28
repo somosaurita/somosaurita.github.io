@@ -150,11 +150,29 @@
     filas.sort(function (a, b) { return a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0; });
   }
 
+  // Lo que cobra el banco, igual que en la hoja: 0,30 % de lo que sale y 1,5 % de lo que entra, mínimo Bs 14.
+  function sinComision(f) { return !f.aqui && f.cuenta === 1 && f.bolivares > 0 && f.comision == null && f.fecha >= '2026-12-01' && enBs(f.caja); }
+  function enBs(id) { return datos.cajas.some(function (c) { return c.id === id && c.bolivares; }); }
+  function calculada(f) { return Math.max(1400, Math.round(f.bolivares * (f.sentido === 'entra' ? 0.015 : 0.003))); }
+  function preguntar(f) {
+    var d = el('div', null, 'comision'), e = el('span', '', 'error'), si = el('button', 'Cobró ' + bs(calculada(f)), 'principal'), no = el('button', 'No cobró', 'plano'), otra = el('button', 'Otro monto', 'plano');
+    async function poner(c) {
+      si.disabled = no.disabled = true; e.textContent = '';
+      try { await C.pedir('comisiones', { lista: [{ documento: f.documento, comision: c / 100 }] }); await traer(true); }
+      catch (x) { e.textContent = x.message; si.disabled = no.disabled = false; }
+    }
+    [si, no, otra].forEach(function (b) { b.type = 'button'; });
+    si.onclick = function () { poner(calculada(f)); }; no.onclick = function () { poner(0); };
+    otra.onclick = function () { detalle(f); $('de-pos').open = true; $('c-com').focus(); };
+    e.setAttribute('role', 'alert'); d.append(si, no, otra, e); return d;
+  }
+
   // Un pago repartido en varios recibos es una sola cosa por hacer: cuenta una vez.
   var TAREAS = {
     pendiente: ['Pagos sin saber de quién son', 'El dinero entró, falta el cliente en POS Gold', function (f) { return f.pendiente; }],
     cruzar: ['Pagos por cruzar con su chat', 'Al confirmarlos, el asesor lo ve en el chat', function (f) { return f.por_cruzar; }],
-    revisar: ['Montos que no cuadran', 'Los bolívares entre la tasa no dan los dólares', function (f) { return f.revisar; }],
+    revisar: ['Montos que no cuadran', 'Los bolívares entre la tasa no dan los dólares', function (f) { return f.revisar || f.al_reves; }],
+    comision: ['Comisiones del banco por poner', 'POS Gold no las trae: di si el banco cobró', sinComision],
     falta: ['Anotados que faltan en POS Gold', 'Están aquí, pero allá todavía no', function (f) { return f.aqui && f.tipo !== 'TRC'; }]
   };
   var VISTAS = { todo: 'Todo', entra: 'Entró', sale: 'Salió', traslado: 'Traslados' };
@@ -301,7 +319,7 @@
   // «Cruce sistema» es como el equipo llama al número del documento en POS Gold. Un traslado anotado aquí lo trae en «factura».
   function cruce(f) { return f.aqui ? (f.tipo === 'TRC' ? f.factura : '') : f.documento; }
   function marca(f) {
-    return f.aqui && f.tipo !== 'TRC' ? ['Falta en POS Gold'] : f.pendiente ? ['Sin identificar'] : f.revisar ? ['No cuadra'] : f.chat ? ['Cruzado', 'si'] : f.por_cruzar ? ['Por cruzar'] : null;
+    return f.aqui && f.tipo !== 'TRC' ? ['Falta en POS Gold'] : f.pendiente ? ['Sin identificar'] : f.revisar || f.al_reves ? ['No cuadra'] : f.chat ? ['Cruzado', 'si'] : f.por_cruzar ? ['Por cruzar'] : null;
   }
   function renglon(f, cual) {
     var li = el('li'), b = el('button'), q = el('span', null, 'que'), n = el('span', null, 'cuanto num'), m = marca(f), signo = f.sentido === 'entra' ? '+' : f.sentido === 'sale' ? '−' : '';
@@ -309,6 +327,7 @@
     q.append(el('b', nombre(f)));
     q.append(el('small', [f.referencia && 'ref.\u00a0' + f.referencia, f.sentido === 'entra' ? f.asesor : f.tipo === 'TRC' ? '' : f.detalle ? f.detalle[0] + f.detalle.slice(1).toLowerCase() : (TIPOS[f.tipo] || [''])[0]].filter(Boolean).join(' · ')));
     if (f.revisar) q.append(el('small', bs(f.bolivares) + ' entre ' + n4.format(f.tasa) + ' da ' + usd(f.bolivares / f.tasa)));
+    if (f.al_reves) q.append(el('small', 'En POS Gold entró, pero el renglón copiado dice que salió. Si está bien, escribe una observación.'));
     if (f.nota) q.append(el('small', '“' + f.nota + '”'));
     // Un pago en varios recibos: cada renglón es su parte, para no ver los mismos bolívares dos veces.
     if (f.reparto > 1) n.append(el('b', signo + usd(f.valor)), el('small', 'parte de ' + monto(f)));
@@ -323,6 +342,7 @@
     var z = el('span', null, 'numeros');
     [['Caja', donde(f), 'lugar'], ['Concepto', CONCEPTOS[f.concepto], 'concepto'], ['Factura', f.factura !== cruce(f) && f.factura, 'factura'], ['Cruce sistema', cruce(f), 'cruce']].forEach(function (x) { var s = el('span', null, x[2] + (x[1] ? '' : ' sin')); s.append(el('small', x[0]), el('b', x[1] || '—')); z.append(s); });
     b.append(q, e, n, z); li.append(b);
+    if (tarea === 'comision') li.append(preguntar(f));
     return li;
   }
 
@@ -341,8 +361,8 @@
     $('tasa-tipo').hidden = !f.tasa;
     document.querySelectorAll('[name=tt]').forEach(function (r) { r.checked = r.value === (f.tasa_tipo || ''); });
     $('g-linea').hidden = f.sentido !== 'entra'; $('linea').value = tienda(f);
-    $('corregir').hidden = f.bolivares == null;
-    $('c-bs').value = f.bolivares ? n2.format(f.bolivares / 100) : ''; $('c-tasa').value = f.tasa ? n4.format(f.tasa) : ''; $('c-com').value = f.comision ? n2.format(f.comision / 100) : '';
+    $('corregir').hidden = f.bolivares == null && !(f.sentido !== 'traslado' && enBs(f.caja));
+    $('c-bs').value = f.bolivares ? n2.format(f.bolivares / 100) : ''; $('c-tasa').value = f.tasa ? n4.format(f.tasa) : ''; $('c-com').value = f.comision != null ? n2.format(f.comision / 100) : '';
     $('nota').value = f.aqui ? '' : f.nota; $('documento').value = ''; $('e-detalle').textContent = '';
     chat(f);
     if (!$('d-detalle').open) $('d-detalle').showModal();
@@ -473,7 +493,7 @@
       return C.pedir('reportado', { id: abierta.id, documento: $('documento').value });
     }
     var n = { documento: abierta.documento, tasa_tipo: (document.querySelector('[name=tt]:checked') || {}).value || '', nota: $('nota').value, linea: $('linea').value === tienda(abierta) ? abierta.linea || '' : $('linea').value };
-    if (!$('corregir').hidden) Object.assign(n, { bolivares: leer($('c-bs').value), tasa: leer($('c-tasa').value), comision: leer($('c-com').value) });
+    if (!$('corregir').hidden) Object.assign(n, { bolivares: leer($('c-bs').value), tasa: leer($('c-tasa').value), comision: $('c-com').value.trim() ? leer($('c-com').value) : '' });
     return C.pedir('nota', n);
   }, 'd-detalle');
   $('b-anular').addEventListener('click', async function () {

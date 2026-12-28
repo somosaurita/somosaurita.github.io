@@ -218,4 +218,6 @@ li{margin:4px 0}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .espera>:not(h1,#puerta-texto){display:none}
-
+#lista .comision{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:0 16px 14px}
+#lista .comision button{display:inline-block;width:auto;min-height:44px;padding:0 16px;border-radius:13px;font-weight:700;text-align:center}
+#lista .comision .principal{background:var(--tinta);color:#fff}
