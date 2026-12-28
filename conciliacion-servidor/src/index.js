@@ -326,9 +326,15 @@ const RUTAS = {
     const filas = Array.isArray(b.filas) ? b.filas : [], pasos = [];
     exigir(filas.length && filas.length <= 200, 400, 'Envía entre 1 y 200 movimientos.');
     const cajas = new Set((await env.DB.prepare('SELECT id FROM cajas').all()).results.map((c) => c.id));
+    // Lo que había antes, para dejar escrito qué cambió en POS Gold.
+    const habia = Map.groupBy((await env.DB.prepare('SELECT documento, caja, nat, valor FROM pos WHERE documento IN (SELECT value FROM json_each(?))').bind(JSON.stringify(filas.map((x) => `${x.tipo} ${x.numero}`))).all()).results, (x) => x.documento), rastros = new Map();
+    const rastro = (doc, que, cambios, caja, n) => { if (!rastros.has(doc)) rastros.set(doc, [que, cambios, []]); rastros.get(doc)[2].push([caja, n]); };
     for (const x of filas) {
       const doc = `${x.tipo} ${x.numero}`, valor = centavos(x.nat === 'C' ? Math.abs(x.valor) : x.valor), signo = x.nat === 'D' ? 1 : -1;
       exigir(cajas.has(x.caja) && Number.isSafeInteger(x.id) && Object.hasOwn(SENTIDO, x.tipo) && Number.isSafeInteger(x.numero) && /^[DC]$/.test(x.nat) && fechaReal(String(x.fecha)) && entero(valor) && valor >= 0, 400, `No entiendo ${doc}.`);
+      const de = (habia.get(doc) || []).filter((y) => y.caja === x.caja);
+      if (!valor && de.length === 1 && de[0].valor) rastro(doc, 'Lo anularon en POS Gold', [['valor', de[0].valor, 0]], x.caja, (de[0].nat === 'D' ? -1 : 1) * de[0].valor);
+      if (x.tipo === 'TRC' && valor && !de.length) rastro(doc, 'Traslado entre cajas en POS Gold', [['fecha', null, x.fecha], ['valor', null, valor]], x.caja, signo * valor);
       if (x.tipo === 'TRC' && valor) {
         // El saldo en bolívares parte del cierre del 21-dic: un traslado anterior ya está contado ahí.
         exigir(x.fecha > '2026-12-21', 400, `${doc} es anterior al 22 de diciembre.`);
@@ -348,6 +354,7 @@ const RUTAS = {
       }
     }
     const r = await env.DB.batch([...pasos, subir(env)]), cambios = r.slice(0, -1).reduce((t, x) => t + x.meta.changes, 0);
+    if (cambios && rastros.size) await env.DB.batch([...rastros].map(([doc, x]) => control.apuntarPos(env, doc, ...x)));
     if (cambios) await apuntar(env, u, 'cuadre', 'Trajo de POS Gold ' + [...new Set(filas.map((x) => `${x.tipo} ${x.numero}`))].slice(0, 30).join(', ')).run();
     return { ok: true, cambios };
   },
@@ -355,10 +362,16 @@ const RUTAS = {
   'POST cuadrado': async (env, u, p, b) => {
     const mal = Number(b.mal);
     exigir(Number.isInteger(mal) && mal >= 0 && mal < 100, 400, 'No entiendo el cuadre.');
-    await env.DB.batch([env.DB.prepare('INSERT OR REPLACE INTO cuadradas (cuando, por, mal) VALUES (?,?,?)').bind(Date.now(), u.nombre, mal), subir(env)]);
+    // Lo que quedó distinto y nadie ha arreglado se anota una sola vez.
+    const l = (Array.isArray(b.revisar) ? b.revisar : []).slice(0, 60).filter((x) => x && /^[A-Z]{2,6} \d+$/.test(x.documento) && Number.isInteger(x.caja) && [x.aqui, x.alla].every((n) => n == null || entero(n)));
+    const que = 'No cuadra con POS Gold', dice = l.map((x) => JSON.stringify([['caja', null, x.caja], ['aqui', null, x.aqui ?? 0], ['alla', null, x.alla ?? 0]]));
+    const ya = new Set((await env.DB.prepare('SELECT clave||cambios x FROM historial WHERE que=? AND clave IN (SELECT value FROM json_each(?))').bind(que, JSON.stringify(l.map((x) => x.documento))).all()).results.map((x) => x.x));
+    await env.DB.batch([...l.flatMap((x, i) => (ya.has(x.documento + dice[i]) ? [] : [control.apuntarPos(env, x.documento, que, JSON.parse(dice[i]))])),
+      env.DB.prepare('INSERT OR REPLACE INTO cuadradas (cuando, por, mal) VALUES (?,?,?)').bind(Date.now(), u.nombre, mal), subir(env)]);
     return { ok: true };
   },
-  'GET historial': async (env, u, p) => ({ lista: await control.historial(env, texto(p.get('clave'), 40)) }),
+  'GET historial': async (env, u, p) => ({ lista: await control.historial(env, u, texto(p.get('clave'), 40)) }),
+  'GET rastro': (env, u, p) => control.rastro(env, u, { antes: Number(p.get('antes')) || 0, por: texto(p.get('por'), 60), caja: Number(p.get('caja')) || 0, busca: texto(p.get('q'), 60), dinero: p.get('dinero') ? 1 : 0 }),
   'POST cerrar': async (env, u, p, b) => { await control.cerrar(env, u, texto(b.mes, 7)); await subir(env).run(); return { ok: true }; },
   'POST abrir': async (env, u, p, b) => { await control.abrir(env, u, texto(b.mes, 7)); await subir(env).run(); return { ok: true }; },
   // La copia lleva todos los movimientos: solo la bajan Juan Pablo y Miller.

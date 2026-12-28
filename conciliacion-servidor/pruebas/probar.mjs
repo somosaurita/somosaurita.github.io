@@ -519,6 +519,24 @@ try {
     ok((await api('cuadrado', ke, { mal: 'x' })).e === 400 && (await api('cuadrado', ke, { mal: 0 })).ok, 'el cuadre queda anotado');
     const c = await mes(); ok(c.cuadrada.por === 'Kelwin' && c.cuadrada.mal === 0 && c.ultimo >= '2026-12-19', 'la pantalla sabe quién cuadró y cuándo');
 
+    // Trazabilidad: lo que alguien mueve dentro de POS Gold.
+    const ras = async (q = '', llave = jp) => api('rastro?' + q, llave), de = (l, doc) => l.filter((y) => y.clave === doc);
+    ok((await ras('', ke)).e === 403 && (await ras('como=kelwin')).e === 403 && (await ras('', mi.llave)).lista.length > 0 && (await ras('', '')).e === 401, 'la trazabilidad la ven solo Juan Pablo y Miller');
+    const t1 = de((await ras('q=RCEBC 1282')).lista, 'RCEBC 1282').filter((y) => y.origen);
+    ok(t1.length === 3 && /atrasada/.test(t1[2].que) && t1[2].efecto + '' === '49,4300' && t1[1].que === 'Lo cambiaron en POS Gold' && JSON.stringify(t1[1].efecto) === '[[49,-4300],[51,5000]]' && t1[1].cambios.some((y) => y + '' === 'caja,49,51') && t1[1].cambios.some((y) => y + '' === 'valor,4300,5000') && t1[0].que === 'Lo anularon en POS Gold' && t1[0].efecto + '' === '51,-5000', 'dice cuándo entró, cuándo lo pasaron de caja y cuándo lo anularon, y cuánto movió cada caja');
+    await lee([hoja(117, 5806, '20/Dec/2026', 'SEIS', USDT, '43', '20/12/2026 GR  PAGO SEIS IT 7233    $43')]);
+    ok(!de((await ras('q=RC 5806')).lista, 'RC 5806').some((y) => y.que === 'Lo cambiaron en POS Gold'), 'volver a leer lo mismo no deja rastro');
+    const t2 = de((await ras('q=TRC')).lista, par[0].tipo + ' ' + par[0].numero);
+    ok(t2.length === 1 && t2[0].efecto.length === 2 && t2[0].efecto[0][1] === -t2[0].efecto[1][1] && t2[0].origen === 'posgold', 'un traslado deja una sola línea con las dos cajas');
+    const rv = { mal: 1, revisar: [{ documento: 'RC 5806', caja: 49, aqui: 4300, alla: 4000 }] };
+    await api('cuadrado', ke, rv); await api('cuadrado', ke, rv);
+    ok(de((await ras('q=RC 5806')).lista, 'RC 5806').filter((y) => y.que === 'No cuadra con POS Gold').length === 1, 'lo que no cuadra se anota una vez, no en cada cuadre');
+    await api('cuadrado', ke, { mal: 0 });
+    const solo = await ras('por=Kelwin'), pos = await ras('por=POS Gold&caja=49'), din = await ras('dinero=1');
+    ok(solo.lista.every((y) => y.por === 'Kelwin') && solo.quienes.includes('POS Gold') && pos.lista.length > 1 && pos.lista.every((y) => y.origen === 'posgold') && din.lista.length && !din.lista.some((y) => /^Cerró|cruzó/.test(y.que)), 'se filtra por persona, por caja y por dinero');
+    const todo = await ras(), sig = todo.mas ? (await ras('antes=' + todo.lista.at(-1).id)).lista : [];
+    ok(!sig.some((y) => todo.lista.some((z) => z.id === y.id)) && (await api('historial?clave=', ke)).lista.every((y) => !y.origen), 'se ve por partes sin repetir, y los demás no ven lo de POS Gold');
+
     // Copia de seguridad: se hace sola, se puede bajar y con ella se vuelve a armar todo.
     ok((await api('copiar', ke, {})).e === 403 && (await api('copia?dia=' + hoyVe(), ke)).e === 403, 'la copia no la maneja cualquiera');
     ok((await fetch(S + '/__scheduled?cron=0+7+*+*+*')).ok && (await api('ajustes', jp)).copias?.[0]?.dia === hoyVe(), 'la copia diaria se hace sola');

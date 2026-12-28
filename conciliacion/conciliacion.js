@@ -116,7 +116,7 @@
       if (editor && datos) { sucio = true; return; }
       desfase = r.ahora - Date.now(); fallo = '';
       if (r.igual) datos.revisado = r.revisado;
-      else { datos = r; preparar(); pintar(); }
+      else { datos = r; $('b-rastro').hidden = !r.yo.invita; preparar(); pintar(); }
       if (alAbrir) { alAbrir(); alAbrir = null; }
       // Sale al abrir, hasta que toque «Entendido».
       if (datos.yo.aviso && !avisado && !document.querySelector('dialog[open]')) { avisado = true; $('d-aviso').showModal(); }
@@ -254,18 +254,20 @@
   });
 
   /* ---------- historial ---------- */
-  var DATOS = { bolivares: 'Bolívares', monto: 'Monto', tasa: 'Tasa', comision: 'Comisión', dolares: 'Dólares', linea: 'Concepto', tipo: 'Concepto', tasa_tipo: 'Tipo de tasa', nota: 'Observación', fecha: 'Fecha', caja: 'Caja', destino: 'Llega a', moneda: 'Moneda', quien: 'Persona', banco: 'Banco', asesor: 'Asesor', factura: 'Factura', referencia: 'Referencia', saldo: 'Saldo', contado: 'Había', motivo: 'Motivo' };
+  var DATOS = { bolivares: 'Bolívares', monto: 'Monto', tasa: 'Tasa', comision: 'Comisión', dolares: 'Dólares', linea: 'Concepto', tipo: 'Concepto', tasa_tipo: 'Tipo de tasa', nota: 'Observación', fecha: 'Fecha', caja: 'Caja', destino: 'Llega a', moneda: 'Moneda', quien: 'Persona', banco: 'Banco', asesor: 'Asesor', factura: 'Factura', referencia: 'Referencia', saldo: 'Saldo', contado: 'Había', motivo: 'Motivo', valor: 'Dólares', tercero: 'Persona', detalle: 'Detalle', aqui: 'Aquí', alla: 'En POS Gold' };
   function decir(k, v) {
     if (v == null || v === '') return 'vacío';
-    if (/^(bolivares|monto|comision|dolares|saldo|contado)$/.test(k)) return n2.format(v / 100);
+    if (/^(bolivares|monto|comision|dolares|saldo|contado|valor|aqui|alla)$/.test(k)) return n2.format(v / 100);
     return k === 'tasa' ? n4.format(v) : k === 'linea' ? TIENDAS[tienda({ linea: v })] : k === 'tipo' ? (TIPOS[v] || [v])[0] : k === 'fecha' ? dia(v) : /^(caja|destino)$/.test(k) ? caja(v) : k === 'nota' ? '«' + v + '»' : String(v);
   }
+  function nombrado(h) { return /^caja:/.test(h.clave) ? caja(Number(h.clave.slice(5))) : /^(mes:|cuadre)/.test(h.clave) ? '' : /^a\d/.test(h.clave) ? h.documento || (TIPOS[h.tipo] || [''])[0] + (h.quien ? ', ' + propio(h.quien) : '') : h.clave; }
+  function cambiado(c) { return el('span', (DATOS[c[0]] || c[0]) + ': ' + (c[1] == null || c[1] === '' ? '' : decir(c[0], c[1]) + ' → ') + decir(c[0], c[2])); }
   function lineas(l, todos) {
     if (!l.length) return [el('li', todos ? 'Todavía no hay cambios.' : 'Nadie lo ha cambiado.', 'suave')];
     return l.map(function (h) {
-      var li = el('li'), de = /^caja:/.test(h.clave) ? caja(Number(h.clave.slice(5))) : /^(mes:|cuadre)/.test(h.clave) ? '' : /^a\d/.test(h.clave) ? h.documento || (TIPOS[h.tipo] || [''])[0] + (h.quien ? ', ' + propio(h.quien) : '') : h.clave;
+      var li = el('li'), de = nombrado(h);
       li.append(el('b', h.que + (todos && de ? ' · ' + de : '')), el('small', h.por + ', ' + momento(h.cuando)));
-      h.cambios.forEach(function (c) { li.append(el('span', (DATOS[c[0]] || c[0]) + ': ' + (c[1] == null || c[1] === '' ? '' : decir(c[0], c[1]) + ' → ') + decir(c[0], c[2]))); });
+      h.cambios.forEach(function (c) { li.append(cambiado(c)); });
       return li;
     });
   }
@@ -274,7 +276,60 @@
     try { var r = await C.pedir('historial?clave=' + encodeURIComponent(clave)); ul.replaceChildren.apply(ul, lineas(r.lista, !clave)); } catch (e) { ul.replaceChildren(el('li', e.message, 'error')); }
   }
   $('cambios').addEventListener('toggle', function () { if (this.open && abierta) verHistorial(this.querySelector('ul'), abierta.aqui ? 'a' + abierta.id : abierta.documento); });
-  $('b-historial').addEventListener('click', function () { $('d-historial').showModal(); verHistorial($('d-historial').querySelector('ul'), ''); });
+  $('b-historial').addEventListener('click', function () { if (datos.yo.invita) { $('d-ajustes').close(); abrirRastro(); return; } $('d-historial').showModal(); verHistorial($('d-historial').querySelector('ul'), ''); });
+
+  /* ---------- trazabilidad ---------- */
+  var vuelta = 0, ultimoId = 0, espera;
+  function abrirRastro(busca) {
+    $('r-busca').value = busca || ''; $('r-dinero').checked = false;
+    $('r-por').replaceChildren(new Option('Todos', ''));
+    $('r-caja').replaceChildren.apply($('r-caja'), [new Option('Todas las cajas', '')].concat(datos.cajas.map(function (c) { return new Option(corto(c.nombre), c.id); })));
+    $('d-rastro').showModal(); rastrear();
+  }
+  async function rastrear(mas) {
+    var esta = ++vuelta, por = $('r-por').value;
+    if (!mas) { ultimoId = 0; $('r-lista').replaceChildren(el('p', 'Buscando…', 'suave')); $('r-mas').hidden = true; }
+    $('r-mas').disabled = true;
+    try {
+      var r = await C.pedir('rastro?' + new URLSearchParams({ antes: ultimoId, por: por, caja: $('r-caja').value, q: $('r-busca').value.trim(), dinero: $('r-dinero').checked ? '1' : '' }));
+      if (esta !== vuelta) return;
+      if (!mas) {
+        $('r-lista').replaceChildren();
+        $('r-por').replaceChildren.apply($('r-por'), [new Option('Todos', '')].concat(r.quienes.map(function (n) { return new Option(n === 'POS Gold' ? 'Dentro de POS Gold' : n, n); }))); $('r-por').value = por;
+        if (!r.lista.length) $('r-lista').append(el('p', 'No hay movimientos con ese filtro.', 'suave'));
+      }
+      r.lista.forEach(function (h) {
+        var d = diaDe(h.cuando), ul = $('r-lista').querySelector('[data-dia="' + d + '"]');
+        if (!ul) { ul = el('ul'); ul.dataset.dia = d; $('r-lista').append(el('h3', diaLargo(d)), ul); }
+        ul.append(paso(h)); ultimoId = h.id;
+      });
+      $('r-mas').hidden = !r.mas;
+    } catch (e) { if (esta === vuelta) $('r-lista').append(el('p', e.message, 'error')); }
+    $('r-mas').disabled = false;
+  }
+  function paso(h) {
+    var li = el('li'), cab = el('div', null, 'fila'), de = nombrado(h), hora = new Date(h.cuando).toLocaleTimeString('es-VE', { hour: 'numeric', minute: '2-digit' });
+    cab.append(el('b', h.que), el('small', hora)); li.append(cab, el('small', (h.origen ? 'En POS Gold' : h.por) + (h.origen ? ', visto a esa hora' : '')));
+    if (h.origen) li.className = 'de-pos';
+    if (de) {
+      var quien = h.tercero || (/^a\d/.test(h.clave) && h.documento ? h.quien : '');
+      if (/^[A-Z]{2,6} \d+$/.test(de)) { var b = el('button', de + (quien ? ', ' + propio(quien) : ''), 'enlace'); b.type = 'button'; b.title = 'Ver todo lo de este documento'; b.addEventListener('click', function () { $('r-busca').value = de; $('r-por').value = $('r-caja').value = ''; $('r-dinero').checked = false; rastrear(); }); li.append(b); }
+      else li.append(el('span', de));
+    }
+    if (h.que === 'Anotó el movimiento' && h.dolares != null) li.append(el('span', usd(h.dolares) + ' en ' + caja(h.de_caja)));
+    h.cambios.forEach(function (c) { li.append(cambiado(c)); });
+    if (h.efecto.length) {
+      var p = el('p', null, 'efecto');
+      h.efecto.forEach(function (x) { p.append(el('span', (typeof x[0] === 'number' ? caja(x[0]) : corto(x[0])) + ' ' + (x[1] > 0 ? '+' : '−') + usd(Math.abs(x[1])), 'num')); });
+      li.append(p);
+    }
+    return li;
+  }
+  $('b-rastro').addEventListener('click', function () { abrirRastro(); });
+  $('f-rastro').addEventListener('submit', function (e) { e.preventDefault(); rastrear(); });
+  ['r-por', 'r-caja', 'r-dinero'].forEach(function (i) { $(i).addEventListener('change', function () { rastrear(); }); });
+  $('r-busca').addEventListener('input', function () { clearTimeout(espera); espera = setTimeout(rastrear, 350); });
+  $('r-mas').addEventListener('click', function () { rastrear(true); });
 
   function listar() {
     // El efectivo en dólares está en dos cajas de POS Gold: se pueden ver juntas.
@@ -1039,7 +1094,7 @@
     }).concat(!mal ? [] : ya.anotados.filter(function (a) { return a.tipo === 'TRC'; }).map(function (a) { return (a.factura || 'Traslado sin número') + ' de ' + usd(a.dolares) + ', anotado aquí por ' + a.por + ', no está en POS Gold.'; }),
       ya.pos.filter(function (x) { var c = ya.cajas.find(function (y) { return y.id === x.caja; }); return p.traslados.indexOf(x.documento) >= 0 && c && c.bolivares && x.bolivares == null; }).map(function (x) { return x.documento + ': en POS Gold no escribieron los bolívares, así que ese saldo no los descuenta.'; }));
     // Lo reciente entra solo: no cuenta como una caja mal cuadrada.
-    await C.pedir('cuadrado', { mal: p.recientes.length && !p.revisar.length ? 0 : mal });
+    await C.pedir('cuadrado', { mal: p.recientes.length && !p.revisar.length ? 0 : mal, revisar: p.revisar });
     if (ver.length) { var ul = el('ul'); ver.forEach(function (t) { ul.append(el('li', t)); }); $('q-revisar').replaceChildren(el('h3', 'Por revisar'), ul); }
     else if (mal && !p.recientes.length) $('q-revisar').replaceChildren(el('p', 'Todos los documentos coinciden desde el ' + dia(paquete.desde) + '. La diferencia es de antes o de un saldo corregido a mano.'));
     await traer(true);

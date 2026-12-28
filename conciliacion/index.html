@@ -31,6 +31,7 @@
     <span id="estado" role="status"></span>
     <input id="mes" type="month" aria-label="Mes">
     <button id="b-mes" class="plano" hidden></button>
+    <button id="b-rastro" hidden>Trazabilidad</button>
     <button id="b-ajustes">Ajustes</button>
     <button id="b-cuadre" class="plano">Contar cajas</button>
     <button id="b-anotar" class="principal">Anotar movimiento</button>
@@ -184,6 +185,19 @@
 <dialog id="d-historial" aria-labelledby="t-historial">
   <div class="fila"><h2 id="t-historial">Últimos cambios</h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
   <ul class="historial"></ul>
+</dialog>
+
+<dialog id="d-rastro" aria-labelledby="t-rastro">
+  <div class="fila"><h2 id="t-rastro">Trazabilidad</h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
+  <p class="suave">Quién cambió algo aquí, y lo que cambiaron dentro de POS Gold (marcado con un punto). Solo la ven Juan Pablo y Miller.</p>
+  <form id="f-rastro">
+    <input id="r-busca" type="search" placeholder="Persona o documento, como RCBS 4127" aria-label="Buscar">
+    <select id="r-por" aria-label="Quién lo hizo"></select>
+    <select id="r-caja" aria-label="Caja"></select>
+    <label class="casilla"><input id="r-dinero" type="checkbox"> Solo lo que tocó dinero</label>
+  </form>
+  <div id="r-lista" aria-live="polite"></div>
+  <button type="button" id="r-mas" class="plano" hidden>Ver más</button>
 </dialog>
 
 <dialog id="d-aviso" aria-labelledby="t-aviso">

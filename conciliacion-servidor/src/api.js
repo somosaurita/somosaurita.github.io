@@ -4,6 +4,7 @@ import { documento } from './pdf.js';
 import { sha256 } from './cripto.js';
 import { exigir } from './falla.js';
 import { filaApi } from './leer.js';
+import { apuntarPos, diferencias, hoy } from './control.js';
 
 // El número de cada tipo de documento es el de POS Gold.
 export const TIPOS = { RC: 117, RCBS: 138, RCEBC: 156, GV: 118, GF: 119, GP: 120, PP: 121 };
@@ -25,8 +26,8 @@ async function pendientes(env, primera, avanzaron, cupo) {
   if (primera) {
     const [nuevos, repaso] = await env.DB.batch([
       env.DB.prepare(`SELECT tipo, ${NUMERO} numero FROM pos WHERE fecha>=? AND tipo IN (${Object.keys(TIPOS).map((t) => `'${t}'`)}) AND documento NOT IN (SELECT documento FROM api WHERE crudo IS NOT NULL OR visto>${Date.now() - HORA / 6}) GROUP BY documento ORDER BY fecha DESC, numero DESC LIMIT ?`).bind(DESDE, Math.min(cupo, 150)),
-      // Lo reciente se vuelve a leer: a veces lo corrigen o lo anulan después. Lo de hoy, en cada vuelta; lo de los últimos 5 días, cada 2 horas.
-      env.DB.prepare('SELECT tipo, numero FROM api WHERE (fecha>=?1 OR crudo IS NULL) AND faltas<3 AND (visto<?2 OR ((crudo IS NULL OR fecha>=?4) AND visto<?3)) ORDER BY crudo IS NOT NULL, fecha>=?4 DESC, visto LIMIT 30').bind(dia(5), Date.now() - 2 * HORA, Date.now() - HORA / 8, dia(0)),
+      // Lo reciente se vuelve a leer: a veces lo corrigen o lo anulan después. Lo de hoy, en cada vuelta; lo de los últimos 5 días, cada 2 horas; lo anterior, una vez al día.
+      env.DB.prepare('SELECT tipo, numero FROM api WHERE faltas<3 AND (visto<?5 OR ((fecha>=?1 OR crudo IS NULL) AND visto<?2) OR ((crudo IS NULL OR fecha>=?4) AND visto<?3)) ORDER BY crudo IS NOT NULL, fecha>=?4 DESC, fecha>=?1 DESC, visto LIMIT 30').bind(dia(5), Date.now() - 2 * HORA, Date.now() - HORA / 8, dia(0), Date.now() - 24 * HORA),
     ]);
     for (const x of [...nuevos.results, ...repaso.results]) lista.push([TIPOS[x.tipo], x.numero]);
     // Un número que se guardó tarde queda como hueco por debajo del último: se vuelve a pedir hasta que aparezca.
@@ -71,12 +72,29 @@ const signo = (nat) => (nat === 'D' ? 1 : -1);
 const mismoMonto = (valor, neto) => Math.abs(Math.abs(valor) / 100 - Math.abs(neto)) <= 0.5001;
 const CAMPOS = ['caja', 'documento', 'tipo', 'nat', 'fecha', 'tercero', 'valor', 'asesor', 'detalle', 'factura', 'referencia', 'tasa', 'bolivares', 'comision', 'linea'];
 
+const MIRAR = ['fecha', 'caja', 'valor', 'tercero', 'asesor', 'factura', 'detalle', 'referencia', 'tasa', 'bolivares', 'comision'];
+/** Qué le hicieron a un documento en POS Gold desde la última lectura: [qué, cambios, efecto en cada caja], o nada. */
+function rastro(l, x, antes, idDe) {
+  const viejo = l.aplicado && JSON.parse(l.aplicado), fila = (d) => { const f = filaApi(l.documento, d, idDe(d.caja)); return { ...f, caja: idDe(d.caja) ?? d.caja, firmado: signo(f.nat) * f.valor }; };
+  if (x.anulado) {
+    const vivos = antes.filter((p) => p.valor);
+    return vivos.length && ['Lo anularon en POS Gold', [['valor', vivos.reduce((t, p) => t + p.valor, 0), 0]], vivos.map((p) => [p.caja, -signo(p.nat) * p.valor])];
+  }
+  const f = fila(x);
+  if (!viejo) return !antes.length && x.fecha < hoy(Date.now() - 2 * HORA) && ['Lo hicieron en POS Gold con fecha atrasada', [['fecha', null, f.fecha], ['valor', null, f.valor]], [[f.caja, f.firmado]]];
+  if (viejo.anulado) return ['Lo volvieron a activar en POS Gold', [['valor', 0, f.valor]], [[f.caja, f.firmado]]];
+  const v = fila(viejo), c = diferencias(Object.fromEntries(MIRAR.map((k) => [k, v[k]])), Object.fromEntries(MIRAR.map((k) => [k, f[k]])));
+  if (!c.length) return null;
+  const efecto = v.caja !== f.caja ? [[v.caja, -v.firmado], [f.caja, f.firmado]] : v.firmado !== f.firmado ? [[f.caja, f.firmado - v.firmado]] : [];
+  return ['Lo cambiaron en POS Gold', c, efecto];
+}
+
 /** Pasa a los movimientos lo que se leyó. Devuelve las cajas que cambiaron. Mientras api_activa sea 0, solo se compara. */
 export async function aplicar(env) {
   const [activa, leidos, cajas] = (await env.DB.batch([
     env.DB.prepare("SELECT valor FROM ajustes WHERE clave='api_activa'"),
     // Si POS Gold dice tres veces seguidas que un documento ya no existe, cuenta como anulado.
-    env.DB.prepare(`SELECT documento, numero, CASE WHEN faltas>=3 THEN '{"anulado":true}' ELSE crudo END crudo FROM api WHERE (crudo IS NOT NULL OR faltas>=3) AND aplicado IS NOT CASE WHEN faltas>=3 THEN '{"anulado":true}' ELSE crudo END LIMIT 200`),
+    env.DB.prepare(`SELECT documento, numero, aplicado, CASE WHEN faltas>=3 THEN '{"anulado":true}' ELSE crudo END crudo FROM api WHERE (crudo IS NOT NULL OR faltas>=3) AND aplicado IS NOT CASE WHEN faltas>=3 THEN '{"anulado":true}' ELSE crudo END LIMIT 200`),
     env.DB.prepare('SELECT id, nombre FROM cajas'),
   ])).map((x) => x.results);
   if (!activa[0]?.valor || !leidos.length) return [];
@@ -86,6 +104,8 @@ export async function aplicar(env) {
   for (const l of leidos) {
     const x = JSON.parse(l.crudo), antes = deAntes.get(l.documento) || [];
     pasos.push(env.DB.prepare('UPDATE api SET aplicado=? WHERE documento=?').bind(l.crudo, l.documento));
+    const r = rastro(l, x, antes, (n) => idCaja.get(nombre(n)));
+    if (r) pasos.push(apuntarPos(env, l.documento, ...r));
     if (x.anulado) {
       for (const p of antes) if (p.valor) { mover(p.caja, -signo(p.nat) * p.valor); pasos.push(env.DB.prepare("UPDATE pos SET valor=0, huella='api' WHERE id=?").bind(p.id)); }
       continue;
