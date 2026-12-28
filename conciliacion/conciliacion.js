@@ -239,13 +239,13 @@
     function num(c) { return c == null ? '' : (c / 100).toFixed(2).replace('.', ','); }
     // Un texto que empiece como fórmula lleva un apóstrofo delante: Excel no debe ejecutarlo.
     function celda(x) { x = String(x == null ? '' : x).replace(/\s+/g, ' ').trim(); if (/^[=+@-]/.test(x) && !/^-?\d+(,\d+)?$/.test(x)) x = "'" + x; return /[";]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; }
-    var r = [['Fecha', 'Movimiento', 'Caja', 'Llega a', 'Concepto', 'Tipo', 'Persona', 'Detalle', 'Factura', 'Cruce sistema', 'Referencia', 'Asesor', 'Bolívares', 'Tasa', 'Tipo de tasa', 'Comisión', 'Dólares', 'Saldo Bs', 'Saldo $', 'Observación', 'Estado']];
+    var r = [['Fecha', 'Movimiento', 'Caja', 'Llega a', 'Concepto', 'Tipo', 'Persona', 'Detalle', 'Factura', 'Cruce sistema', 'Referencia', 'Asesor', 'Bolívares', 'Tasa', 'Tipo de tasa', 'Comisión', 'Dólares', 'Traslado Bs', 'Traslado $', 'Saldo Bs', 'Saldo $', 'Observación', 'Estado']];
     v.slice().reverse().forEach(function (f) {
-      var s = f.sentido === 'sale' ? -1 : 1, m = marca(f);
+      var s = f.sentido === 'sale' ? -1 : 1, m = marca(f), pasa = f.sentido === 'traslado'; // Un traslado no es ingreso ni gasto: va en sus propias columnas.
       // Un pago en varios recibos: los bolívares y la comisión van una sola vez, para que la suma dé.
       var una = f.cuenta === 1;
       r.push([dia(f.fecha).replace(/(\d\d)$/, '20$1'), { entra: 'Entró', sale: 'Salió', traslado: 'Traslado' }[f.sentido], f.caja ? caja(f.caja) : '', f.destino ? caja(f.destino) : '', CONCEPTOS[f.concepto], (TIPOS[f.tipo] || [f.tipo])[0], propio(f.tercero), f.detalle, f.factura !== cruce(f) ? f.factura : '', cruce(f), f.referencia, f.asesor,
-        una && f.bolivares != null ? num(s * f.bolivares) : '', f.tasa ? String(f.tasa).replace('.', ',') : '', f.tasa_tipo, una ? num(f.comision) : '', num(s * f.valor), num(f.saldo_bs), num(f.saldo), f.nota, m ? m[0] : '']);
+        una && !pasa && f.bolivares != null ? num(s * f.bolivares) : '', f.tasa ? String(f.tasa).replace('.', ',') : '', f.tasa_tipo, una ? num(f.comision) : '', pasa ? '' : num(s * f.valor), pasa && f.bolivares != null ? num(f.bolivares) : '', pasa ? num(f.valor) : '', num(f.saldo_bs), num(f.saldo), f.nota, m ? m[0] : '']);
     });
     return r.map(function (x) { return x.map(celda).join(';'); }).join('\r\n');
   };
