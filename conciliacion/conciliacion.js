@@ -375,7 +375,7 @@
   // «vacio» es lo que se ofrece agregar cuando no hay nada.
   function dato(f, k, texto, vacio) {
     if (!puede(f, k)) return texto || '';
-    var b = el('button', texto || '+ ' + vacio, 'dato' + (texto ? '' : ' falta' + (k === 'comision' && sinComision(f) ? ' pide' : ''))); b.type = 'button'; b.dataset.campo = k;
+    var b = el('button', texto || '+ ' + vacio, 'dato' + (texto ? '' : ' falta' + (k === 'comision' && sinComision(f) ? ' pide' : '')) + (/^(concepto|comision|caja)$/.test(k) ? ' flecha' : '')); b.type = 'button'; b.dataset.campo = k;
     b.title = 'Cambiar ' + CAMPOS[k].toLowerCase(); if (texto) b.setAttribute('aria-label', CAMPOS[k] + ': ' + texto + '. Cambiar'); b.setAttribute('aria-haspopup', 'dialog');
     b.onclick = function () { editar(f, k, b); };
     return b;

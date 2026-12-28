@@ -99,7 +99,11 @@ button:disabled{opacity:.55;cursor:default}
 #lista .abrir:focus-visible::after{outline:2px solid var(--tinta);outline-offset:-3px}
 /* Cada dato que se puede cambiar es un botón que se ve al acercarse. */
 .dato{position:relative;z-index:1;min-height:0;margin:-3px -7px;padding:3px 7px;border-radius:8px;font:inherit;color:inherit;text-align:inherit;white-space:inherit;transition:background .15s,box-shadow .15s}
-.mov:hover .dato{background:rgba(233,224,210,.55)}
+.dato:not(.falta){background:rgba(233,224,210,.45)}
+.mov:hover .dato{background:rgba(233,224,210,.75)}
+/* Los que abren opciones llevan su flecha, siempre a la vista. */
+.dato.flecha:not(.falta),.dato.flecha.pide{padding-right:23px;background:#efe7da;opacity:1}
+.dato.flecha:not(.falta)::after,.dato.flecha.pide::after{content:"";position:absolute;right:9px;top:50%;width:6px;height:6px;margin-top:-5px;border:solid var(--tinta);border-width:0 1.8px 1.8px 0;transform:rotate(45deg)}
 .dato:hover,.dato.abierto{background:#e9e0d2!important;box-shadow:0 0 0 1.5px var(--tinta)}
 .dato.guardando{opacity:.5}
 .dato.falta{opacity:0;color:var(--suave);font-weight:600}
@@ -234,15 +238,13 @@ li{margin:4px 0}
   .borrador{grid-template-columns:repeat(8,minmax(0,1fr))}
   .borrador .resto{grid-column:span 5}
 }
-@media(hover:none){
-  .dato:not(.falta){background:rgba(233,224,210,.4)}
-  .dato.falta{opacity:1}
-}
-/* En el celular se toca el movimiento entero y se edita en su ficha. */
+@media(hover:none){.dato.falta{opacity:1}}
+/* En el celular se tocan el monto y los que tienen flecha; lo demás se cambia en la ficha del movimiento. */
 @media(max-width:760px){
-  .dato{pointer-events:none}
+  .dato:not(.flecha,[data-campo=monto]){pointer-events:none;background:none!important}
   .dato.falta:not(.pide),.dato.falta+i,i:has(+.falta){display:none}
-  .dato:not(.falta),.mov:hover .dato{background:none}
+  .numeros .dato.flecha,.cuanto .dato.flecha{min-height:36px;margin:2px 0}
+  .editor .menu button{min-height:46px}
 }
 @media(max-width:760px){
   #app>header h1{width:100%}
