@@ -296,7 +296,7 @@
       if (!mas) {
         $('r-lista').replaceChildren();
         $('r-por').replaceChildren.apply($('r-por'), [new Option('Todos', '')].concat(r.quienes.map(function (n) { return new Option(n === 'POS Gold' ? 'Dentro de POS Gold' : n, n); }))); $('r-por').value = por;
-        if (!r.lista.length) $('r-lista').append(el('p', 'No hay movimientos con ese filtro.', 'suave'));
+        if (!r.lista.length) $('r-lista').append(el('p', r.quienes.length ? 'No hay movimientos con ese filtro.' : 'Todavía nadie ha cambiado nada. Lo que cambien desde hoy saldrá aquí.', 'suave'));
       }
       r.lista.forEach(function (h) {
         var d = diaDe(h.cuando), ul = $('r-lista').querySelector('[data-dia="' + d + '"]');
