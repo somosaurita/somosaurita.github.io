@@ -65,8 +65,14 @@ const PUENTE = '<script>(' + function (base, crm) {
     if (h.split(viejo).length !== 2) { console.warn('ficha: el panel cambió, las notas quedan sin botón'); return h; }
     return h.split(viejo).join(nuevo).replace("c.nums.slice(0,6).map(x=>'<div><span>'", "c.nums.slice(0,6).map(x=>'<div style=\"align-items:center;flex-wrap:wrap\"><span style=\"flex:1 1 auto\">'");
   }
+  // «Vendido hoy» puede dar negativo cuando se devuelve una nota de otro día: abajo van lo facturado y lo devuelto (pedido de Juan Pablo, 28-dic-2026).
+  function devueltoAparte(h) {
+    var viejo = "' · menos '+M2(o.d)+' devuelto'", nuevo = "' · Facturado '+M2(o.v+o.d)+' · Devuelto '+M2(o.d)";
+    if (h.split(viejo).length !== 2) { console.warn('vendido hoy: el panel cambió, se queda el texto de antes'); return h; }
+    return h.split(viejo).join(nuevo);
+  }
   window.__asis = function (h) {
-    h = notasConFactura(h);
+    h = devueltoAparte(notasConFactura(h));
     var hechos = function (q, R) {
       var l = [], v = {}, mete = function (t) { if (t && !v[t]) { v[t] = 1; l.push('- ' + t); } };
             ['cuanto vendi hoy', 'cuanto vendi ayer', 'cuanto vendi esta semana', 'cuanto vendi este mes', 'cuanto falta para la meta', 'a quien le escribo hoy', 'quien debe mas'].forEach(function (x) { try { var r = local(x); mete(r && r.t); } catch (e) {} });
