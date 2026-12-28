@@ -168,6 +168,8 @@
       b.onclick = function () { abrirSaldo(c); };
       li.append(el('span', c.bolivares ? 'Disponible en bolívares' : corto(c.nombre)), el('b', falta ? 'Bs —' : c.bolivares ? bs(c.saldo_bs) : usd(c.saldo), 'num'));
       if (c.bolivares) li.append(el('strong', usd(c.saldo) + ' en POS Gold', 'num'));
+      // Tasas para hacer cuentas: la última recibida y el promedio de las últimas 10 (movimientos con tasa).
+      if (c.bolivares) { var con = filas.filter(function (f) { return f.tasa > 0; }).slice(0, 10); if (con.length) { var suma = con.reduce(function (t, f) { return t + Number(f.tasa); }, 0); li.append(el('small', 'Última tasa: ' + n4.format(con[0].tasa) + ' · Promedio de las últimas ' + con.length + ': ' + n4.format(suma / con.length), 'tasas')); } }
       li.append(b); return li;
     }));
     // Una caja no puede deber dinero: si sale en negativo, falta anotar lo que le llegó de otra.
