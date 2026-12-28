@@ -98,11 +98,14 @@
   /* ---------- datos ---------- */
   var turno = 0;
   async function traer(todo) {
+    // Mientras alguien escribe, la lista no se mueve; se pone al día al terminar.
+    if (editor) { if (todo) sucio = true; return; }
     var mio = ++turno, mes = $('mes').value;
     if (!mes) return;
     try {
       var r = await C.pedir('datos?mes=' + mes + (todo || !datos ? '' : '&v=' + datos.v));
       if (mio !== turno) return;
+      if (editor && datos) { sucio = true; return; }
       desfase = r.ahora - Date.now(); fallo = '';
       if (r.igual) datos.revisado = r.revisado;
       else { datos = r; preparar(); pintar(); }
@@ -249,7 +252,7 @@
       ul.append(renglon(f, cual));
     });
     if (v.length > cuantas) { var m = el('button', 'Ver más'); m.id = 'mas'; m.onclick = function () { cuantas += PAGINA; listar(); }; zona.append(m); }
-    var tambien = el('p', '', 'vacio'); tambien.hidden = true; zona.append(tambien); otroMes(q, tambien, true);
+    var tambien = el('p', '', 'vacio'); tambien.hidden = true; zona.append(tambien); otroMes(q, tambien, true); volver();
   }
 
   /* Lo que se ve en la lista, con sus filtros, en un archivo que abre Excel. */
@@ -322,29 +325,271 @@
     return f.aqui && f.tipo !== 'TRC' ? ['Falta en POS Gold'] : f.pendiente ? ['Sin identificar'] : f.revisar || f.al_reves ? ['No cuadra'] : f.chat ? ['Cruzado', 'si'] : f.por_cruzar ? ['Por cruzar'] : null;
   }
   function renglon(f, cual) {
-    var li = el('li'), b = el('button'), q = el('span', null, 'que'), n = el('span', null, 'cuanto num'), m = marca(f), signo = f.sentido === 'entra' ? '+' : f.sentido === 'sale' ? '−' : '';
+    var li = el('li'), fila = el('div', null, 'mov'), b = el('button', nombre(f), 'abrir'), q = el('div', null, 'que'), n = el('div', null, 'cuanto num'), m = marca(f), signo = f.sentido === 'entra' ? '+' : f.sentido === 'sale' ? '−' : '';
+    li.dataset.clave = f.clave;
     b.type = 'button'; b.onclick = function () { detalle(f); };
-    q.append(el('b', nombre(f)));
-    q.append(el('small', [f.referencia && 'ref.\u00a0' + f.referencia, f.sentido === 'entra' ? f.asesor : f.tipo === 'TRC' ? '' : f.detalle ? f.detalle[0] + f.detalle.slice(1).toLowerCase() : (TIPOS[f.tipo] || [''])[0]].filter(Boolean).join(' · ')));
+    q.append(b);
+    var chico = el('small'), partes = [dato(f, 'referencia', f.referencia && 'ref.\u00a0' + f.referencia, 'Referencia')];
+    if (f.sentido === 'entra') partes.push(dato(f, 'asesor', f.asesor, 'Asesor')); else if (!f.aqui && f.tipo !== 'TRC') partes.push(f.detalle ? f.detalle[0] + f.detalle.slice(1).toLowerCase() : (TIPOS[f.tipo] || [''])[0]);
+    if (!f.nota) partes.push(dato(f, 'nota', '', 'Observación'));
+    partes.filter(Boolean).forEach(function (x, i) { if (i) chico.append(el('i', ' · ')); chico.append(x); });
+    q.append(chico);
     if (f.revisar) q.append(el('small', bs(f.bolivares) + ' entre ' + n4.format(f.tasa) + ' da ' + usd(f.bolivares / f.tasa)));
     if (f.al_reves) q.append(el('small', 'En POS Gold entró, pero el renglón copiado dice que salió. Si está bien, escribe una observación.'));
-    if (f.nota) q.append(el('small', '“' + f.nota + '”'));
+    if (f.nota) { var o = el('small'); o.append(dato(f, 'nota', '“' + f.nota + '”')); q.append(o); }
     // Un pago en varios recibos: cada renglón es su parte, para no ver los mismos bolívares dos veces.
-    if (f.reparto > 1) n.append(el('b', signo + usd(f.valor)), el('small', 'parte de ' + monto(f)));
-    else if (monto(f)) n.append(el('b', signo + monto(f)), el('small', usd(f.valor) + (f.tasa ? ' a ' + n4.format(f.tasa) : '')));
-    else n.append(el('b', signo + usd(f.valor)));
+    var grande = el('b'), abajo = el('small');
+    if (f.reparto > 1) { grande.append(signo + usd(f.valor)); abajo.append('parte de ' + monto(f)); }
+    else if (monto(f)) { grande.append(dato(f, 'monto', signo + monto(f))); abajo.append(usd(f.valor)); if (f.tasa) abajo.append(' a ', dato(f, 'tasa', n4.format(f.tasa))); }
+    else grande.append(dato(f, 'monto', signo + usd(f.valor)));
+    n.append(grande); if (abajo.firstChild) n.append(abajo);
+    if (puede(f, 'comision') || (f.cuenta === 1 && f.comision)) {
+      var k = el('small'); k.append(dato(f, 'comision', f.comision ? 'comisión ' + (f.moneda === 'USD' ? usd(f.comision) : f.moneda === 'COP' ? plata(f.comision, 'COP ') : bs(f.comision)) : f.comision === 0 ? 'sin comisión' : '', 'Comisión')); n.append(k);
+    }
     if (cual) {
       // Con una caja elegida se ve cómo quedó después de cada movimiento.
       var x = f.caja === cual ? f : f.otro;
       if (x && !f.aqui) n.append(el('small', 'Quedó en ' + (x.saldo_bs != null && !datos.cajas.some(function (c) { return c.sin_anotar; }) ? bs(x.saldo_bs) : usd(x.saldo))));
     }
     var e = el('span', m ? m[0] : '', 'marca' + (m && m[1] ? ' ' + m[1] : '')); e.hidden = !m;
-    var z = el('span', null, 'numeros');
-    [['Caja', donde(f), 'lugar'], ['Concepto', CONCEPTOS[f.concepto], 'concepto'], ['Factura', f.factura !== cruce(f) && f.factura, 'factura'], ['Cruce sistema', cruce(f), 'cruce']].forEach(function (x) { var s = el('span', null, x[2] + (x[1] ? '' : ' sin')); s.append(el('small', x[0]), el('b', x[1] || '—')); z.append(s); });
-    b.append(q, e, n, z); li.append(b);
+    var z = el('div', null, 'numeros');
+    [['Caja', donde(f), 'lugar', 'caja'], ['Concepto', CONCEPTOS[f.concepto], 'concepto', 'concepto'], ['Factura', f.factura !== cruce(f) && f.factura, 'factura', f.tipo === 'TRC' ? '' : 'factura'], ['Cruce sistema', cruce(f), 'cruce', f.tipo === 'TRC' ? 'factura' : '']].forEach(function (x) {
+      var s = el('span', null, x[2] + (x[1] ? '' : ' sin')), v = el('b'); v.append(x[3] && puede(f, x[3]) ? dato(f, x[3], x[1], x[0]) : x[1] || '—'); s.append(el('small', x[0]), v); z.append(s);
+    });
+    fila.append(q, e, n, z); li.append(fila);
     if (tarea === 'comision') li.append(preguntar(f));
     return li;
   }
+
+  /* ---------- cambiar un dato tocándolo ---------- */
+  // Lo que viene de POS Gold (dólares, cliente, factura, referencia) se cambia allá; lo demás, aquí.
+  var editor = null, sucio = false, foco = null;
+  var CAMPOS = { quien: 'Persona', referencia: 'Referencia', asesor: 'Asesor', nota: 'Observación', factura: 'Factura', monto: 'Monto', tasa: 'Tasa', comision: 'Comisión del banco', caja: 'Caja', concepto: 'Concepto' };
+  function puede(f, k) {
+    if (k === 'nota') return true;
+    if (f.aqui) return k === 'tasa' ? f.moneda !== 'USD' : k === 'caja' ? f.sentido !== 'traslado' : k === 'concepto' ? f.sentido !== 'traslado' : k === 'asesor' ? f.sentido === 'entra' : k === 'comision' ? f.moneda === 'VES' : true;
+    if (k === 'concepto') return f.sentido === 'entra';
+    if (k === 'comision') return f.cuenta === 1 && f.bolivares > 0 && enBs(f.caja);
+    return (k === 'monto' || k === 'tasa') && f.reparto === 1 && f.bolivares > 0 && f.tasa > 0;
+  }
+  // «vacio» es lo que se ofrece agregar cuando no hay nada.
+  function dato(f, k, texto, vacio) {
+    if (!puede(f, k)) return texto || '';
+    var b = el('button', texto || '+ ' + vacio, 'dato' + (texto ? '' : ' falta' + (k === 'comision' && sinComision(f) ? ' pide' : ''))); b.type = 'button'; b.dataset.campo = k;
+    b.title = 'Cambiar ' + CAMPOS[k].toLowerCase(); if (texto) b.setAttribute('aria-label', CAMPOS[k] + ': ' + texto + '. Cambiar'); b.setAttribute('aria-haspopup', 'dialog');
+    b.onclick = function () { editar(f, k, b); };
+    return b;
+  }
+  function enForma(f, k) {
+    if (k === 'monto') { var m = f.aqui ? f.monto : f.bolivares; return m == null ? '' : m / 100; }
+    if (k === 'comision') return f.comision == null ? '' : f.comision / 100;
+    if (k === 'concepto') return f.aqui ? f.tipo : tienda(f);
+    return f[k] == null ? '' : f[k];
+  }
+  function opciones(f, k) {
+    if (k === 'caja') return datos.cajas.filter(function (c) { return !!c.bolivares === (f.moneda === 'VES'); }).map(function (c) { return [c.id, corto(c.nombre)]; });
+    if (k === 'concepto') return f.aqui ? Object.keys(TIPOS).filter(function (t) { return TIPOS[t][1] === f.sentido; }).map(function (t) { return [t, TIPOS[t][0]]; }) : [['italiana', TIENDAS.italiana], ['ebc', TIENDAS.ebc], ['', 'Lo que diga la factura']];
+    return null;
+  }
+  function editar(f, k, boton) {
+    if (editor) editor.cerrar(false);
+    var antes = enForma(f, k), lista = opciones(f, k), cifra = k === 'monto' || k === 'tasa' || k === 'comision';
+    var caja = el('form', null, 'editor' + (cifra ? ' cifra' : '')), t = el('span', CAMPOS[k], 'rotulo'), campo = null, pista = el('small');
+    caja.setAttribute('role', 'dialog'); caja.setAttribute('aria-label', CAMPOS[k]); caja.append(t);
+    if (lista) {
+      var m = el('div', null, 'menu');
+      lista.forEach(function (o) { var b = el('button', o[1]); b.type = 'button'; b.setAttribute('aria-pressed', String(o[0]) === String(antes)); b.onclick = function () { cerrar(true, o[0]); }; m.append(b); });
+      caja.append(m); campo = m.querySelector('[aria-pressed=true]') || m.firstChild;
+    } else {
+      campo = el(k === 'nota' ? 'textarea' : 'input'); campo.setAttribute('aria-label', CAMPOS[k]); campo.autocomplete = 'off'; campo.maxLength = k === 'nota' ? 500 : 120;
+      if (k === 'nota') campo.rows = 3;
+      if (k === 'asesor') campo.setAttribute('list', 'asesores');
+      if (cifra) campo.inputMode = 'decimal';
+      campo.value = antes === '' ? '' : cifra ? (k === 'tasa' ? n4 : n2).format(antes) : antes;
+      caja.append(campo);
+      if (k === 'comision' && (f.aqui ? f.monto : f.bolivares)) {
+        var g = el('div', null, 'menu'), c = calculada(f), si = el('button', 'Cobró ' + bs(c)), no = el('button', 'No cobró'); si.type = no.type = 'button';
+        si.onclick = function () { cerrar(true, c / 100); }; no.onclick = function () { cerrar(true, 0); }; g.append(si, no); caja.append(g);
+      }
+      var cuenta = function () {
+        var x = leer(campo.value), mo = k === 'monto' ? x : (f.aqui ? f.monto : f.bolivares) / 100, ta = k === 'tasa' ? x : f.tasa;
+        pista.textContent = (k === 'monto' || k === 'tasa') && f.moneda !== 'USD' && mo > 0 && ta > 0 ? 'Da ' + usd(Math.round(mo * 100 / ta)) + (f.aqui ? '' : '. En POS Gold son ' + usd(f.valor)) : 'Enter guarda, Esc cancela';
+      };
+      campo.addEventListener('input', cuenta); cuenta(); caja.append(pista);
+    }
+    var era = campo.value;
+    // Tocar un botón de la tarjeta no debe cerrarla antes de tiempo.
+    caja.addEventListener('mousedown', function (ev) { if (!/INPUT|TEXTAREA/.test(ev.target.tagName)) ev.preventDefault(); });
+    function valor() { return cifra ? (/\d/.test(campo.value) ? leer(campo.value) : '') : campo.value.trim(); }
+    function cerrar(guardar, x) {
+      if (editor !== yo) return;
+      if (guardar && x === undefined) { if (lista || campo.value === era) guardar = false; else x = valor(); }
+      editor = null; caja.remove(); boton.classList.remove('abierto');
+      if (guardar && String(x) !== String(antes)) { boton.textContent = lista ? lista.find(function (o) { return o[0] === x; })[1] : cifra ? (x === '' ? '—' : n2.format(x)) : x || '—'; boton.classList.add('guardando'); if (k === 'tasa') f.tasa = x; if (k === 'monto') f[f.aqui ? 'monto' : 'bolivares'] = Math.round(x * 100); return cambiar(f, k, x, antes); }
+      if (sucio) { sucio = false; traer(true); }
+    }
+    var yo = { cerrar: cerrar }; editor = yo;
+    caja.addEventListener('submit', function (ev) { ev.preventDefault(); foco = [f.clave, k]; cerrar(true); boton.focus(); });
+    caja.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') { ev.preventDefault(); foco = [f.clave, k]; cerrar(false); boton.focus(); }
+      else if (ev.key === 'Enter' && k === 'nota' && !ev.shiftKey) { ev.preventDefault(); caja.requestSubmit(); }
+      else if (/^Arrow(Up|Down)$/.test(ev.key) && lista) { ev.preventDefault(); var l = Array.from(caja.querySelectorAll('.menu button')), i = l.indexOf(document.activeElement); l[(i + (ev.key === 'ArrowDown' ? 1 : -1) + l.length) % l.length].focus(); }
+      else if (ev.key === 'Tab') {
+        // Tab guarda y pasa al dato siguiente del mismo movimiento.
+        var todos = Array.from(boton.closest('li').querySelectorAll('.dato')), otro = todos[todos.indexOf(boton) + (ev.shiftKey ? -1 : 1)];
+        ev.preventDefault(); foco = [f.clave, k]; cerrar(true); if (otro) otro.click(); else boton.focus();
+      }
+    });
+    caja.addEventListener('focusout', function (ev) { if (ev.relatedTarget && caja.contains(ev.relatedTarget)) return; setTimeout(function () { if (document.hasFocus() && !caja.contains(document.activeElement)) cerrar(true); }, 0); });
+    document.body.append(caja); boton.classList.add('abierto');
+    var r = boton.getBoundingClientRect(), ancho = caja.offsetWidth, x = cifra ? r.right - ancho + 12 : r.left - 12, y = r.top - 34;
+    if (y + caja.offsetHeight > innerHeight - 8) y = Math.max(8, innerHeight - 8 - caja.offsetHeight);
+    caja.style.left = Math.max(8, Math.min(x, document.documentElement.clientWidth - ancho - 8)) + scrollX + 'px'; caja.style.top = Math.max(8, y) + scrollY + 'px';
+    campo.focus({ preventScroll: true }); if (campo.select && k !== 'nota') campo.select();
+  }
+  var cola = Promise.resolve();
+  function cambiar(f, k, nuevo, antes, repetido, vuelve) {
+    var nom = k === 'concepto' ? (f.aqui ? 'tipo' : 'linea') : k === 'monto' && !f.aqui ? 'bolivares' : k, c = {}; c[nom] = nuevo;
+    cola = cola.then(async function () {
+      try {
+        var r = await C.pedir('editar', Object.assign({ cambios: c, repetido: !!repetido }, f.aqui ? { id: f.id } : { documento: f.documento }));
+        if (r.unido) aviso('Ya estaba en POS Gold como ' + r.unido + ': quedaron unidos.');
+        else aviso(vuelve ? 'Quedó como estaba.' : CAMPOS[k] + ' guardado'.replace(/o$/, /^(tasa|comision|caja|nota|referencia|factura|quien)$/.test(k) ? 'a' : 'o') + '.', vuelve ? null : 'Deshacer', function () { cambiar(f, k, antes, nuevo, true, true); });
+      } catch (e) {
+        if (e.estado === 401) { localStorage.removeItem(C.LLAVE); return abrir(); }
+        if (e.estado === 409) aviso(e.message, 'Guardar igual', function () { cambiar(f, k, nuevo, antes, true); }); else aviso('No se guardó. ' + e.message);
+      }
+      await traer(true);
+    });
+    return cola;
+  }
+  var reloj = 0;
+  function aviso(texto, accion, hacer) {
+    var a = $('aviso-corto'); a.replaceChildren(el('span', texto));
+    if (accion) { var b = el('button', accion); b.type = 'button'; b.onclick = function () { a.hidden = true; hacer(); }; a.append(b); }
+    a.hidden = false; clearTimeout(reloj); reloj = setTimeout(function () { a.hidden = true; }, accion ? 9000 : 6000);
+  }
+  // Al repintar la lista, el teclado sigue donde estaba.
+  function volver() {
+    if (!foco || editor) return;
+    var li = Array.from($('lista').querySelectorAll('li[data-clave]')).find(function (x) { return x.dataset.clave === foco[0]; }), b = li && li.querySelector('[data-campo=' + foco[1] + ']');
+    if (b && document.activeElement === document.body) b.focus({ preventScroll: true });
+    foco = null;
+  }
+
+  /* ---------- escribir o pegar movimientos nuevos ---------- */
+  var nuevos = [], tt = localStorage.getItem('conciliacion_tasa') || '';
+  function laCaja() { var id = Number($('caja').value); return datos.cajas.find(function (c) { return c.id === id; }); }
+  function vacio(d) { var c = laCaja() || datos.cajas.find(function (x) { return x.bolivares; }) || datos.cajas[0]; return Object.assign({ pedido: crypto.randomUUID(), tipo: c.bolivares ? 'RCBS' : 'RC', fecha: hoy(), caja: c.id, destino: null, quien: '', asesor: '', monto: '', tasa: '', comision: '', referencia: '', factura: '', nota: '' }, d); }
+  function falta(d) {
+    var s = TIPOS[d.tipo][1], b = enBs(d.caja);
+    return !d.fecha ? 'Falta la fecha' : d.fecha > hoy() ? 'La fecha es de un día que no ha llegado' : s !== 'traslado' && !d.quien.trim() ? (s === 'entra' ? 'Falta quién pagó' : 'Falta a quién se le pagó') : s === 'entra' && !d.asesor.trim() ? 'Falta el asesor'
+      : s === 'traslado' && (!d.destino || d.destino === d.caja) ? 'Falta a qué caja llega' : !(leer(d.monto) > 0) ? 'Falta el monto' : b && !(leer(d.tasa) > 0) ? 'Falta la tasa' : '';
+  }
+  function abrirRapido(lista, mensaje) {
+    if (lista) nuevos = lista; else if (!nuevos.length) nuevos = [vacio()];
+    $('rapido').hidden = false; $('b-rapido').hidden = true; $('n-rapido').textContent = mensaje || ''; pintarNuevos();
+  }
+  function cerrarRapido() { nuevos = []; $('rapido').hidden = true; $('b-rapido').hidden = false; $('n-rapido').textContent = ''; }
+  function resumen() {
+    var van = nuevos.filter(function (d) { return !d.ya; }), listos = van.filter(function (d) { return !falta(d); }), conTasa = van.some(function (d) { return enBs(d.caja) && d.tipo !== 'TRC'; });
+    $('r-tt').hidden = !conTasa; $('r-tt').querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', b.value === tt); });
+    $('b-todos').textContent = van.length > 1 ? 'Guardar ' + listos.length + (listos.length < van.length ? ' de ' + van.length : '') : 'Guardar'; $('b-todos').disabled = !van.length;
+    return { listos: listos, conTasa: conTasa };
+  }
+  function pintarNuevos() {
+    $('borradores').replaceChildren.apply($('borradores'), nuevos.map(borrador)); resumen();
+  }
+  function borrador(d) {
+    var s = TIPOS[d.tipo][1], b = enBs(d.caja), g = el('div', null, 'borrador' + (d.ya ? ' ya' : '')), pie = el('p', null, 'pie');
+    function quitar(x) { var q = el('button', x || '✕', x ? '' : 'quitar'); q.type = 'button'; if (!x) q.setAttribute('aria-label', 'Quitar este renglón'); q.onclick = function () { nuevos.splice(nuevos.indexOf(d), 1); if (nuevos.length) pintarNuevos(); else cerrarRapido(); }; return q; }
+    if (d.ya) {
+      var de = el('button', 'Crear de todas formas'); de.type = 'button'; de.onclick = function () { d.ya = ''; d.repetido = true; pintarNuevos(); };
+      g.append(el('span', dia(d.fecha) + ' · ' + (d.quien || d.nota) + ' · ' + (b ? 'Bs ' : '$') + d.monto), el('span', 'Ya está: ' + d.ya), de, quitar()); return g;
+    }
+    function campo(k, rotulo, clase, cual, repinta) {
+      var l = el('label', null, clase || ''), i = cual || el('input'); l.append(el('span', rotulo), i);
+      if (!cual) { i.autocomplete = 'off'; i.maxLength = k === 'nota' ? 500 : 120; }
+      if (k === 'fecha') { i.type = 'date'; i.max = hoy(); } if (/^(monto|tasa|comision)$/.test(k)) i.inputMode = 'decimal'; if (k === 'asesor') i.setAttribute('list', 'asesores');
+      i.value = d[k] == null ? '' : d[k]; i.dataset.k = k;
+      i.addEventListener(cual ? 'change' : 'input', function () {
+        d[k] = k === 'caja' || k === 'destino' ? Number(i.value) || null : i.value; d.error = ''; if (k === 'monto' || k === 'referencia') d.repetido = false;
+        if (k === 'comision') d.suya = true;
+        // La comisión se calcula sola, como en el Excel, hasta que alguien la escriba.
+        if (!d.suya && !d.pegado && (k === 'monto' || repinta)) { var m = Math.round(leer(d.monto) * 100); d.comision = m > 0 && enBs(d.caja) ? n2.format(calculada({ bolivares: m, sentido: TIPOS[d.tipo][1] }) / 100) : ''; var c = g.querySelector('[data-k=comision]'); if (c) c.value = d.comision; }
+        if (repinta) { if (k === 'caja' && /^RC(BS)?$/.test(d.tipo)) d.tipo = enBs(d.caja) ? 'RCBS' : 'RC'; var n = borrador(d); g.replaceWith(n); n.querySelector('[data-k=' + k + ']').focus(); } else cuenta();
+        resumen();
+      });
+      g.append(l);
+    }
+    var tipos = el('select'), cajas = el('select'), llega = el('select');
+    [['entra', 'Entró'], ['sale', 'Salió'], ['traslado', 'Traslado']].forEach(function (x) { var o = el('optgroup'); o.label = x[1]; Object.keys(TIPOS).forEach(function (t) { if (TIPOS[t][1] === x[0]) o.append(new Option(TIPOS[t][0], t)); }); tipos.append(o); });
+    datos.cajas.forEach(function (c) { cajas.append(new Option(corto(c.nombre), c.id)); }); llega.append(new Option('Elegir', '')); datos.cajas.forEach(function (c) { if (c.id !== d.caja) llega.append(new Option(corto(c.nombre), c.id)); });
+    campo('tipo', 'Movimiento', 'a3', tipos, true); campo('fecha', 'Fecha', 'a2'); campo('caja', s === 'entra' ? 'Caja' : 'Sale de', 'a3', cajas, true);
+    if (s === 'traslado') campo('destino', 'Llega a', 'a3', llega); else campo('quien', s === 'entra' ? 'Quién pagó' : 'A quién se le pagó', s === 'entra' ? 'a4' : 'a5');
+    if (s === 'entra') campo('asesor', 'Asesor', 'a1');
+    campo('monto', b ? 'Bolívares' : 'Dólares', 'a3'); if (b) { campo('tasa', 'Tasa', 'a2'); campo('comision', 'Comisión', 'a2'); }
+    campo('referencia', 'Referencia', 'a2'); campo('factura', s === 'traslado' ? 'Número TRC' : 'Factura', 'a3'); campo('nota', 'Observación', 'resto');
+    function cuenta() {
+      var m = leer(String(d.monto)), t = leer(String(d.tasa)), f = falta(d); pie.className = 'pie' + (d.error ? ' error' : '');
+      pie.textContent = d.error || [b && m > 0 && t > 0 ? usd(Math.round(m * 100 / t)) : '', nuevos.length > 1 || d.tocado ? f : '', d.fecha && Date.now() - Date.parse(d.fecha) > 60 * 864e5 ? 'Mira la fecha: es de hace más de dos meses' : ''].filter(Boolean).join('. ');
+      if (d.choca) { var c = el('button', 'Guardar igual'); c.type = 'button'; c.onclick = function () { d.repetido = true; d.error = ''; d.choca = false; guardarNuevos(); }; pie.append(' ', c); }
+    }
+    cuenta(); g.append(pie); if (nuevos.length > 1) g.append(quitar()); return g;
+  }
+  async function guardarNuevos() {
+    var r = resumen(), hechos = 0, uno = nuevos.length === 1, fin;
+    nuevos.forEach(function (d) { d.tocado = true; d.error = ''; d.choca = false; });
+    if (r.conTasa && !tt) { pintarNuevos(); $('n-rapido').textContent = 'Di si la tasa es negociada o personal.'; $('r-tt').querySelector('button').focus(); return; }
+    if (!r.listos.length) { pintarNuevos(); return; }
+    $('b-todos').disabled = true;
+    for (var d of r.listos) {
+      if (!uno) $('n-rapido').textContent = 'Guardando ' + (hechos + 1) + ' de ' + r.listos.length + '…';
+      var bol = enBs(d.caja), t = TIPOS[d.tipo][1];
+      try {
+        await C.pedir('anotar', { pedido: d.pedido, repetido: !!d.repetido, tipo: d.tipo, fecha: d.fecha, caja: d.caja, destino: d.destino, moneda: bol ? 'VES' : 'USD', monto: leer(String(d.monto)), tasa: leer(String(d.tasa)), tasa_tipo: bol && t !== 'traslado' ? tt : '', comision: bol ? leer(String(d.comision)) : 0,
+          quien: t === 'traslado' ? '' : d.quien, asesor: t === 'entra' ? d.asesor : '', banco: '', factura: d.factura, referencia: d.referencia, nota: d.nota });
+        nuevos.splice(nuevos.indexOf(d), 1); hechos++; fin = d;
+      } catch (e) {
+        if (e.estado === 401) { localStorage.removeItem(C.LLAVE); $('b-todos').disabled = false; return abrir(); }
+        d.error = e.message; d.choca = e.estado === 409;
+      }
+    }
+    if (hechos) aviso(hechos === 1 ? 'Movimiento guardado.' : hechos + ' movimientos guardados.');
+    $('n-rapido').textContent = nuevos.some(function (x) { return !x.ya; }) && !uno ? 'Estos todavía no se han guardado.' : '';
+    // Con uno solo, queda listo para escribir el siguiente.
+    if (uno && hechos) { nuevos = [vacio({ tipo: fin.tipo, caja: fin.caja, destino: fin.destino, fecha: fin.fecha })]; }
+    if (nuevos.every(function (x) { return x.ya; })) cerrarRapido(); else pintarNuevos();
+    if (uno && hechos) { var q = $('borradores').querySelector('[data-k=quien],[data-k=monto]'); if (q) q.focus(); }
+    await traer(true);
+  }
+  async function pegar(texto) {
+    var r = C.leerFilas(texto, datos.cajas, laCaja());
+    if (!r.lista.length) { abrirRapido(null, 'No reconocí esos renglones. Copia las filas completas del Excel, desde la fecha.'); return; }
+    if (r.lista.length > 100) { r.sin += r.lista.length - 100; r.lista.length = 100; }
+    abrirRapido(nuevos.filter(function (d) { return d.quien || d.monto; }), 'Revisando cuáles ya están…');
+    var meses = []; r.lista.forEach(function (d) { var m = d.fecha.slice(0, 7); if (meses.indexOf(m) < 0 && m <= hoy().slice(0, 7)) meses.push(m); });
+    try {
+      var x = await Promise.all(meses.slice(0, 6).map(function (m) { return C.pedir('datos?mes=' + m); })), vistos = {};
+      C.marcarYa(r.lista, [].concat.apply([], x.map(function (y) { return y.pos; })), [].concat.apply([], x.map(function (y) { return y.anotados; })).filter(function (a) { return !vistos[a.id] && (vistos[a.id] = true); }));
+    } catch (e) { abrirRapido(nuevos, 'No pude revisar cuáles ya están. ' + e.message + ' Pégalos otra vez.'); return; }
+    var lista = r.lista.map(function (d) { return vacio(Object.assign(d, { pegado: true, tocado: true, monto: n2.format(d.monto), tasa: d.tasa ? n4.format(d.tasa) : '', comision: d.comision ? n2.format(d.comision) : '' })); }), ya = lista.filter(function (d) { return d.ya; }).length;
+    abrirRapido(nuevos.concat(lista), [lista.length - ya ? (lista.length - ya === 1 ? '1 nuevo' : lista.length - ya + ' nuevos') + ' por guardar' : 'No hay ninguno nuevo', ya ? (ya === 1 ? '1 ya estaba y no se repite' : ya + ' ya estaban y no se repiten') : '', r.sin ? (r.sin === 1 ? '1 renglón sin entender' : r.sin + ' renglones sin entender') : ''].filter(Boolean).join('. ') + '.');
+    $('rapido').scrollIntoView({ block: 'start' });
+  }
+  $('b-rapido').addEventListener('click', function () { abrirRapido(); $('borradores').querySelector('[data-k=quien]').focus(); });
+  $('rapido').querySelector('.plegar').addEventListener('click', cerrarRapido);
+  $('b-otro').addEventListener('click', function () { var u = nuevos[nuevos.length - 1]; nuevos.push(vacio(u && { tipo: u.tipo, caja: u.caja, fecha: u.fecha, destino: u.destino })); pintarNuevos(); $('borradores').lastChild.querySelector('[data-k=quien],[data-k=monto]').focus(); });
+  $('r-tt').addEventListener('click', function (ev) { if (!ev.target.value) return; tt = ev.target.value; localStorage.setItem('conciliacion_tasa', tt); $('n-rapido').textContent = ''; resumen(); });
+  $('rapido').addEventListener('submit', function (ev) { ev.preventDefault(); if (!$('b-todos').disabled) guardarNuevos(); });
+  // Con varios renglones, Enter no guarda todo por accidente.
+  $('borradores').addEventListener('keydown', function (ev) { if (ev.key === 'Enter' && nuevos.length > 1 && ev.target.tagName === 'INPUT') ev.preventDefault(); });
+  document.addEventListener('paste', function (ev) {
+    var t = ev.clipboardData.getData('text/plain'), en = ev.target;
+    if (!datos || $('app').hidden || editor || document.querySelector('dialog[open]') || t.indexOf('\t') < 0) return;
+    if (/^(INPUT|TEXTAREA)$/.test(en.tagName) && !$('rapido').contains(en)) return;
+    ev.preventDefault(); pegar(t);
+  });
 
   /* ---------- detalle ---------- */
   function ecuacion(a, tasa, com, dolares) { return [a, tasa && n4.format(tasa), com, dolares].filter(Boolean).join(' – '); }
@@ -355,8 +600,8 @@
     $('cuentas').textContent = ecuacion(monto(f), f.tasa, com, usd(f.valor));
     var d = $('datos'); d.textContent = '';
     [['Factura', f.factura !== cruce(f) && f.factura], ['Cruce sistema', cruce(f)], ['Tipo', (TIPOS[f.tipo] || [f.tipo])[0]], ['Fecha', dia(f.fecha)], ['Caja', donde(f)], ['Referencia', f.referencia], ['Asesor', f.asesor], ['Concepto', CONCEPTOS[f.concepto]], ['Pago completo', f.reparto > 1 && usd(f.valor_total) + ' en ' + f.reparto + ' recibos'],
-      ['Banco de origen', f.banco], ['Detalle', f.aqui ? '' : f.detalle], ['Tasa', f.aqui && f.tasa_tipo], ['Observación', f.nota], ['Anotó', f.aqui ? f.por : f.nota_por], ['Lo encuentras por', formas(f).join(' · ')]].forEach(function (x) { if (x[1]) d.append(el('dt', x[0]), el('dd', x[1])); });
-    $('de-pos').hidden = !!f.aqui; $('de-aqui').hidden = !f.aqui; $('b-anular').hidden = !f.aqui;
+      ['Banco de origen', f.banco], ['Detalle', f.aqui ? '' : f.detalle], ['Tasa', f.aqui && f.tasa_tipo], ['Observación', f.nota], ['Anotó', f.aqui ? f.por : f.nota_por], ['Último cambio', f.aqui && f.editado && f.editado.split(', ')[0] + ', ' + momento(f.editado.split(', ')[1])], ['Lo encuentras por', formas(f).join(' · ')]].forEach(function (x) { if (x[1]) d.append(el('dt', x[0]), el('dd', x[1])); });
+    $('de-pos').hidden = !!f.aqui; $('de-aqui').hidden = !f.aqui; $('b-anular').hidden = $('b-editar').hidden = !f.aqui;
     $('de-pos').open = !!f.revisar; pie();
     $('tasa-tipo').hidden = !f.tasa;
     document.querySelectorAll('[name=tt]').forEach(function (r) { r.checked = r.value === (f.tasa_tipo || ''); });
@@ -517,7 +762,10 @@
   $('a-tipo').addEventListener('change', function () { $('a-moneda').value = /^(RC|GF|PP)$/.test($('a-tipo').value) ? 'USD' : 'VES'; ajustar(); });
   $('a-caja').addEventListener('change', function () { var c = datos.cajas.find(function (x) { return x.id === Number($('a-caja').value); }); $('a-moneda').value = c && c.bolivares ? 'VES' : 'USD'; ajustar(); });
   $('b-anotar').addEventListener('click', function () { anotar(); });
-  function anotar(ya) {
+  $('b-editar').addEventListener('click', function () { $('d-detalle').close(); anotar(null, abierta); });
+  var cual = null;
+  function anotar(ya, f) {
+    cual = f ? f.id : null; $('t-anotar').textContent = f ? 'Editar movimiento' : 'Anotar movimiento'; $('p-anotar').hidden = !!f;
     $('f-anotar').reset(); $('e-anotar').textContent = '';
     pedido = crypto.randomUUID();
     [$('a-caja'), $('a-destino')].forEach(function (s) { s.replaceChildren.apply(s, datos.cajas.map(function (c) { return new Option(corto(c.nombre), c.id); })); });
@@ -529,13 +777,20 @@
       var de = datos.cajas.find(function (c) { return c.bolivares && c.id !== ya.destino; }) || datos.cajas.find(function (c) { return c.id !== ya.destino; });
       if (de) { $('a-caja').value = de.id; $('a-moneda').value = de.bolivares ? 'VES' : 'USD'; }
     }
+    if (f) {
+      ['tipo', 'fecha', 'caja', 'moneda', 'quien', 'asesor', 'banco', 'factura', 'referencia', 'nota'].forEach(function (k) { $('a-' + k).value = f[k]; });
+      if (f.destino) $('a-destino').value = f.destino;
+      $('a-tt').value = f.tasa_tipo; $('a-monto').value = n2.format(f.monto / 100); $('a-tasa').value = f.tasa ? n4.format(f.tasa) : ''; $('a-comision').value = f.comision ? n2.format(f.comision / 100) : '';
+    }
     ajustar(); $('d-anotar').showModal();
   }
   enviar('f-anotar', 'e-anotar', async function () {
     var b = { pedido: pedido, repetido: repetido, tipo: $('a-tipo').value, fecha: $('a-fecha').value, caja: $('a-caja').value, destino: $('a-destino').value, moneda: $('a-moneda').value, tasa_tipo: $('a-tt').value, nota: $('a-nota').value,
       monto: leer($('a-monto').value), tasa: leer($('a-tasa').value), comision: leer($('a-comision').value) };
     ['quien', 'asesor', 'banco', 'factura', 'referencia'].forEach(function (k) { var g = $('g-' + k); b[k] = g && g.hidden ? '' : $('a-' + k).value; });
-    try { await C.pedir('anotar', b); } catch (e) {
+    try {
+      if (cual) { delete b.pedido; delete b.repetido; await C.pedir('editar', { id: cual, repetido: repetido, cambios: b }); } else await C.pedir('anotar', b);
+    } catch (e) {
       if (e.estado === 409) { repetido = true; $('b-guardar').textContent = 'Guardar de todas formas'; }
       throw e;
     }

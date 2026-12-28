@@ -75,7 +75,7 @@ button:disabled{opacity:.55;cursor:default}
 #lista ul{border-radius:18px;background:var(--papel);overflow:hidden}
 #lista li{margin:0;border-top:1px solid var(--linea)}
 #lista li:first-child{border-top:0}
-#lista li button,.cabeza{display:grid;grid-template-columns:minmax(0,1fr) 128px 128px 112px 156px 116px 112px;align-items:center;gap:6px 18px;width:100%;padding:13px 18px}
+#lista .mov,.cabeza{display:grid;grid-template-columns:minmax(0,1fr) 128px 128px 112px 156px 116px 112px;align-items:center;gap:6px 18px;width:100%;padding:13px 18px}
 .cabeza{padding:12px 18px 0;font-size:12.5px;font-weight:700}
 .cabeza .num{text-align:right}
 .numeros{display:contents}
@@ -91,12 +91,59 @@ button:disabled{opacity:.55;cursor:default}
 .cruce b{display:block}
 #lista .marca{grid-area:1/4;justify-self:start}
 #lista .cuanto{grid-area:1/5}
-#lista li button{border-radius:0;font-weight:400;text-align:left}
-#lista li button:hover{background:#fff}
-#lista li button:focus-visible{outline-offset:-3px}
-.que b,.que small,.cuanto b,.cuanto small{display:block}
+#lista .mov{position:relative}
+#lista .mov:hover{background:#fff}
+#lista .abrir{display:block;width:100%;min-height:0;padding:0;border-radius:0;font-weight:600;text-align:left}
+#lista .abrir::after{content:"";position:absolute;inset:0}
+#lista .abrir:focus-visible{outline:0}
+#lista .abrir:focus-visible::after{outline:2px solid var(--tinta);outline-offset:-3px}
+/* Cada dato que se puede cambiar es un botón que se ve al acercarse. */
+.dato{position:relative;z-index:1;min-height:0;margin:-3px -7px;padding:3px 7px;border-radius:8px;font:inherit;color:inherit;text-align:inherit;white-space:inherit;transition:background .15s,box-shadow .15s}
+.mov:hover .dato{background:rgba(233,224,210,.55)}
+.dato:hover,.dato.abierto{background:#e9e0d2!important;box-shadow:0 0 0 1.5px var(--tinta)}
+.dato.guardando{opacity:.5}
+.dato.falta{opacity:0;color:var(--suave);font-weight:600}
+.mov:hover .falta,.mov:focus-within .falta{opacity:1}
+.dato.pide{opacity:1;text-decoration:underline;text-underline-offset:3px}
+.que i{font-style:normal}
+.cuanto small+small{margin-top:3px}
+.editor{position:absolute;z-index:30;display:grid;gap:8px;width:290px;padding:12px;border-radius:16px;background:var(--papel);box-shadow:0 0 0 1px var(--linea),0 16px 44px rgba(28,26,24,.28)}
+.editor .rotulo{font-size:12.5px;font-weight:700}
+.editor small{color:var(--suave);font-size:12.5px}
+.editor.cifra input{font-size:18px;font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+.menu{display:grid;gap:2px}
+.menu button{min-height:38px;padding:0 12px;text-align:left;font-weight:600}
+.menu button:hover,.menu button:focus-visible{background:#f3ebdf;outline-offset:-2px}
+.menu [aria-pressed=true]{background:#e9e0d2}
+#aviso-corto{position:fixed;z-index:40;left:50%;bottom:22px;display:flex;align-items:center;gap:8px;max-width:calc(100vw - 24px);padding:6px 8px 6px 20px;border-radius:16px;background:var(--tinta);color:#fff;font-weight:600;transform:translateX(-50%);box-shadow:0 12px 34px rgba(28,26,24,.35)}
+#aviso-corto span{padding:9px 12px 9px 0}
+#aviso-corto button{background:rgba(255,255,255,.16);white-space:nowrap}
+#aviso-corto :focus-visible{outline-color:#fff}
+#b-rapido{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;width:100%;min-height:54px;padding:10px 18px;border-radius:18px;background:var(--papel);text-align:left;font-weight:400;transition:background .15s}
+#b-rapido:hover{background:#fff}
+#b-rapido span{color:var(--suave)}
+#rapido{padding:16px 18px;border-radius:18px;background:var(--papel);scroll-margin-top:12px}
+#rapido h3{margin:0;font-size:16px}
+#rapido .plegar,.quitar{min-width:42px;padding:0}
+#n-rapido{font-weight:600}
+#n-rapido:empty,.pie:empty{display:none}
+.borrador{position:relative;display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:10px;align-items:end;padding:14px 46px 16px 0;border-bottom:1px solid var(--linea)}
+.borrador label{grid-column:span 2;margin:0}
+.borrador label span{display:block;margin-bottom:4px;white-space:nowrap}
+.borrador input,.borrador select{padding:8px 10px}
+.borrador .a1{grid-column:span 1}.borrador .a3{grid-column:span 3}.borrador .a4{grid-column:span 4}.borrador .a5{grid-column:span 5}
+.borrador .resto{grid-column:span 7}
+.borrador .pie{grid-column:1/-1;font-weight:700;font-variant-numeric:tabular-nums}
+.borrador .quitar{position:absolute;top:32px;right:0}
+.borrador.ya{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;padding:8px 46px 8px 0;color:var(--suave)}
+.borrador.ya .quitar{top:8px}
+.borrador.ya button:not(.quitar){min-height:36px;padding:0 10px;text-decoration:underline;text-underline-offset:3px}
+#rapido>.fila:last-child{flex-wrap:wrap;margin-top:14px}
+#r-tt{display:flex;align-items:center;gap:2px;margin-left:auto}
+#r-tt span{margin-right:8px;font-weight:600}
+#r-tt [aria-pressed=true]{background:#e9e0d2}
+.que small,.cuanto b,.cuanto small{display:block}
 .que{min-width:0;overflow-wrap:anywhere}
-.que b{font-weight:600}
 .que small,.cuanto small{color:var(--suave);font-size:12.5px}
 .cuanto{text-align:right}
 .cuanto b{font-size:17px;font-weight:700}
@@ -173,7 +220,7 @@ li{margin:4px 0}
   #filtros select{grid-column:span 2}
 }
 @media(max-width:1080px){
-  #lista li button{grid-template-columns:minmax(0,1fr) auto;padding:12px 14px;gap:4px 12px}
+  #lista .mov{grid-template-columns:minmax(0,1fr) auto;padding:12px 14px;gap:4px 12px}
   .cabeza,.numeros .sin{display:none}
   .numeros{display:flex;flex-wrap:wrap;gap:0 14px;grid-area:3/1/4/3}
   .numeros small{display:inline;margin-right:5px}
@@ -184,6 +231,18 @@ li{margin:4px 0}
   #lista .cuanto{grid-area:1/2}
   .cuanto b{font-size:15px}
   #lista .marca{grid-area:2/1/3/3}
+  .borrador{grid-template-columns:repeat(8,minmax(0,1fr))}
+  .borrador .resto{grid-column:span 5}
+}
+@media(hover:none){
+  .dato:not(.falta){background:rgba(233,224,210,.4)}
+  .dato.falta{opacity:1}
+}
+/* En el celular se toca el movimiento entero y se edita en su ficha. */
+@media(max-width:760px){
+  .dato{pointer-events:none}
+  .dato.falta:not(.pide),.dato.falta+i,i:has(+.falta){display:none}
+  .dato:not(.falta),.mov:hover .dato{background:none}
 }
 @media(max-width:760px){
   #app>header h1{width:100%}
@@ -201,6 +260,15 @@ li{margin:4px 0}
   #hacer b{grid-row:1/3;align-self:center}
   #hacer .hecho b{font-size:16px}
   .aviso .principal{width:100%}
+  .borrador{grid-template-columns:1fr 1fr;padding-right:0}
+  .borrador label,.borrador .a1,.borrador .a3{grid-column:auto}
+  .borrador .a4,.borrador .a5,.borrador .resto{grid-column:1/-1}
+  .borrador .quitar{top:auto;bottom:6px}
+  .borrador.ya .quitar{bottom:auto;top:4px}
+  .borrador label:first-child{grid-column:1/-1}
+  #rapido .borrador:has(.quitar) .pie{display:block;padding-right:46px;min-height:30px}
+  #b-rapido span{display:none}
+  #r-tt{width:100%;order:-1;margin:0}
   #filtros{grid-template-columns:1.4fr 1fr}
   #tipos,#buscar,#filtros #caja{grid-column:1/-1}
   #filtros select{grid-column:auto}

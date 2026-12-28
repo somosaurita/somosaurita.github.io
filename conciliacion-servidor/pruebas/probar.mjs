@@ -48,6 +48,28 @@ const centavos = (x) => Math.round(Number(x) * 100);
   ok(/No cambié nada/.test(e), 'con la lectura incompleta no se toca nada');
 }
 
+/* ---------- pegar renglones del Excel ---------- */
+{
+  const w = { Conciliacion: {} }; new Function('window', readFileSync(aqui + '../conciliacion/pegar.js', 'utf8'))(w);
+  const cj = [{ id: 51, nombre: 'SURAMERICANA BANESCO 6727', bolivares: 1 }, { id: 49, nombre: 'CAJA USDT', bolivares: 0 }, { id: 44, nombre: 'CAJA USD', bolivares: 0 }, { id: 55, nombre: 'CAJA DIVISA EFECTIVO MCBO', bolivares: 0 }];
+  const t = ['FECHA\tASESOR\tDESCRIPCION\tREF', '28/12/2026\tLY  \tPAGO CLIENTE UNO IT 6891 ABONO\t1746\t1.100\tBs2.797.500,00\t\t\tBs41.962,50\t\t\t$2.543,18', '\tMM\tPAGO CLIENTE DOS EBC 1494-1503\t3602\t1.090\t\tBs545.000,00\t\t\t\tRCBN4255\t$500,00',
+    '28/12/2026\tIT\tTRASLADO DE BOLIVARES A USDT \t7183\t1.105\t\t\tBs16.994.900,00\tBs14,00\t\t\t$15.380,00', '22/12/2026\tIT\tABONO A BODEGA \t0113\t1.092\t\t\tBs4.000.000,00\tBs12.000,00\t\tPP1180\t$3.663,00',
+    '12/21/2026\tLC\tPAGO CLIENTE TRES \t"IT \nIT 6756 - 6797 ABONO"\t\t\t USD  4.680,00', '24/12/2026\tIT\tGV MANTENIMIENTO\t-\t\t\t\t\t\t\t USD  30,00', 'TOTAL\t\t\t\t\t9'].join('\r\n');
+  const r = w.Conciliacion.leerFilas(t, cj, null), l = r.lista;
+  ok(l.length === 6 && r.sin === 2, 'pegar lee los renglones y cuenta los que no entiende');
+  ok(l[0].tipo === 'RCBS' && l[0].fecha === '2026-12-28' && l[0].quien === 'CLIENTE UNO' && l[0].factura === 'IT 6891' && l[0].nota === 'ABONO' && l[0].monto === 2797500 && l[0].tasa === 1100 && l[0].comision === 41962.5 && l[0].asesor === 'LY' && l[0].caja === 51, 'un ingreso en bolívares llega completo');
+  ok(l[1].tipo === 'RCEBC' && l[1].fecha === '2026-12-28' && l[1].factura === 'EBC 1494-1503' && l[1].monto === 545000, 'la columna de EBC es de AURA');
+  ok(l[2].tipo === 'TRC' && l[2].destino === 49 && l[2].comision === 14 && l[3].tipo === 'PP' && l[3].monto === 4000000, 'traslados y pagos a proveedor');
+  ok(l[4].tipo === 'RC' && l[4].caja === 44 && l[4].monto === 4680 && l[4].fecha === '2026-12-21' && !l[4].tasa && /6756/.test(l[4].factura) && l[5].tipo === 'GV' && l[5].monto === 30 && !l[5].referencia, 'los de dólares van a su caja');
+  ok(w.Conciliacion.leerFilas(t, cj, cj[3]).lista[4].caja === 55, 'con una caja elegida, van a esa');
+  const p = (documento, o) => ({ documento, caja: 51, nat: 'D', fecha: '2026-12-28', cuenta: 1, bolivares: null, valor_total: 0, referencia: '', tercero: '', detalle: '', ...o });
+  w.Conciliacion.marcarYa(l, [p('RCBS 4259', { referencia: '1746', bolivares: 279750000 }), p('RC 1', { caja: 44, fecha: '2026-12-21', valor_total: 468000, tercero: 'CLIENTE TRES' }), p('RCEBC 9', { referencia: '9999', bolivares: 54500000 })], []);
+  ok(l[0].ya === 'RCBS 4259' && l[4].ya === 'RC 1' && l.filter((x) => x.ya).length === 2, 'reconoce los que ya están y no confunde otra referencia');
+  const dos = [0, 1].map((i) => ({ ...l[4], ya: '', quien: ['ANA LOPEZ', 'LUIS PEREZ'][i], monto: 100 }));
+  w.Conciliacion.marcarYa(dos, [p('RC 2', { caja: 44, fecha: '2026-12-21', valor_total: 10000, tercero: 'LUIS PEREZ' })], []);
+  ok(!dos[0].ya && dos[1].ya === 'RC 2', 'dos pagos iguales el mismo día no se confunden');
+}
+
 /* ---------- lectura de la observación ---------- */
 const obs = (asesor, detalle, ref, tasa, bs, com, usd) => ['19/12/2026', asesor, detalle, ref, tasa, bs, '', '', com, '', '', usd].join('\t');
 let o = observacion(obs('YP', 'PAGO CLIENTE UNO IT 6424', '6261', '1.080', 'Bs1.484.000,00', 'Bs22.260,00', '$1.374,07'));
@@ -410,6 +432,33 @@ try {
   bd.exec("DELETE FROM notas WHERE documento LIKE 'GV 900_'; DELETE FROM pos WHERE documento LIKE 'GV 900_'");
   const lista = (await busca('IT6780')).split(','), viejos = (await busca('it 4000')).split(',');
   ok(lista.join() === 'RC 5805' && viejos.join() === 'RCBS 901' && await busca('4000') === 'RCBS 901' && await busca('IT400') === '' && (await busca('IT 8001')).split(',').sort().join() === 'RCBS 5001,RCBS 5003', 'por el número de factura salen todos sus pagos, de cualquier mes');
+  // Tocar un dato y cambiarlo: solo cambia ese, y lo demás queda igual.
+  {
+    const ed = (x, quien = ke) => api('editar', quien, x), mes = () => api('datos?mes=2026-12', jp), de = async (doc) => (await mes()).pos.find((x) => x.documento === doc);
+    const n0 = await de('RCBS 4128'), s0 = total(await enBanco());
+    ok((await ed({ documento: 'RCBS 4128', cambios: { nota: 'uno' } }, '')).e === 401 && (await ed({ documento: 'RCBS 4128', cambios: { valor: 5 } })).e === 400 && (await ed({ documento: 'RCBS 4128', cambios: {} })).e === 400 && (await ed({ documento: 'NO 1', cambios: { nota: 'x' } })).e === 404, 'lo que viene de POS Gold no se cambia aquí');
+    await Promise.all([ed({ documento: 'RCBS 4127', cambios: { nota: 'uno' } })]); await ed({ documento: 'RCBS 4127', cambios: { comision: 500 } }, jp);
+    let x = await de('RCBS 4127');
+    ok(x.nota === 'uno' && x.comision === 50000 && x.tasa === 1100 && x.bolivares === 5280000, 'cambiar la comisión no borra la observación ni la tasa');
+    ok((await ed({ documento: 'RCBS 4127', cambios: { comision: 50000 } })).e === 400 && (await ed({ documento: 'RCBS 4127', cambios: { tasa: 0 } })).e === 400 && (await ed({ documento: 'RCBS 4127', cambios: { tasa: 'abc' } })).e === 400, 'un número sin sentido no se guarda');
+    await ed({ documento: 'RCBS 4127', cambios: { comision: 792 } }); await ed({ documento: 'RCBS 4127', cambios: { nota: '' } });
+    ok(total(await enBanco()) === s0 && (await de('RCBS 4127')).comision === 79200 && (await de('RCBS 4128')).valor === n0.valor, 'deshacer deja el banco igual, al centavo');
+    const nuevo = (pedido, y) => api('anotar', ke, { pedido, tipo: 'GV', fecha: '2026-12-24', caja: 51, moneda: 'VES', monto: 11000, tasa: 1100, tasa_tipo: 'negociada', comision: 33, quien: 'PRUEBA', referencia: '70001', nota: 'n', ...y });
+    await nuevo('editar-prueba-0000001');
+    const a1 = async () => (await mes()).anotados.find((y) => y.pedido === 'editar-prueba-0000001'), id = (await a1()).id;
+    ok(total(await enBanco()) === s0 - 1103300, 'el movimiento nuevo baja el banco con su comisión');
+    await ed({ id, cambios: { monto: 22000 } }, jp); x = await a1();
+    ok(x.monto === 2200000 && x.dolares === 2000 && x.por === 'Kelwin' && /^Juan Pablo, /.test(x.editado) && x.quien === 'PRUEBA' && total(await enBanco()) === s0 - 2203300, 'editar lo anotado recalcula los dólares y el banco, y dice quién lo cambió');
+    ok((await ed({ id, cambios: { quien: '' } })).e === 400 && (await ed({ id, cambios: { fecha: '2026-02-31' } })).e === 400 && (await ed({ id, cambios: { documento: 'GV 1' } })).e === 400 && (await ed({ id: 99999, cambios: { nota: 'x' } })).e === 404, 'una edición sin sentido no se guarda');
+    await nuevo('editar-prueba-0000002', { referencia: '70002', monto: 22000 });
+    const id2 = (await mes()).anotados.find((y) => y.pedido === 'editar-prueba-0000002').id;
+    ok((await ed({ id: id2, cambios: { referencia: '70001' } })).e === 409 && (await ed({ id: id2, cambios: { referencia: '70001' }, repetido: true })).ok && (await ed({ id: id2, cambios: { nota: 'otra' } })).ok, 'avisa si al editar queda repetido, y deja seguir');
+    await api('anular', ke, { id: id2, motivo: 'prueba' }); ok((await ed({ id: id2, cambios: { nota: 'x' } })).e === 404, 'lo anulado no se edita');
+    // Al corregir la referencia aparece su documento de POS Gold.
+    const g = (await mes()).pos.find((y) => y.documento === 'GV 1600');
+    await ed({ id, cambios: { monto: 26000, tasa: 1115, comision: 78, fecha: g.fecha } }); const u = await ed({ id, cambios: { referencia: '4218' } });
+    ok(u.unido === 'GV 1600' && !(await a1()) && total(await enBanco()) === s0, 'al corregir la referencia se une con POS Gold y no se cuenta doble');
+  }
   await api('salir', ke, {});
   ok((await api('datos?mes=2026-12', ke)).e === 401, 'salir cierra la sesión');
   if (dejar) writeFileSync(aqui + 'pruebas/llave.txt', jp);

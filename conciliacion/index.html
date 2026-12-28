@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <title>Conciliación · Somos Aurita</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="conciliacion.css?v=2129">
+<link rel="stylesheet" href="conciliacion.css?v=2131">
 </head>
 <body>
 
@@ -58,6 +58,17 @@
     <dl id="totales"></dl>
     <button type="button" id="b-bajar" class="plano">Descargar para Excel</button>
     <p id="lineas" class="num"></p>
+    <button type="button" id="b-rapido"><b>Escribe un movimiento</b><span>o pega varios renglones copiados del Excel</span></button>
+    <form id="rapido" aria-labelledby="t-rapido" hidden>
+      <div class="fila"><h3 id="t-rapido">Movimientos nuevos</h3><button type="button" class="plegar" aria-label="Cerrar sin guardar">✕</button></div>
+      <p id="n-rapido" role="status"></p>
+      <div id="borradores"></div>
+      <div class="fila">
+        <button type="button" id="b-otro">Agregar otro</button>
+        <div id="r-tt" role="group" aria-label="Tipo de tasa"><span>Tasa</span><button type="button" value="negociada">Negociada</button><button type="button" value="personal">Personal</button></div>
+        <button id="b-todos" class="principal">Guardar</button>
+      </div>
+    </form>
     <div id="lista"></div>
   </section>
 </main>
@@ -97,14 +108,14 @@
       <input id="documento" placeholder="RCBS 4127" autocapitalize="characters" spellcheck="false">
     </div>
     <p id="e-detalle" class="error" role="alert"></p>
-    <div class="fila" id="pie-detalle"><button type="button" id="b-anular" class="plano">Anular</button><button class="principal">Guardar</button></div>
+    <div class="fila" id="pie-detalle"><span class="botones"><button type="button" id="b-anular" class="plano">Anular</button><button type="button" id="b-editar" class="plano">Editar</button></span><button class="principal">Guardar</button></div>
   </form>
 </dialog>
 
 <dialog id="d-anotar" aria-labelledby="t-anotar">
   <form id="f-anotar" method="dialog">
     <div class="fila"><h2 id="t-anotar">Anotar movimiento</h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
-    <p class="suave">Para lo que todavía no está en POS Gold. Cuando aparezca allá con la misma referencia y monto, se une solo.</p>
+    <p class="suave" id="p-anotar">Para lo que todavía no está en POS Gold. Cuando aparezca allá con la misma referencia y monto, se une solo.</p>
     <div class="rejilla">
       <div><label for="a-tipo">Tipo</label><select id="a-tipo"></select></div>
       <div><label for="a-fecha">Fecha</label><input id="a-fecha" type="date" required></div>
@@ -127,6 +138,8 @@
     <div class="fila"><span></span><button id="b-guardar" class="principal">Guardar</button></div>
   </form>
 </dialog>
+
+<div id="aviso-corto" role="status" hidden></div>
 
 <dialog id="d-saldo" aria-labelledby="t-saldo">
   <form id="f-saldo" method="dialog">
@@ -179,6 +192,7 @@
 
 <script src="acceso.js?v=2112"></script>
 <script src="cuadrar.js?v=2124" data-posgold="https://comercializadoracc.goldpos.com.co"></script>
-<script src="conciliacion.js?v=2130"></script>
+<script src="pegar.js?v=2131"></script>
+<script src="conciliacion.js?v=2131"></script>
 </body>
 </html>

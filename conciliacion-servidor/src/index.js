@@ -56,6 +56,68 @@ const sinMover = (env, vieja, pasos) => {
   return vieja ? [mover('+'), ...pasos, mover('-')] : pasos;
 };
 
+async function ponerNota(env, u, b) {
+  const doc = texto(b.documento, 40);
+  exigir(b.tasa_tipo === '' || TASAS.includes(b.tasa_tipo), 400, 'La tasa es negociada o personal.');
+  const de = await env.DB.prepare('SELECT MAX(tasa) tasa, MAX(bolivares) bolivares, MAX(comision) comision, MAX(linea) linea, MAX(fecha) fecha FROM pos WHERE documento=? HAVING COUNT(*)>0').bind(doc).first();
+  exigir(de, 404, 'No encontré ese documento.');
+  const l = texto(b.linea, 20);
+  exigir(LINEAS.includes(l), 400, 'Elige de quién es el ingreso.');
+  // Solo se guarda lo que es distinto de POS Gold; así, si allá lo corrigen, se ve lo nuevo.
+  const puesto = (x, antes, f) => {
+    if (x === undefined) return null;
+    const n = x === '' || x === null ? 0 : f(x);
+    exigir(Number.isFinite(n) && n >= 0 && n <= 1e15, 400, 'Revisa los números.');
+    return n === (antes ?? 0) ? null : n;
+  };
+  const tasa = puesto(b.tasa, de.tasa, Number), bolivares = puesto(b.bolivares, de.bolivares, centavos), comision = de.comision == null && String(b.comision ?? '').trim() !== '' && Number(b.comision) === 0 ? 0 : puesto(b.comision, de.comision, centavos);
+  exigir(tasa !== 0 && bolivares !== 0, 400, 'La tasa y los bolívares no pueden quedar en cero.');
+  await env.DB.batch([
+    ...sinMover(env, de.fecha <= CIERRE, [env.DB.prepare('INSERT OR REPLACE INTO notas (documento, tasa_tipo, nota, linea, tasa, bolivares, comision, por, cuando) VALUES (?,?,?,?,?,?,?,?,?)')
+      .bind(doc, b.tasa_tipo, texto(b.nota, 500), l === de.linea ? null : l, tasa, bolivares, comision, u.nombre, Date.now())]),
+    subir(env),
+  ]);
+}
+
+// Revisa un movimiento anotado a mano y lo deja listo para guardar; sirve igual para crear y para editar.
+async function revisar(env, b, editando) {
+  const sentido = Object.hasOwn(SENTIDO, b.tipo) && SENTIDO[b.tipo];
+  exigir(sentido, 400, 'Elige el tipo de movimiento.');
+  exigir(fechaReal(String(b.fecha)), 400, 'Revisa la fecha.');
+  exigir(/^[\w-]{16,64}$/.test(b.pedido), 400, 'Recarga la página e intenta de nuevo.');
+  exigir(['VES', 'COP', 'USD'].includes(b.moneda), 400, 'Elige la moneda.');
+  const caja = await env.DB.prepare('SELECT * FROM cajas WHERE id=?').bind(Number(b.caja)).first();
+  exigir(caja, 400, 'Elige la caja.');
+  let destino = null;
+  if (sentido === 'traslado') {
+    destino = await env.DB.prepare('SELECT * FROM cajas WHERE id=?').bind(Number(b.destino)).first();
+    exigir(destino && destino.id !== caja.id, 400, 'Elige a qué caja llega.');
+  }
+  const monto = centavos(b.monto), enDolares = b.moneda === 'USD', tasa = enDolares ? 1 : Number(b.tasa), comision = centavos(b.comision || 0);
+  exigir(entero(monto) && monto > 0, 400, 'Escribe el monto.');
+  exigir(Number.isFinite(tasa) && tasa > 0, 400, 'Escribe la tasa.');
+  // POS Gold no dice el tipo de tasa de un traslado: ahí puede quedar sin marcar.
+  exigir(enDolares || TASAS.includes(b.tasa_tipo) || (sentido === 'traslado' && !b.tasa_tipo), 400, 'Di si la tasa es negociada o personal.');
+  exigir(entero(comision) && comision >= 0, 400, 'Revisa la comisión.');
+  const c = Object.fromEntries(['quien', 'banco', 'asesor', 'factura', 'referencia'].map((k) => [k, texto(b[k], 120)]));
+  exigir(sentido === 'traslado' || c.quien, 400, sentido === 'entra' ? 'Falta quién pagó.' : 'Falta a quién se le pagó.');
+  exigir(sentido !== 'entra' || c.asesor, 400, 'Falta el asesor que lo recibió.');
+  // Un traslado guarda su número de POS Gold, para saber cuáles faltan y no anotar el mismo dos veces.
+  if (sentido === 'traslado' && c.factura) {
+    const n = /^(?:TRC)?[\s-]*(\d+)$/i.exec(c.factura);
+    exigir(n, 400, 'Escribe el número como TRC 237.');
+    c.factura = 'TRC ' + Number(n[1]);
+    exigir(!await env.DB.prepare("SELECT 1 FROM pos WHERE documento=?1 UNION ALL SELECT 1 FROM anotados WHERE tipo='TRC' AND factura=?1 AND anulado IS NULL AND pedido<>?2").bind(c.factura, b.pedido).first(), 400, `El ${c.factura} ya está anotado.`);
+  }
+  // Misma referencia y mismo monto: casi siempre es el mismo pago anotado dos veces.
+  if (c.referencia && !b.repetido) {
+    const r = await env.DB.prepare('SELECT por FROM anotados WHERE referencia=? AND monto=? AND moneda=? AND caja=? AND anulado IS NULL AND pedido<>?').bind(c.referencia, monto, b.moneda, caja.id, b.pedido).first()
+      || (!editando && b.moneda === 'VES' && await env.DB.prepare('SELECT documento por FROM pos WHERE referencia=? AND bolivares=? AND caja=?').bind(c.referencia, monto, caja.id).first());
+    exigir(!r, 409, r && `Ya hay un movimiento con esa referencia y ese monto (${r.por}).`);
+  }
+  return { tipo: b.tipo, sentido, fecha: b.fecha, caja: caja.id, destino: destino && destino.id, moneda: b.moneda, monto, tasa, tasa_tipo: enDolares ? '' : b.tasa_tipo || '', comision, dolares: Math.round(monto / tasa), ...c, nota: texto(b.nota, 500) };
+}
+
 const RUTAS = {
   'GET datos': async (env, u, p) => {
     const mes = p.get('mes');
@@ -86,29 +148,7 @@ const RUTAS = {
     return { ...comun, yo: { nombre: u.nombre, invita: !!u.invita }, pos: pos.results, anotados: anotados.results, cajas: cajas.results, cuadres: cuadres.results };
   },
 
-  'POST nota': async (env, u, p, b) => {
-    const doc = texto(b.documento, 40);
-    exigir(b.tasa_tipo === '' || TASAS.includes(b.tasa_tipo), 400, 'La tasa es negociada o personal.');
-    const de = await env.DB.prepare('SELECT MAX(tasa) tasa, MAX(bolivares) bolivares, MAX(comision) comision, MAX(linea) linea, MAX(fecha) fecha FROM pos WHERE documento=? HAVING COUNT(*)>0').bind(doc).first();
-    exigir(de, 404, 'No encontré ese documento.');
-    const l = texto(b.linea, 20);
-    exigir(LINEAS.includes(l), 400, 'Elige de quién es el ingreso.');
-    // Solo se guarda lo que es distinto de POS Gold; así, si allá lo corrigen, se ve lo nuevo.
-    const puesto = (x, antes, f) => {
-      if (x === undefined) return null;
-      const n = x === '' || x === null ? 0 : f(x);
-      exigir(Number.isFinite(n) && n >= 0 && n <= 1e15, 400, 'Revisa los números.');
-      return n === (antes ?? 0) ? null : n;
-    };
-    const tasa = puesto(b.tasa, de.tasa, Number), bolivares = puesto(b.bolivares, de.bolivares, centavos), comision = de.comision == null && String(b.comision ?? '').trim() !== '' && Number(b.comision) === 0 ? 0 : puesto(b.comision, de.comision, centavos);
-    exigir(tasa !== 0 && bolivares !== 0, 400, 'La tasa y los bolívares no pueden quedar en cero.');
-    await env.DB.batch([
-      ...sinMover(env, de.fecha <= CIERRE, [env.DB.prepare('INSERT OR REPLACE INTO notas (documento, tasa_tipo, nota, linea, tasa, bolivares, comision, por, cuando) VALUES (?,?,?,?,?,?,?,?,?)')
-        .bind(doc, b.tasa_tipo, texto(b.nota, 500), l === de.linea ? null : l, tasa, bolivares, comision, u.nombre, Date.now())]),
-      subir(env),
-    ]);
-    return { ok: true };
-  },
+  'POST nota': async (env, u, p, b) => { await ponerNota(env, u, b); return { ok: true }; },
 
   // POS Gold no trae la comisión de casi ningún gasto ni traslado: aquí se dice cuánto cobró el banco (cero = no cobró).
   'POST comisiones': async (env, u, p, b) => {
@@ -126,49 +166,45 @@ const RUTAS = {
   },
 
   'POST anotar': async (env, u, p, b) => {
-    const sentido = Object.hasOwn(SENTIDO, b.tipo) && SENTIDO[b.tipo];
-    exigir(sentido, 400, 'Elige el tipo de movimiento.');
-    exigir(fechaReal(String(b.fecha)), 400, 'Revisa la fecha.');
-    exigir(/^[\w-]{16,64}$/.test(b.pedido), 400, 'Recarga la página e intenta de nuevo.');
-    exigir(['VES', 'COP', 'USD'].includes(b.moneda), 400, 'Elige la moneda.');
-    const caja = await env.DB.prepare('SELECT * FROM cajas WHERE id=?').bind(Number(b.caja)).first();
-    exigir(caja, 400, 'Elige la caja.');
-    let destino = null;
-    if (sentido === 'traslado') {
-      destino = await env.DB.prepare('SELECT * FROM cajas WHERE id=?').bind(Number(b.destino)).first();
-      exigir(destino && destino.id !== caja.id, 400, 'Elige a qué caja llega.');
-    }
-    const monto = centavos(b.monto), enDolares = b.moneda === 'USD', tasa = enDolares ? 1 : Number(b.tasa), comision = centavos(b.comision || 0);
-    exigir(entero(monto) && monto > 0, 400, 'Escribe el monto.');
-    exigir(Number.isFinite(tasa) && tasa > 0, 400, 'Escribe la tasa.');
-    // POS Gold no dice el tipo de tasa de un traslado: ahí puede quedar sin marcar.
-    exigir(enDolares || TASAS.includes(b.tasa_tipo) || (sentido === 'traslado' && !b.tasa_tipo), 400, 'Di si la tasa es negociada o personal.');
-    exigir(entero(comision) && comision >= 0, 400, 'Revisa la comisión.');
-    const c = Object.fromEntries(['quien', 'banco', 'asesor', 'factura', 'referencia'].map((k) => [k, texto(b[k], 120)]));
-    exigir(sentido === 'traslado' || c.quien, 400, sentido === 'entra' ? 'Falta quién pagó.' : 'Falta a quién se le pagó.');
-    exigir(sentido !== 'entra' || c.asesor, 400, 'Falta el asesor que lo recibió.');
-    // Un traslado guarda su número de POS Gold, para saber cuáles faltan y no anotar el mismo dos veces.
-    if (sentido === 'traslado' && c.factura) {
-      const n = /^(?:TRC)?[\s-]*(\d+)$/i.exec(c.factura);
-      exigir(n, 400, 'Escribe el número como TRC 237.');
-      c.factura = 'TRC ' + Number(n[1]);
-      exigir(!await env.DB.prepare("SELECT 1 FROM pos WHERE documento=?1 UNION ALL SELECT 1 FROM anotados WHERE tipo='TRC' AND factura=?1 AND anulado IS NULL AND pedido<>?2").bind(c.factura, b.pedido).first(), 400, `El ${c.factura} ya está anotado.`);
-    }
-    // Misma referencia y mismo monto: casi siempre es el mismo pago anotado dos veces.
-    if (c.referencia && !b.repetido) {
-      const r = await env.DB.prepare('SELECT por FROM anotados WHERE referencia=? AND monto=? AND moneda=? AND caja=? AND anulado IS NULL AND pedido<>?').bind(c.referencia, monto, b.moneda, caja.id, b.pedido).first()
-        || (b.moneda === 'VES' && await env.DB.prepare('SELECT documento por FROM pos WHERE referencia=? AND bolivares=? AND caja=?').bind(c.referencia, monto, caja.id).first());
-      exigir(!r, 409, r && `Ya hay un movimiento con esa referencia y ese monto (${r.por}).`);
-    }
+    const f = await revisar(env, b), k = Object.keys(f);
     // «pedido» es único: si la red falla y se envía otra vez, no se duplica.
     await env.DB.batch([
-      env.DB.prepare(`INSERT INTO anotados (pedido, tipo, sentido, fecha, caja, destino, moneda, monto, tasa, tasa_tipo, comision, dolares, quien, banco, asesor, factura, referencia, nota, creado, por)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (pedido) DO NOTHING`)
-        .bind(b.pedido, b.tipo, sentido, b.fecha, caja.id, destino && destino.id, b.moneda, monto, tasa, enDolares ? '' : b.tasa_tipo || '', comision, Math.round(monto / tasa),
-          c.quien, c.banco, c.asesor, c.factura, c.referencia, texto(b.nota, 500), Date.now(), u.nombre),
+      env.DB.prepare(`INSERT INTO anotados (pedido, creado, por, ${k}) VALUES (?,?,?${',?'.repeat(k.length)}) ON CONFLICT (pedido) DO NOTHING`)
+        .bind(b.pedido, Date.now(), u.nombre, ...k.map((x) => f[x])),
       subir(env),
     ]);
     return { ok: true };
+  },
+
+  // Cambia solo lo que se tocó en la pantalla: así dos personas pueden corregir datos distintos del mismo movimiento.
+  'POST editar': async (env, u, p, b) => {
+    const cambios = b.cambios && typeof b.cambios === 'object' ? b.cambios : {}, tocados = Object.keys(cambios);
+    const solo = (l) => exigir(tocados.length && tocados.every((k) => l.includes(k)), 400, 'Ese dato viene de POS Gold y se cambia allá.');
+    if (b.documento) {
+      solo(['nota', 'linea', 'tasa_tipo', 'tasa', 'bolivares', 'comision']);
+      const doc = texto(b.documento, 40);
+      const [{ results: [de] }, { results: [n] }] = await env.DB.batch([
+        env.DB.prepare('SELECT MAX(tasa) tasa, MAX(bolivares) bolivares, MAX(comision) comision, MAX(linea) linea FROM pos WHERE documento=? HAVING COUNT(*)>0').bind(doc),
+        env.DB.prepare('SELECT * FROM notas WHERE documento=?').bind(doc)]);
+      exigir(de, 404, 'No encontré ese documento.');
+      const ya = (k) => n?.[k] ?? de[k], unidades = (x) => (x == null ? '' : x / 100);
+      const nuevo = { tasa_tipo: n?.tasa_tipo || '', nota: n?.nota || '', linea: ya('linea'), tasa: ya('tasa'), bolivares: unidades(ya('bolivares')), comision: unidades(ya('comision')), ...cambios, documento: doc };
+      if ('comision' in cambios) exigir(!Number(nuevo.comision) || Number(nuevo.comision) < Number(nuevo.bolivares) / 5, 400, 'Esa comisión es demasiado alta.');
+      await ponerNota(env, u, nuevo);
+      return { ok: true };
+    }
+    solo(['tipo', 'fecha', 'caja', 'destino', 'moneda', 'monto', 'tasa', 'tasa_tipo', 'comision', 'quien', 'banco', 'asesor', 'factura', 'referencia', 'nota']);
+    const a = await env.DB.prepare('SELECT * FROM anotados WHERE id=? AND documento IS NULL AND anulado IS NULL').bind(Number(b.id)).first();
+    exigir(a, 404, 'Ese movimiento ya está en POS Gold o fue anulado.');
+    const f = await revisar(env, { ...a, monto: a.monto / 100, comision: a.comision / 100, ...cambios, pedido: a.pedido,
+      repetido: b.repetido || !['referencia', 'monto', 'moneda', 'caja'].some((k) => k in cambios) }, true), k = Object.keys(f);
+    // Si con la corrección ya coincide con un documento de POS Gold, quedan unidos.
+    const r = await env.DB.batch([
+      env.DB.prepare(`UPDATE anotados SET ${k.map((x) => x + '=?')}, editado=? WHERE id=? AND documento IS NULL AND anulado IS NULL`).bind(...k.map((x) => f[x]), `${u.nombre}, ${new Date().toISOString()}`, a.id),
+      ...unir(env, f.caja), subir(env),
+      env.DB.prepare('SELECT documento FROM anotados WHERE id=?').bind(a.id)]);
+    exigir(r[0].meta.changes, 404, 'Ese movimiento ya está en POS Gold o fue anulado.');
+    return { ok: true, unido: r.at(-1).results[0].documento };
   },
 
   'POST anular': async (env, u, p, b) => {
