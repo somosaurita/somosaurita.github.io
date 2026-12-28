@@ -898,8 +898,18 @@ try {
     ok(porIg.e === 200 && pedidos.at(-1).c.message.attachment.type === 'audio' && baja.headers.get('content-type') === 'audio/mp4' && (await ultimo(ig.id)).archivos[0].tipo === 'audio', 'manda un audio por Instagram');
     const hubo = pedidos.length;
     ok((await sale(ig.id, { datos: pdf })).e === 400 && (await sale(ig.id, { datos: oga })).e === 400 && (await sale(tt.id, { datos: m4a })).e === 400 && (await sale(wa.id, { datos: 'data:text/html;base64,PGI+' })).e === 400 && (await sale(wa.id, { datos: oga }, 'con texto')).e === 400 && (await sale(wa.id, { datos: pdf }, '', de2)).e === 404 && pedidos.length === hubo, 'no manda lo que esa red no acepta, ni por un chat ajeno');
+    // Quien comentó y solo recibió el mensaje automático.
+    {
+    const H = Date.now() - 600000, SOLO = "Estás respondiendo el comentario de un usuario en una publicación", GRACIAS = '¡Hola Ana! 👋 Gracias por comentar, qué bueno';
+    const casos = { 'Auto Uno': [[0, SOLO], [0, GRACIAS]], 'Auto Persona': [[0, GRACIAS], [0, 'Buen día, ¿qué buscas?']], 'Auto Crm': [[0, GRACIAS], [0, 'Gracias por comentar, te ayudo', 'Vendedor Aura']], 'Auto Foto': [[0, GRACIAS], [0, '']], 'Auto Respondio': [[0, GRACIAS], [1, 'Precio?']], 'Auto Cerrado': [[0, GRACIAS]], 'Auto Nada': [[1, 'Hola']] };
+    sql(Object.entries(casos).map(([n, l], i) => `INSERT INTO conversaciones (canal_id, ext_id, nombre, etapa, creado, ultimo, ultimo_texto, espera, estado, cambio) SELECT canal_id, 'auto-${i}', '${n}', 'Lead entrante', ${H}, ${H}, 'x', ${n === 'Auto Respondio' ? H : 0}, '${n === 'Auto Cerrado' ? 'perdido' : 'abierto'}', ${H} FROM conversaciones WHERE id=${ig.id};`
+      + l.map(([e, t, a = ''], j) => `INSERT INTO mensajes (conv_id, ext_id, entrante, texto, autor, fecha) SELECT id, 'a${i}-${j}', ${e}, '${t}', '${a}', ${H + j} FROM conversaciones WHERE ext_id='auto-${i}';`).join('')).join(''));
+    const autos = async (k, x = '') => (await api(k, 'GET', 'conversaciones?auto=1' + x)).j.map((c) => c.nombre).join();
+    ok(await autos(delJefe) === 'Auto Uno' && await autos(deAura, '&marca=aura') === 'Auto Uno', 'la pestaña de respuesta automática trae solo a quien no ha atendido ninguna persona');
+    ok(await autos(deIta) === '' && await autos(delJefe, '&tipo=whatsapp') === '', 'y no cruza marcas ni redes');
+    }
     // Para ver la pantalla con gente esperando.
-    if (dejar) sql(`UPDATE conversaciones SET espera=${Date.now()} - (id % 9) * 1900000 - 1000000, ultimo=${Date.now()} - (id % 9) * 1900000 - 1000000, sin_leer=1 WHERE id % 3 < 2 AND estado='abierto'; UPDATE conversaciones SET ultimo_texto='Muchas gracias 🙏' WHERE id % 7=1; DELETE FROM equipos_aviso`);
+    if (dejar) sql(`UPDATE conversaciones SET espera=${Date.now()} - (id % 9) * 1900000 - 1000000, ultimo=${Date.now()} - (id % 9) * 1900000 - 1000000, sin_leer=1 WHERE id % 3 < 2 AND estado='abierto' AND ext_id NOT LIKE 'auto-%'; UPDATE conversaciones SET ultimo_texto='Muchas gracias 🙏' WHERE id % 7=1; DELETE FROM equipos_aviso`);
   }
 
 } catch (e) { fallas++; console.log('FALLA ' + e.stack); }

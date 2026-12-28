@@ -18,7 +18,7 @@
   var CORTAS = { aura: 'AURA', italiana: 'Italiana' };
   var EMBUDOS = { ventas: 'Ventas', pagos: 'Cruce de pagos', logistica: 'Logística' };
   var ESTADOS = { abierto: 'Abierto', ganado: 'Ganado', perdido: 'Perdido', abandonado: 'Abandonado' };
-  var VISTAS = [['', 'Todo'], ['sinleer', 'No leído'], ['espera', 'Por responder'], ['mias', 'Míos']];
+  var VISTAS = [['', 'Todo'], ['sinleer', 'No leído'], ['espera', 'Por responder'], ['mias', 'Míos'], ['auto', 'Solo respuesta automática']];
   var ORDENES = [['', 'Más recientes'], ['viejos', 'Más viejos'], ['espera', 'Más espera']];
   var TIEMPOS = [['', 'Sin responder'], ['menos15', 'Menos de 15 min'], ['de15a60', '15 min a 1 hora'], ['de1a24h', '1 a 24 horas'], ['de1a7d', '1 a 7 días'], ['mas7d', 'Más de 7 días']];
   var PRIORIDADES = [['', 'Prioridad'], ['alta', 'Prioridad alta'], ['media', 'Prioridad media'], ['baja', 'Prioridad baja']];
@@ -417,6 +417,7 @@
     var mio = ++turno, q = { marca: marca, buscar: $('buscar').value.trim(), antes: antes || '' };
     FILTROS.forEach(function (f) { q[f] = $('f-' + f).value; });
     $('f-quitar').hidden = !vista && !q.buscar && !FILTROS.some(function (f) { return q[f]; });
+    $('n-auto').hidden = vista !== 'auto';
     if (vista === 'mias') q.asignado = yo.usuario; else if (vista) q[vista] = 1;
     return pedir('GET', 'conversaciones?' + new URLSearchParams(q)).then(function (r) {
       if (mio !== turno) return;
@@ -556,10 +557,11 @@
   /* Instagram y Facebook dejan responder 24 horas después del último mensaje del cliente; TikTok, 48. */
   var PLAZO = { instagram: 24, facebook: 24, tiktok: 48 };
   function pintarPlazo() {
-    var v = via(), h = PLAZO[v.tipo], p = $('plazo'), u = abierta.mensajes.filter(function (m) { return m.entrante && (m.via || 0) === v.id; }).pop(), queda = h && u ? u.fecha + h * 3600000 - Date.now() : null;
+    var v = via(), h = PLAZO[v.tipo], p = $('plazo'), u = abierta.mensajes.filter(function (m) { return m.entrante && (m.via || 0) === v.id; }).pop(), queda = h && u ? u.fecha + h * 3600000 - Date.now() : null, comento = !u && (v.tipo === 'facebook' || v.tipo === 'instagram') && abierta.mensajes.length;
     $('b-audio').hidden = v.tipo === 'tiktok';
-    p.hidden = queda === null || queda > 6 * 3600000 || !!como;
+    p.hidden = !comento && (queda === null || queda > 6 * 3600000) || !!como;
     if (p.hidden) return;
+    if (comento) { p.className = 'tarde'; p.textContent = 'Solo comentó, no ha escrito por privado: ' + REDES[v.tipo] + ' puede rechazar tu mensaje. Si pasa, respóndele en su comentario.'; return; }
     p.className = queda > 0 ? 'pronto' : 'tarde';
     p.textContent = queda > 0 ? 'Te quedan ' + duracion(queda) + ' para responder por ' + REDES[v.tipo] + '.' : 'Pasaron más de ' + h + ' horas desde su último mensaje: ' + REDES[v.tipo] + ' puede rechazar tu respuesta. Si te dio su celular, síguelo por WhatsApp.';
   }

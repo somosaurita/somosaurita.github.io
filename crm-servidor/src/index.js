@@ -78,6 +78,12 @@ async function tieneGestion(env, u) {
   return !!x.si;
 }
 
+// Lo que Facebook e Instagram mandan solos a quien comenta una publicación. Lo que sale del CRM lleva autor: nunca es automático.
+const AUTOMATICO = `(m.autor='' AND (m.texto LIKE 'Estás respondiendo % comentario de un usuario%' OR m.texto LIKE '%Gracias por comentar%' OR m.texto LIKE 'Etiqueta automática agregada%'))`;
+/** Comentó, le llegó el mensaje automático y ninguna persona le ha escrito. Si el cliente ya respondió, está en «Por responder». */
+const SOLO_AUTO = `c.tipo IN ('facebook','instagram') AND v.estado='abierto' AND v.espera=0 AND EXISTS (SELECT 1 FROM mensajes m WHERE m.conv_id=v.id AND m.entrante=0 AND ${AUTOMATICO})
+  AND NOT EXISTS (SELECT 1 FROM mensajes m WHERE m.conv_id=v.id AND m.entrante=0 AND NOT ${AUTOMATICO})`;
+
 // Cuánto lleva el cliente esperando respuesta, en minutos: desde y hasta.
 const TIEMPOS = { menos15: [0, 15], de15a60: [15, 60], de1a24h: [60, 1440], de1a7d: [1440, 10080], mas7d: [10080, 0] };
 const ORDENES = { nuevos: ['v.ultimo', 'DESC'], viejos: ['v.ultimo', 'ASC'], espera: ['v.espera', 'ASC'] };
@@ -155,6 +161,7 @@ const RUTAS = {
     if (p.get('etiqueta')) { filtros.push('EXISTS (SELECT 1 FROM json_each(v.etiquetas) WHERE value=?)'); v.push(p.get('etiqueta')); }
     if (p.get('sinleer')) filtros.push('v.sin_leer>0');
     if (p.get('espera')) filtros.push('v.espera>0');
+    if (p.get('auto')) filtros.push(SOLO_AUTO);
     const tiempo = Object.hasOwn(TIEMPOS, p.get('tiempo') || '') && TIEMPOS[p.get('tiempo')], [campo, sentido] = ORDENES[Object.hasOwn(ORDENES, p.get('orden') || '') ? p.get('orden') : 'nuevos'];
     if (tiempo) {
       filtros.push(o === 'v' ? 'v.espera>0 AND v.espera<=?' : '0=?'); v.push(Date.now() - tiempo[0] * 60000);
