@@ -232,7 +232,7 @@ const RUTAS = {
   // Lo que la API de POS Gold no entrega, tomado de su pantalla «Control de cajas»: los traslados y los centavos exactos.
   // Se puede enviar dos veces lo mismo: un documento que ya está no vuelve a sumar.
   'POST cuadrar': async (env, u, p, b) => {
-    exigir(u.invita, 403, 'Solo Juan Pablo o Miller pueden cuadrar las cajas.');
+    // Los cuatro pueden cuadrar (28-dic-2026: Kelwin y Gabriela hacen aquí todo lo que hacían en la hoja). Solo copia lo que dice POS Gold.
     const filas = Array.isArray(b.filas) ? b.filas : [], pasos = [];
     exigir(filas.length && filas.length <= 200, 400, 'Envía entre 1 y 200 movimientos.');
     const cajas = new Set((await env.DB.prepare('SELECT id FROM cajas').all()).results.map((c) => c.id));

@@ -221,6 +221,7 @@
 
     $('lineas').textContent = Object.keys(TIENDAS).filter(function (l) { return por[l]; }).map(function (l) { return TIENDAS[l] + ' ' + usd(por[l]); }).join(' · ');
 
+    $('b-bajar').hidden = !v.length; $('b-bajar').onclick = function () { bajar(v); };
     var zona = $('lista'); zona.textContent = '';
     if (!v.length) { zona.append(el('p', tarea && !q && !cuales && !de ? 'Listo, no queda nada de esto por hacer.' : filas.length ? 'Nada coincide con este filtro.' : datos.revisado ? 'No hay movimientos en este mes.' : 'Aquí aparecerán los movimientos cuando conectes POS Gold en Ajustes.', 'vacio')); otroMes(q, zona.firstChild, false); return; }
     var ul, ultimo = '', cab = el('div', null, 'cabeza'); cab.setAttribute('aria-hidden', 'true');
@@ -231,6 +232,26 @@
     });
     if (v.length > cuantas) { var m = el('button', 'Ver más'); m.id = 'mas'; m.onclick = function () { cuantas += PAGINA; listar(); }; zona.append(m); }
     var tambien = el('p', '', 'vacio'); tambien.hidden = true; zona.append(tambien); otroMes(q, tambien, true);
+  }
+
+  /* Lo que se ve en la lista, con sus filtros, en un archivo que abre Excel. */
+  C.csv = function (v) {
+    function num(c) { return c == null ? '' : (c / 100).toFixed(2).replace('.', ','); }
+    // Un texto que empiece como fórmula lleva un apóstrofo delante: Excel no debe ejecutarlo.
+    function celda(x) { x = String(x == null ? '' : x).replace(/\s+/g, ' ').trim(); if (/^[=+@-]/.test(x) && !/^-?\d+(,\d+)?$/.test(x)) x = "'" + x; return /[";]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; }
+    var r = [['Fecha', 'Movimiento', 'Caja', 'Llega a', 'Concepto', 'Tipo', 'Persona', 'Detalle', 'Factura', 'Cruce sistema', 'Referencia', 'Asesor', 'Bolívares', 'Tasa', 'Tipo de tasa', 'Comisión', 'Dólares', 'Saldo Bs', 'Saldo $', 'Observación', 'Estado']];
+    v.slice().reverse().forEach(function (f) {
+      var s = f.sentido === 'sale' ? -1 : 1, m = marca(f);
+      // Un pago en varios recibos: los bolívares y la comisión van una sola vez, para que la suma dé.
+      var una = f.cuenta === 1;
+      r.push([dia(f.fecha).replace(/(\d\d)$/, '20$1'), { entra: 'Entró', sale: 'Salió', traslado: 'Traslado' }[f.sentido], f.caja ? caja(f.caja) : '', f.destino ? caja(f.destino) : '', CONCEPTOS[f.concepto], (TIPOS[f.tipo] || [f.tipo])[0], propio(f.tercero), f.detalle, f.factura !== cruce(f) ? f.factura : '', cruce(f), f.referencia, f.asesor,
+        una && f.bolivares != null ? num(s * f.bolivares) : '', f.tasa ? String(f.tasa).replace('.', ',') : '', f.tasa_tipo, una ? num(f.comision) : '', num(s * f.valor), num(f.saldo_bs), num(f.saldo), f.nota, m ? m[0] : '']);
+    });
+    return r.map(function (x) { return x.map(celda).join(';'); }).join('\r\n');
+  };
+  function bajar(v) {
+    var a = el('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + C.csv(v)], { type: 'text/csv;charset=utf-8' }));
+    a.download = 'conciliacion-' + $('mes').value + '.csv'; a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
   }
 
   /* La lista es de un mes: si la factura o el cruce que buscan tiene pagos en otros, se dice cuáles. */
@@ -555,7 +576,6 @@
     history.replaceState(null, '', location.pathname);
     ['q-hecho', 'q-cajas', 'q-revisar'].forEach(function (x) { $(x).textContent = ''; }); $('q-tabla').hidden = true;
     $('d-pos').showModal();
-    if (!datos.yo.invita) { $('q-estado').textContent = 'Solo Juan Pablo o Miller pueden cuadrar las cajas.'; return; }
     if (!de) { $('q-estado').textContent = 'Abre POS Gold y toca «Cuadrar cajas» en tu barra de favoritos.'; return; }
     $('q-estado').textContent = 'Leyendo POS Gold…';
     window.addEventListener('message', function oir(e) {
@@ -606,7 +626,7 @@
   /* ---------- ajustes ---------- */
   async function ajustes() {
     $('e-ajustes').textContent = $('n-favorito').textContent = '';
-    $('s-favorito').hidden = !datos.yo.invita;
+    $('s-favorito').hidden = false;
     $('favorito').href = C.favorito();
     if (!$('d-ajustes').open) { $('enlace').hidden = true; $('d-ajustes').showModal(); }
     try {

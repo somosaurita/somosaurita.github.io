@@ -361,8 +361,8 @@ try {
   const cajasDe = async () => Object.fromEntries((await api('datos?mes=2026-12', jp)).cajas.map((c) => [c.id, c])), k0 = await cajasDe();
   const tr = { id: -7e8, tipo: 'TRC', numero: 950, fecha: '2026-12-24', tercero: 'T', obs: obs('IT', 'TRASLADO DE BOLIVARES A USDT', '9500', '1.100', 'Bs110.000,00', 'Bs300,00', '$100,00') };
   const par = [{ ...tr, caja: 51, nat: 'C', valor: -100 }, { ...tr, id: -7e8 + 1, caja: 49, nat: 'D', valor: 100 }];
-  ok((await api('cuadrar', ke, { filas: par })).e === 403 && (await api('cuadrar', jp, { filas: [{ ...par[0], fecha: '2026-12-20' }] })).e === 400, 'cuadrar es solo de quien invita y no toca lo anterior al cierre');
-  await api('cuadrar', jp, { filas: par }); await api('cuadrar', jp, { filas: par });
+  ok((await api('cuadrar', '', { filas: par })).e === 401 && (await api('cuadrar', jp, { filas: [{ ...par[0], fecha: '2026-12-20' }] })).e === 400, 'cuadrar pide haber entrado y no toca lo anterior al cierre');
+  await api('cuadrar', ke, { filas: par }); await api('cuadrar', jp, { filas: par });
   const k1 = await cajasDe();
   ok(k1[49].saldo === k0[49].saldo + 10000 && k1[51].saldo === k0[51].saldo - 10000 && k1[51].saldo_bs + k1[51].sin_anotar === k0[51].saldo_bs + k0[51].sin_anotar - 11030000, 'un traslado traído de POS Gold mueve las dos cajas una sola vez, y el banco también en bolívares');
   // Uno anotado a mano sin número: al llegar de POS Gold es el mismo, no otro.

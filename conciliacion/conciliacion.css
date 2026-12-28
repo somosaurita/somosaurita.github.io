@@ -68,6 +68,7 @@ button:disabled{opacity:.55;cursor:default}
 
 #totales{display:flex;flex-wrap:wrap;gap:6px 30px;margin:16px 4px 12px}
 #totales div{display:flex;gap:8px}
+#b-bajar{margin:0 4px 12px}
 #totales dd{font-weight:700;font-variant-numeric:tabular-nums}
 
 #lista h3{margin:22px 4px 8px;font-weight:700}
