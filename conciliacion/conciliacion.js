@@ -254,7 +254,7 @@
   });
 
   /* ---------- historial ---------- */
-  var DATOS = { bolivares: 'Bolívares', monto: 'Monto', tasa: 'Tasa', comision: 'Comisión', dolares: 'Dólares', linea: 'Concepto', tipo: 'Concepto', tasa_tipo: 'Tipo de tasa', nota: 'Observación', fecha: 'Fecha', caja: 'Caja', destino: 'Llega a', moneda: 'Moneda', quien: 'Persona', banco: 'Banco', asesor: 'Asesor', factura: 'Factura', referencia: 'Referencia', saldo: 'Saldo', contado: 'Había', motivo: 'Motivo', valor: 'Dólares', tercero: 'Persona', detalle: 'Detalle', aqui: 'Aquí', alla: 'En POS Gold' };
+  var DATOS = { bolivares: 'Bolívares', monto: 'Monto', tasa: 'Tasa', comision: 'Comisión', dolares: 'Dólares', linea: 'Concepto', tipo: 'Concepto', tasa_tipo: 'Tipo de tasa', nota: 'Observación', fecha: 'Fecha', caja: 'Caja', destino: 'Llega a', moneda: 'Moneda', quien: 'Persona', banco: 'Banco', asesor: 'Asesor', factura: 'Factura', referencia: 'Referencia', saldo: 'Saldo', contado: 'Había', motivo: 'Motivo', valor: 'Dólares', tercero: 'Persona', detalle: 'Detalle', aqui: 'Aquí', alla: 'En POS Gold', creador: 'El traslado lo había hecho' };
   function decir(k, v) {
     if (v == null || v === '') return 'vacío';
     if (/^(bolivares|monto|comision|dolares|saldo|contado|valor|aqui|alla)$/.test(k)) return n2.format(v / 100);
@@ -309,7 +309,7 @@
   }
   function paso(h) {
     var li = el('li'), cab = el('div', null, 'fila'), de = nombrado(h), hora = new Date(h.cuando).toLocaleTimeString('es-VE', { hour: 'numeric', minute: '2-digit' });
-    cab.append(el('b', h.que), el('small', hora)); li.append(cab, el('small', (h.origen ? 'En POS Gold' : h.por) + (h.origen ? ', visto a esa hora' : '')));
+    cab.append(el('b', h.que), el('small', hora)); li.append(cab, el('small', !h.origen ? h.por : (h.por === 'POS Gold' ? 'En POS Gold' : h.por + ', en POS Gold') + '. Visto a esa hora'));
     if (h.origen) li.className = 'de-pos';
     if (de) {
       var quien = h.tercero || (/^a\d/.test(h.clave) && h.documento ? h.quien : '');

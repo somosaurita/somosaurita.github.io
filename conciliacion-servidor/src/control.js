@@ -12,8 +12,8 @@ const mesReal = (m) => /^\d{4}-(0[1-9]|1[0-2])$/.test(m);
 export const apuntar = (env, u, clave, que, cambios = []) =>
   env.DB.prepare('INSERT INTO historial (cuando, por, clave, que, cambios) VALUES (?,?,?,?,?)').bind(Date.now(), u.nombre, clave, que, JSON.stringify(cambios));
 /** Lo que alguien hizo dentro de POS Gold. «efecto» es cuánto movió cada caja, en centavos. */
-export const apuntarPos = (env, documento, que, cambios = [], efecto = []) =>
-  env.DB.prepare("INSERT INTO historial (cuando, por, clave, que, cambios, efecto, origen) VALUES (?,'POS Gold',?,?,?,?,'posgold')").bind(Date.now(), documento, que, JSON.stringify(cambios), JSON.stringify(efecto));
+export const apuntarPos = (env, documento, que, cambios = [], efecto = [], por = 'POS Gold') =>
+  env.DB.prepare("INSERT INTO historial (cuando, por, clave, que, cambios, efecto, origen) VALUES (?,?,?,?,?,?,'posgold')").bind(Date.now(), por, documento, que, JSON.stringify(cambios), JSON.stringify(efecto));
 /** Solo lo que quedó distinto, como [dato, antes, después]. */
 export const diferencias = (antes, despues) => Object.keys(despues).filter((k) => (antes[k] ?? '') !== (despues[k] ?? '')).map((k) => [k, antes[k] ?? null, despues[k] ?? null]);
 const leer = (l) => l.map((x) => ({ ...x, cambios: JSON.parse(x.cambios), efecto: JSON.parse(x.efecto) }));
@@ -23,11 +23,11 @@ export const historial = async (env, u, clave) => leer((await env.DB.prepare(`${
 /** Todo lo que se movió, aquí y en POS Gold, de 60 en 60. */
 export async function rastro(env, u, { antes, por, caja, busca, dinero }) {
   exigir(u.invita, 403, 'La trazabilidad la ven Juan Pablo y Miller.');
-  const [l, quienes] = await env.DB.batch([env.DB.prepare(`SELECT * FROM (${HISTORIAL}) h WHERE (?1=0 OR h.id<?1) AND (?2='' OR h.por=?2)
+  const [l, quienes] = await env.DB.batch([env.DB.prepare(`SELECT * FROM (${HISTORIAL}) h WHERE (?1=0 OR h.id<?1) AND (?2='' OR h.por=?2 OR (?2='POS Gold' AND h.origen='posgold'))
     AND (?3=0 OR h.clave='caja:'||?3 OR EXISTS (SELECT 1 FROM json_each(h.efecto) e WHERE json_extract(e.value,'$[0]')=?3) OR EXISTS (SELECT 1 FROM pos p WHERE p.documento=h.clave AND p.caja=?3) OR EXISTS (SELECT 1 FROM anotados x WHERE 'a'||x.id=h.clave AND (x.caja=?3 OR x.destino=?3)))
     AND (?4='' OR instr(upper(h.clave||' '||h.que||' '||h.cambios||' '||h.tercero||' '||COALESCE(h.quien,'')||' '||COALESCE(h.documento,'')), upper(?4))>0)
     AND (?5=0 OR h.efecto<>'[]' OR h.que LIKE 'Anotó el%' OR h.que LIKE 'Anuló el%' OR EXISTS (SELECT 1 FROM json_each(h.cambios) e WHERE json_extract(e.value,'$[0]') IN ('monto','moneda','dolares','bolivares','tasa','comision','saldo','valor','caja','destino'))) ORDER BY h.id DESC LIMIT 61`).bind(antes, por, caja, busca, dinero),
-  env.DB.prepare('SELECT DISTINCT por FROM historial ORDER BY por')]);
+  env.DB.prepare("SELECT por FROM historial UNION SELECT 'POS Gold' FROM historial WHERE origen='posgold' ORDER BY por")]);
   return { lista: leer(l.results.slice(0, 60)), mas: l.results.length > 60, quienes: quienes.results.map((x) => x.por) };
 }
 

@@ -328,13 +328,16 @@ const RUTAS = {
     const cajas = new Set((await env.DB.prepare('SELECT id FROM cajas').all()).results.map((c) => c.id));
     // Lo que había antes, para dejar escrito qué cambió en POS Gold.
     const habia = Map.groupBy((await env.DB.prepare('SELECT documento, caja, nat, valor FROM pos WHERE documento IN (SELECT value FROM json_each(?))').bind(JSON.stringify(filas.map((x) => `${x.tipo} ${x.numero}`))).all()).results, (x) => x.documento), rastros = new Map();
-    const rastro = (doc, que, cambios, caja, n) => { if (!rastros.has(doc)) rastros.set(doc, [que, cambios, []]); rastros.get(doc)[2].push([caja, n]); };
+    // POS Gold da el nombre completo de quien hizo el traslado; si es uno de los de aquí, queda con su nombre de siempre.
+    const gente = (await env.DB.prepare('SELECT nombre FROM personas').all()).results.map((x) => x.nombre);
+    const quien = (s) => { const n = texto(s, 80); return n && (gente.find((g) => (n + ' ').toUpperCase().startsWith(g.toUpperCase() + ' ')) || n.toLowerCase().replace(/(^|\s)\S/g, (x) => x.toUpperCase())); };
+    const rastro = (doc, que, cambios, caja, n, por) => { if (!rastros.has(doc)) rastros.set(doc, [que, cambios, [], por || undefined]); rastros.get(doc)[2].push([caja, n]); };
     for (const x of filas) {
       const doc = `${x.tipo} ${x.numero}`, valor = centavos(x.nat === 'C' ? Math.abs(x.valor) : x.valor), signo = x.nat === 'D' ? 1 : -1;
       exigir(cajas.has(x.caja) && Number.isSafeInteger(x.id) && Object.hasOwn(SENTIDO, x.tipo) && Number.isSafeInteger(x.numero) && /^[DC]$/.test(x.nat) && fechaReal(String(x.fecha)) && entero(valor) && valor >= 0, 400, `No entiendo ${doc}.`);
       const de = (habia.get(doc) || []).filter((y) => y.caja === x.caja);
-      if (!valor && de.length === 1 && de[0].valor) rastro(doc, 'Lo anularon en POS Gold', [['valor', de[0].valor, 0]], x.caja, (de[0].nat === 'D' ? -1 : 1) * de[0].valor);
-      if (x.tipo === 'TRC' && valor && !de.length) rastro(doc, 'Traslado entre cajas en POS Gold', [['fecha', null, x.fecha], ['valor', null, valor]], x.caja, signo * valor);
+      if (!valor && de.length === 1 && de[0].valor) rastro(doc, 'Lo anularon en POS Gold', [['valor', de[0].valor, 0], ...(quien(x.usuario) ? [['creador', null, quien(x.usuario)]] : [])], x.caja, (de[0].nat === 'D' ? -1 : 1) * de[0].valor);
+      if (x.tipo === 'TRC' && valor && !de.length) rastro(doc, 'Traslado entre cajas en POS Gold', [['fecha', null, x.fecha], ['valor', null, valor]], x.caja, signo * valor, quien(x.usuario));
       if (x.tipo === 'TRC' && valor) {
         // El saldo en bolívares parte del cierre del 21-dic: un traslado anterior ya está contado ahí.
         exigir(x.fecha > '2026-12-21', 400, `${doc} es anterior al 22 de diciembre.`);

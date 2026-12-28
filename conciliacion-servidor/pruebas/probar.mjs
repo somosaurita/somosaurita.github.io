@@ -48,6 +48,17 @@ const centavos = (x) => Math.round(Number(x) * 100);
   ok(!r.enviar.length && r.revisar.map((x) => x.documento).join() === 'RC 1,TRC 2,RC 3', 'otro monto, un traslado viejo o un recibo viejo que falta: solo se avisa');
   let e = ''; try { plan([], [m('RC', 1, 50)], 0, 30); } catch (x) { e = x.message; }
   ok(/No cambié nada/.test(e), 'con la lectura incompleta no se toca nada');
+  // El favorito corre en una sola línea dentro de POS Gold: se ejecuta tal como queda.
+  const tocar = async (falla) => {
+    const W = { postMessage: (d) => { W.d = d; } }, pide = [];
+    const lee = async (u) => { pide.push(u); if (/CajaTraslado/.test(u) && falla) throw 1; return { json: async () => (/GetDataIndex/.test(u) ? [{ cajaid: 1 }] : /CajaTraslado/.test(u) ? [{ Documento: 'TRC - 4', Usuario_Creacion: 'KELWIN DE PRUEBA' }] : { SaldoInicial_vr: 100, SaldoFinal_vr: 80, Movimientos: [m('TRC', 4, -20)] }) }; };
+    new Function('location', 'open', 'alert', 'fetch', 'addEventListener', decodeURIComponent(w.Conciliacion.favorito().slice(11)))({ origin: 'https://pos' }, () => W, () => {}, lee, (t, g) => setTimeout(() => g({ source: W, origin: 'http://x', data: 'aurita-lista' }), 5));
+    for (let i = 0; i < 100 && !W.d; i++) await new Promise((z) => setTimeout(z, 5));
+    return [W.d, pide];
+  };
+  const [d1, u1] = await tocar(), [d2] = await tocar(true), pl = (d) => w.Conciliacion.plan([], [{ id: 1, saldo: 10000 }], d, '2026-12-24').enviar;
+  ok(!d1.error && pl(d1)[0].usuario === 'KELWIN DE PRUEBA' && u1.length === 3 && u1.every((x) => /^\/Tesoreria\/(CajaControl\/Get|CajaTraslado\/DataIndex\?)/.test(x)), 'el favorito trae quién hizo cada traslado y solo consulta');
+  ok(!d2.error && pl(d2).length === 1 && !pl(d2)[0].usuario, 'si POS Gold no da los nombres, el cuadre sigue igual');
 }
 
 /* ---------- pegar renglones del Excel ---------- */
@@ -400,6 +411,7 @@ try {
   const tr = { id: -7e8, tipo: 'TRC', numero: 950, fecha: '2026-12-24', tercero: 'T', obs: obs('IT', 'TRASLADO DE BOLIVARES A USDT', '9500', '1.100', 'Bs110.000,00', 'Bs300,00', '$100,00') };
   const par = [{ ...tr, caja: 51, nat: 'C', valor: -100 }, { ...tr, id: -7e8 + 1, caja: 49, nat: 'D', valor: 100 }];
   ok((await api('cuadrar', '', { filas: par })).e === 401 && (await api('cuadrar', jp, { filas: [{ ...par[0], fecha: '2026-12-20' }] })).e === 400, 'cuadrar pide haber entrado y no toca lo anterior al cierre');
+  par.forEach((y) => { y.usuario = 'GABRIELA DE PRUEBA LOPEZ'; });
   await api('cuadrar', ke, { filas: par }); await api('cuadrar', jp, { filas: par });
   const k1 = await cajasDe();
   ok(k1[49].saldo === k0[49].saldo + 10000 && k1[51].saldo === k0[51].saldo - 10000 && k1[51].saldo_bs + k1[51].sin_anotar === k0[51].saldo_bs + k0[51].sin_anotar - 11030000, 'un traslado traído de POS Gold mueve las dos cajas una sola vez, y el banco también en bolívares');
@@ -527,7 +539,7 @@ try {
     await lee([hoja(117, 5806, '20/Dec/2026', 'SEIS', USDT, '43', '20/12/2026 GR  PAGO SEIS IT 7233    $43')]);
     ok(!de((await ras('q=RC 5806')).lista, 'RC 5806').some((y) => y.que === 'Lo cambiaron en POS Gold'), 'volver a leer lo mismo no deja rastro');
     const t2 = de((await ras('q=TRC')).lista, par[0].tipo + ' ' + par[0].numero);
-    ok(t2.length === 1 && t2[0].efecto.length === 2 && t2[0].efecto[0][1] === -t2[0].efecto[1][1] && t2[0].origen === 'posgold', 'un traslado deja una sola línea con las dos cajas');
+    ok(t2.length === 1 && t2[0].efecto.length === 2 && t2[0].efecto[0][1] === -t2[0].efecto[1][1] && t2[0].origen === 'posgold' && t2[0].por === 'Gabriela' && (await ras('por=Gabriela')).lista.some((y) => y.id === t2[0].id) && (await ras('por=POS Gold')).lista.some((y) => y.id === t2[0].id), 'un traslado deja una sola línea con las dos cajas y dice quién lo hizo');
     const rv = { mal: 1, revisar: [{ documento: 'RC 5806', caja: 49, aqui: 4300, alla: 4000 }] };
     await api('cuadrado', ke, rv); await api('cuadrado', ke, rv);
     ok(de((await ras('q=RC 5806')).lista, 'RC 5806').filter((y) => y.que === 'No cuadra con POS Gold').length === 1, 'lo que no cuadra se anota una vez, no en cada cuadre');

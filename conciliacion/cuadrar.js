@@ -11,6 +11,7 @@
   /** Compara documento por documento. Devuelve qué enviar y, aparte, lo que una persona tiene que mirar. */
   C.plan = function (pos, cajas, paquete, hoy) {
     var r = { enviar: [], traslados: [], centavos: [], anulados: [], recientes: [], revisar: [] }, mueve = {}, saldo = {}, alla = [];
+    var hizo = {}; (paquete.traslados || []).forEach(function (x) { hizo[String(x[0]).replace(/\s*-\s*/, ' ')] = String(x[1] || ''); });
     var haceDias = new Date(Date.parse(hoy + 'T12:00Z') - 5 * 864e5).toISOString().slice(0, 10);
     cajas.forEach(function (c) { saldo[c.id] = c.saldo; mueve[c.id] = 0; });
     paquete.cajas.forEach(function (c) {
@@ -47,11 +48,13 @@
         r.anulados.push(p.documento);
       });
     });
+    r.enviar.forEach(function (x) { var q = x.tipo === 'TRC' && hizo[x.tipo + ' ' + x.numero]; if (q) x.usuario = q; });
     ['traslados', 'centavos', 'anulados', 'recientes'].forEach(function (k) { r[k] = Array.from(new Set(r[k])); });
     return r;
   };
 
-  // Esto es lo que corre en POS Gold al tocar el favorito. Va entero dentro del enlace: allá no se carga nada de afuera.
+  // Esto es lo que corre en POS Gold al tocar el favorito. Va entero dentro del enlace: allá no se carga nada de afuera. Sin comentarios adentro: queda en una sola línea.
+  // «traslados» dice quién hizo cada uno; es un extra: si esa pantalla falla, el cuadre sigue igual.
   async function enPosGold(H, A) {
     if (location.origin !== H) { open(H + '/Tesoreria/CajaControl/Index'); alert('Te abrí POS Gold en otra pestaña. Cuando cargue, toca allá «Cuadrar cajas».'); return; }
     var W = open(A + 'conciliacion/?cuadrar=' + Date.now(), 'auritaCuadre'), O = new URL(A).origin;
@@ -67,6 +70,10 @@
         return { id: c.cajaid, inicial: m.SaldoInicial_vr, final: m.SaldoFinal_vr, movimientos: m.Movimientos };
       })) };
       if (!d.cajas.length) throw 0;
+      try {
+        var t = await fetch('/Tesoreria/CajaTraslado/DataIndex?caja_destinoid=null&caja_origenid=null&fechafinal=' + f(new Date(hoy.getTime() + 864e5)) + h + '&fechainicial=' + desde + h).then(function (r) { return r.json(); });
+        d.traslados = (Array.isArray(t) ? t : Object.values(t).find(Array.isArray)).map(function (x) { return [x.Documento, x.Usuario_Creacion]; });
+      } catch (e) {}
     } catch (e) { d = { error: 1 }; }
     await lista;
     W.postMessage(d, O);
