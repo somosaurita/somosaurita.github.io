@@ -51,6 +51,24 @@ assert.deepEqual([ida.caption, ida.directPath, Number(ida.fileLength), ida.heigh
 await assert.rejects(subirFoto(sock, { datos: 'AAAA' }, '', async () => Response.json({}, { status: 500 })), /no se pudo subir/);
 console.log('bien  cifra y sube una foto');
 
+// Nota de voz, documento y video: cada uno por su dirección, con su llave y con lo que WhatsApp espera.
+{
+  const { subirArchivo } = await import('../src/fotos.js'), { fichaDe } = await import('../src/archivos.js'), laFoto = subido;
+  for (const [clase, ruta, campo, mas, espera] of [['audio', 'audio', 'audioMessage', { voz: true, segundos: 4, mime: 'audio/ogg; codecs=opus' }, { ptt: true, seconds: 4 }], ['file', 'document', 'documentMessage', { nombre: 'precios.pdf', mime: 'application/pdf' }, { fileName: 'precios.pdf', caption: 'va' }], ['video', 'video', 'videoMessage', { mime: 'video/mp4' }, { caption: 'va' }]]) {
+    const m = await subirArchivo(sock, { clase, datos: foto.toString('base64'), ...mas }, clase === 'audio' ? '' : 'va', pedir), x = proto.Message.decode(proto.Message.encode(proto.Message.fromObject(m)).finish())[campo];
+    assert.ok(subido.url.startsWith(`https://bueno/mms/${ruta}/`), ruta);
+    for (const k in espera) assert.equal(x[k], espera[k], clase + ' ' + k);
+    globalThis.fetch = async () => new Response(subido.cuerpo);
+    const l = []; for await (const c of await downloadEncryptedContent('https://u', await getMediaKeys(x.mediaKey, ruta))) l.push(c);
+    globalThis.fetch = real;
+    assert.ok(Buffer.concat(l).equals(foto));
+    const f = fichaDe(campo, m[campo], { id: 'E1', remoteJid: ana, fromMe: true });
+    assert.ok(f && f.ficha && f.aviso.startsWith('wa:'), 'ficha ' + clase);
+  }
+  subido = laFoto;
+  console.log('bien  cifra y sube audios, documentos y videos');
+}
+
 // El archivo recibido: entero y por pedazos, aunque WhatsApp lo entregue en trozos de cualquier tamaño.
 const { abrirArchivo, tramo } = await import('../src/archivos.js'), { contenido } = await import('../src/mensajes.js');
 const llega = contenido({ imageMessage: { ...im, fileLength: foto.length } }, { id: 'F1', remoteJid: ana, fromMe: false });

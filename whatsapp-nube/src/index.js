@@ -5,8 +5,8 @@ import { makeWASocket, Browsers, DisconnectReason, jidNormalizedUser, proto } fr
 import QRCode from 'qrcode';
 import { llaves } from './llaves.js';
 import { contenido, desconocido, ordenar, persona } from './mensajes.js';
-import { subirFoto } from './fotos.js';
-import { abrirArchivo } from './archivos.js';
+import { subirFoto, subirArchivo } from './fotos.js';
+import { abrirArchivo, fichaDe } from './archivos.js';
 
 const PULSO = 50000; // Cloudflare apaga un objeto quieto a los 70 segundos
 const DIA = 86400000;
@@ -548,13 +548,21 @@ export class Numeros extends DurableObject {
     return r ? { numberExists: r.some((x) => x.exists) } : { error: 'WhatsApp no contestó. Intenta otra vez.' };
   }
 
-  async responder(nombre, contacto, texto, foto) {
+  async responder(nombre, contacto, texto, foto, otro) {
     const v = this.sesion(nombre) && this.vivos.get(nombre);
     if (!v || v.estado !== 'CONECTADO') return { error: 'El número no está conectado.' };
     // El CRM ya solo deja responder dentro de una conversación que existe.
     if (!this.sesion(nombre).clave && !this.sql.exec('SELECT 1 FROM mensajes WHERE sesion=? AND contacto=? AND mio=0 LIMIT 1', nombre, contacto).toArray().length) return { error: 'Esa persona todavía no ha escrito.' };
-    let r;
-    if (foto) {
+    let r, archivo = '';
+    if (otro) {
+      let m;
+      try { m = await subirArchivo(v.sock, otro, texto); } catch (e) { return { error: e.message }; }
+      const message = proto.Message.fromObject(m);
+      r = { message, key: { id: await v.sock.relayMessage(contacto, message, {}) } };
+      // Para que también se pueda abrir desde el CRM.
+      const [tipo] = Object.keys(m), f = fichaDe(tipo, m[tipo], { id: r.key.id, remoteJid: contacto, fromMe: true });
+      if (f) { this.anotarArchivo(nombre, f.ficha); archivo = f.aviso; }
+    } else if (foto) {
       let imageMessage;
       try { imageMessage = await subirFoto(v.sock, foto, texto); } catch (e) { return { error: e.message }; }
       const message = proto.Message.fromObject({ imageMessage });
@@ -562,7 +570,7 @@ export class Numeros extends DurableObject {
     } else r = await v.sock.sendMessage(contacto, { text: texto }, { linkPreview: null });
     this.sql.exec('INSERT OR REPLACE INTO enviados (id, sesion, m, fecha) VALUES (?,?,?,?)', r.key.id, nombre, Buffer.from(proto.Message.encode(r.message).finish()).toString('base64'), Date.now());
     if (!this.sesion(nombre).clave) this.sql.exec('INSERT OR IGNORE INTO mensajes (id, sesion, contacto, nombre, texto, mio, fecha) VALUES (?,?,?,?,?,1,?)', r.key.id, nombre, contacto, '', texto || '(archivo)', Date.now());
-    return { id: r.key.id };
+    return { id: r.key.id, archivo };
   }
 
   /** Cada 50 segundos: mantiene encendido el objeto, reconecta y anota si estaba conectado. */
@@ -607,6 +615,11 @@ export class ParaElCrm extends WorkerEntrypoint {
     if (a === 'sendImage' && m === 'POST') {
       const { session, chatId, caption, file, mini, ancho, alto } = await req.json();
       const r = await n.responder(session, String(chatId).replace(/@c\.us$/, '@s.whatsapp.net'), String(caption || ''), { datos: String(file.data), mini, ancho, alto });
+      return di(r, r.error ? 503 : 201);
+    }
+    if (a === 'sendArchivo' && m === 'POST') {
+      const { session, chatId, caption, archivo } = await req.json();
+      const r = await n.responder(session, String(chatId).replace(/@c\.us$/, '@s.whatsapp.net'), String(caption || ''), null, archivo);
       return di(r, r.error ? 503 : 201);
     }
     if (a === 'traer' && m === 'POST') {
