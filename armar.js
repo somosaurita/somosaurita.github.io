@@ -224,7 +224,7 @@ function escribir(salida, aura, italiana, cerrados = {}) {
   poner('crm/crm.js', programa.replace("'__VERSION__'", "'" + version + "'"));
   fs.cpSync(path.join(__dirname, 'conciliacion'), path.join(salida, 'conciliacion'), { recursive: true });
   const conc = fs.readFileSync(path.join(__dirname, 'conciliacion/index.html'), 'utf8');
-  poner('conciliacion/index.html', conc.replace(/(src|href)="((?:conciliacion|acceso)\.(?:js|css))(?:\?v=\d+)?"/g, '$1="$2?v=' + Date.now() + '"'));
+  poner('conciliacion/index.html', conc.replace(/(src|href)="((?:conciliacion|acceso|cuadrar|pegar)\.(?:js|css))(?:\?v=\d+)?"/g, '$1="$2?v=' + Date.now() + '"'));
   fs.cpSync(path.join(__dirname, 'rutas'), path.join(salida, 'rutas'), { recursive: true });
   fs.cpSync(path.join(__dirname, 'visitas'), path.join(salida, 'visitas'), { recursive: true });
   for (const f of ['index.html', 'oficina.js']) poner('oficina/' + f, fs.readFileSync(path.join(__dirname, 'oficina', f), 'utf8').replace(/(src)="((?:\.\.\/crm\/acceso|oficina)\.js)"/g, '$1="$2?v=' + version + '"'));
