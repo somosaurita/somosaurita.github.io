@@ -385,7 +385,7 @@ try {
   ok(await busca('RCBN5806') === 'RC 5806' && await busca('rcbn-5003') === 'RCBS 5003' && await busca('TR236') === 'TRC 236' && await busca('RCBN4518') === '' && /^2026-/.test((await api('donde?q=x', jp)).desde), 'encuentra un cruce de cualquier mes, escrito como en la hoja');
   ok((await api('donde?q=RC5806', '')).e === 401, 'sin entrar no se busca');
   const vieja = { caja: 51, id: -9e8, tipo: 'RCBS', numero: 901, nat: 'D', fecha: '2026-09-01', valor: 20, tercero: 'VIEJO', obs: obs('YP', 'PAGO VIEJO IT 4000', '4444', '1.000', 'Bs20.000,00', 'Bs300,00', '$20,00') };
-  bd.exec('UPDATE cajas SET bs_auto=1 WHERE id=51');
+  bd.exec("UPDATE cajas SET bs_auto=1 WHERE id=51; UPDATE ajustes SET valor=valor+1 WHERE clave='version'");
   const cuadro = async () => JSON.stringify((await api('datos?mes=2026-12', jp)).cajas), antesH = await cuadro();
   const viejas = [vieja, { ...vieja, caja: 44, id: -9e8 + 1, tipo: 'RC', numero: 4518, obs: 'x' }, { ...vieja, id: -9e8 + 2, tipo: 'GV', numero: 5, nat: 'C', valor: -5, obs: '' }];
   ok((await api('historia', ke, { filas: viejas })).e === 403 && (await api('historia', jp, { filas: [{ ...vieja, fecha: '2026-11-01' }] })).e === 400, 'solo quien invita carga meses viejos, y nada de noviembre en adelante');
@@ -417,6 +417,7 @@ try {
   // Comisiones que POS Gold no trae: las de antes del cierre no mueven lo que hay hoy; las nuevas sí.
   const gasto = (n, fecha, bs, o) => ({ id: `51:${8e11 + n}`, documento: 'GV ' + n, fecha, bs, ...o });
   for (const g of [gasto(9001, '2026-12-20', 10000000), gasto(9002, '2026-12-23', 10000000), gasto(9003, '2026-12-23', 200000)]) bd.prepare("INSERT INTO pos (id, caja, documento, tipo, nat, fecha, tercero, valor, asesor, detalle, factura, referencia, tasa, bolivares, comision, linea, huella) VALUES (?,51,?,'GV','C',?,'X',9091,'IT','GASTO','',?,1100,?,NULL,'','x')").run(g.id, g.documento, g.fecha, g.documento, g.bs);
+  bd.exec("UPDATE ajustes SET valor=valor+1 WHERE clave='version'");
   const enBanco = async () => (await cajasDe())[51], c0 = await enBanco(), total = (c) => c.saldo_bs + c.sin_anotar, pone = (documento, comision, quien = ke) => api('comisiones', quien, { lista: [{ documento, comision }] });
   ok((await pone('GV 9002', 300, '')).e === 401 && (await pone('GV 9002', '')).e === 400 && (await pone('GV 9002', -1)).e === 400 && (await pone('GV 9002', 90000)).e === 400 && (await pone('GV 7777777', 1)).e === 404, 'una comisión sin sentido no se guarda');
   await pone('GV 9002', 300); await pone('GV 9002', 300);
@@ -431,7 +432,7 @@ try {
   await escribe('GV 9002', { bolivares: 100000, comision: 0 }); ok((await g9(9002)).comision === 0, 'una comisión en cero se respeta');
   const c2 = await enBanco(); await escribe('GV 9001', { bolivares: 50000, comision: 300 });
   ok(total(await enBanco()) === total(c2), 'corregir los bolívares de antes del cierre no cambia lo que hay hoy');
-  bd.exec("DELETE FROM notas WHERE documento LIKE 'GV 900_'; DELETE FROM pos WHERE documento LIKE 'GV 900_'");
+  bd.exec("DELETE FROM notas WHERE documento LIKE 'GV 900_'; DELETE FROM pos WHERE documento LIKE 'GV 900_'; UPDATE ajustes SET valor=valor+1 WHERE clave='version'");
   const lista = (await busca('IT6780')).split(','), viejos = (await busca('it 4000')).split(',');
   ok(lista.join() === 'RC 5805' && viejos.join() === 'RCBS 901' && await busca('4000') === 'RCBS 901' && await busca('IT400') === '' && (await busca('IT 8001')).split(',').sort().join() === 'RCBS 5001,RCBS 5003', 'por el número de factura salen todos sus pagos, de cualquier mes');
   // Tocar un dato y cambiarlo: solo cambia ese, y lo demás queda igual.
@@ -469,6 +470,16 @@ try {
     ok(hoyVe(Date.parse('2026-12-29T03:30Z')) === '2026-12-28' && hoyVe(Date.parse('2026-12-29T04:30Z')) === '2026-12-29', 'a las 12:30 de la madrugada ya es el día nuevo en Venezuela');
     const mes = async (m = '2026-12') => api('datos?mes=' + m, jp), hist = async (c) => (await api('historial?clave=' + encodeURIComponent(c), ke)).lista;
     const caja51 = async () => (await mes()).cajas.find((c) => c.id === 51).saldo_bs, s0 = await caja51();
+
+    // El mes guardado en memoria nunca se queda atrás, y cada quien recibe su propio nombre.
+    {
+      const [a, b] = [await mes(), await api('datos?mes=2026-12', ke)], doc = (d) => d.pos.find((y) => y.documento === 'RCBS 4127').nota, igual = (d) => JSON.stringify([d.pos, d.cajas, d.anotados, d.cierres]);
+      ok(a.yo.nombre === 'Juan Pablo' && a.yo.invita && b.yo.nombre === 'Kelwin' && !b.yo.invita && igual(a) === igual(b), 'el mes ya calculado sirve para todos sin mezclar quién es quién');
+      const antes = doc(a); await api('editar', ke, { documento: 'RCBS 4127', cambios: { nota: 'recién puesto' } });
+      const luego = doc(await mes()); await api('editar', ke, { documento: 'RCBS 4127', cambios: { nota: antes } });
+      ok(luego === 'recién puesto' && doc(await mes()) === antes, 'un cambio se ve enseguida, no sale lo guardado');
+      ok((await Promise.all(Array.from({ length: 24 }, (_, i) => api('datos?mes=2026-' + String(i % 12 + 1).padStart(2, '0'), ke)))).every((r) => r.ok !== false && r.e === 200), '24 consultas a la vez responden todas');
+    }
 
     // Historial: qué decía antes y quién lo cambió.
     const x0 = (await mes()).pos.find((y) => y.documento === 'RCBS 4127'), n0 = (await hist('RCBS 4127')).length;

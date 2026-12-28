@@ -76,6 +76,7 @@ const borrar = (env, principal) => env.DB.batch([
   env.DB.prepare('DELETE FROM cruces WHERE principal=?').bind(principal),
   // Un cliente sin ningún cruce vigente deja de tener chat conocido.
   env.DB.prepare('DELETE FROM clientes WHERE NOT EXISTS (SELECT 1 FROM cruces x JOIN pos p ON p.documento=x.documento WHERE p.tercero=clientes.tercero AND x.conv_id=clientes.conv_id)'),
+  env.DB.prepare("UPDATE ajustes SET valor=valor+1 WHERE clave='version'"),
 ]);
 
 export async function descruzar(env, u, b) {

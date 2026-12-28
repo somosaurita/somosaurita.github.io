@@ -126,6 +126,14 @@ async function revisar(env, b, editando) {
   return { tipo: b.tipo, sentido, fecha: b.fecha, caja: caja.id, destino: destino && destino.id, moneda: b.moneda, monto, tasa, tasa_tipo: enDolares ? '' : b.tasa_tipo || '', comision, dolares: Math.round(monto / tasa), ...c, nota: texto(b.nota, 500) };
 }
 
+// Calcular un mes ocupa la base casi medio segundo, y ella atiende de una en una. Mientras la versión no cambie, vale lo ya calculado.
+const MESES = new Map();
+function guardarMes(mes, v, d) {
+  MESES.delete(mes); MESES.set(mes, { v, d });
+  if (MESES.size > 6) MESES.delete(MESES.keys().next().value);
+  return d;
+}
+
 const RUTAS = {
   'GET datos': async (env, u, p) => {
     const mes = p.get('mes');
@@ -133,6 +141,8 @@ const RUTAS = {
     const aj = Object.fromEntries((await env.DB.prepare('SELECT * FROM ajustes').all()).results.map((x) => [x.clave, x.valor]));
     const comun = { v: aj.version, revisado: aj.revisado, ahora: Date.now() };
     if (p.get('v') === String(aj.version)) return { ...comun, igual: true };
+    const yo = { nombre: u.nombre, invita: !!u.invita, aviso: u.aviso === 1 }, hecho = MESES.get(mes);
+    if (hecho?.v === aj.version) return { ...comun, yo, ...hecho.d };
     const [pos, anotados, cajas, cuadres, cierres, cuadradas, ultimo] = await env.DB.batch([
       // saldo y saldo_bs: cómo quedó la caja después de cada movimiento, como en la hoja.
       // Se va del saldo de hoy hacia atrás, para leer solo desde el mes pedido.
@@ -156,8 +166,8 @@ const RUTAS = {
       env.DB.prepare('SELECT cuando, por, mal FROM cuadradas ORDER BY cuando DESC LIMIT 1'),
       env.DB.prepare("SELECT MAX(fecha) fecha FROM pos WHERE tipo<>'TRC' AND valor<>0"),
     ]);
-    return { ...comun, yo: { nombre: u.nombre, invita: !!u.invita, aviso: u.aviso === 1 }, pos: pos.results, anotados: anotados.results, cajas: cajas.results, cuadres: cuadres.results,
-      cierres: cierres.results, cuadrada: cuadradas.results[0] || null, ultimo: ultimo.results[0]?.fecha || '' };
+    return { ...comun, yo, ...guardarMes(mes, aj.version, { pos: pos.results, anotados: anotados.results, cajas: cajas.results, cuadres: cuadres.results,
+      cierres: cierres.results, cuadrada: cuadradas.results[0] || null, ultimo: ultimo.results[0]?.fecha || '' }) };
   },
 
   'POST nota': async (env, u, p, b) => { await ponerNota(env, u, b); return { ok: true }; },
@@ -383,11 +393,17 @@ export default {
       'access-control-allow-methods': 'GET,POST', 'access-control-max-age': '86400', 'cache-control': 'no-store',
     };
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
-    try {
-      return Response.json(await atender(req, env), { headers });
-    } catch (e) {
-      if (!(e instanceof Falla)) console.error(e.stack);
-      return Response.json({ error: e instanceof Falla ? e.message : 'Algo falló. Intenta de nuevo.' }, { status: e.estado || 500, headers });
+    // La base a veces se ocupa y rechaza una lectura: se repite sola. Lo que guarda algo nunca se repite.
+    for (let vez = 0; ; vez++) {
+      try {
+        return Response.json(await atender(req, env), { headers });
+      } catch (e) {
+        if (e instanceof Falla) return Response.json({ error: e.message }, { status: e.estado, headers });
+        console.error(e.stack);
+        if (req.method === 'GET' && vez < 3) { await new Promise((r) => setTimeout(r, 250 * 2 ** vez + Math.random() * 200)); continue; }
+        const causa = /^D1_\w+: [^\n]{0,90}/.exec(e.message)?.[0];
+        return Response.json({ error: 'Algo falló. Intenta de nuevo.', causa }, { status: 500, headers });
+      }
     }
   },
 };
