@@ -926,6 +926,18 @@ try {
       const cp = (await api(delJefe, 'GET', 'conversaciones?tipo=instagram&muchas=1')).j.find((c) => c.ultimo_texto === 'Buen día, le escribe Ana');
       ok(await total() === n0 + 1 && (await api(delJefe, 'GET', 'conversacion?id=' + cp.id)).j.respuesta === 1800000, 'y la persona cuenta desde el primer mensaje del cliente');
     }
+    // El saludo automático de WhatsApp no cuenta como respuesta.
+    {
+      const seg = Math.floor(Date.now() / 1000) - 300, tel = '584149990001@s.whatsapp.net';
+      const wsp = (id, body, mas, fromMe) => { const t = JSON.stringify({ event: 'message.any', session: numeros[1], payload: { id, from: fromMe ? '' : tel, to: fromMe ? tel : '', fromMe, timestamp: seg + mas, body } }); return entra('whatsapp', t, { 'x-webhook-hmac': firmar(alta.hmac.key, t, 'sha512') }); };
+      const chat = async () => (await api(delJefe, 'GET', 'conversaciones?tipo=whatsapp&buscar=4149990001')).j[0];
+      await wsp('sal1', 'Hola, quiero precios', 0, false); await wsp('sal2', '¡Hola! 👋 Gracias por contactar a Prueba', 3, true);
+      const c1 = await chat();
+      ok(c1.espera === seg * 1000 && c1.sin_leer === 1, 'quien solo recibió el saludo automático sigue por responder');
+      await wsp('sal3', 'Buenas, ya le paso la lista', 200, true);
+      const c2 = await chat();
+      ok(c2.espera === 0 && c2.sin_leer === 0, 'y sale cuando le escribe una persona');
+    }
     // Quien comentó y solo recibió el mensaje automático.
     {
     const H = Date.now() - 600000, SOLO = "Estás respondiendo el comentario de un usuario en una publicación", GRACIAS = '¡Hola Ana! 👋 Gracias por comentar, qué bueno';

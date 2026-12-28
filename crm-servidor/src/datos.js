@@ -35,17 +35,19 @@ export async function guardarMensaje(env, canal, m) {
   if (r.meta.changes) {
     const antes = !m.entrante && !m.autor ? (await env.DB.prepare('SELECT MAX(fecha) AS f FROM mensajes WHERE conv_id=? AND entrante=1 AND fecha<=?').bind(conv.id, fecha).first()).f : null;
     const persona = !m.entrante && !automatico(canal.tipo, m, antes ? fecha - antes : Infinity) ? 1 : 0;
+    // Con solo el saludo de WhatsApp el cliente sigue esperando: queda en «Por responder» y sin leer. Orden de Juan Pablo, 28-dic-2026.
+    const saludo = canal.tipo === 'whatsapp' && !m.entrante && !persona ? 1 : 0;
     // Queda cuánto esperó el cliente por una persona. Si ya le había contestado un automático, escribirle después de 7 días es retomarlo, no responderle.
     if (persona) await env.DB.prepare(`INSERT INTO respuestas (conv_id, fecha, tardo) SELECT id, ?1, ?1-falta FROM conversaciones WHERE id=?2 AND falta>0 AND falta<?1 AND (espera>0 OR ?1-falta<=${7 * 86400000})`).bind(fecha, conv.id).run();
     const resumen = (m.texto || queEs(m.adjunto)).slice(0, 140);
     await env.DB.prepare(`UPDATE conversaciones SET
         ultimo_texto = CASE WHEN ?1 >= ultimo THEN ?2 ELSE ultimo_texto END, ultimo = MAX(ultimo, ?1),
-        sin_leer = CASE WHEN ?3 = 1 THEN sin_leer + 1 ELSE 0 END, creado = CASE WHEN creado < 1100000000000 THEN ?1 ELSE creado END,
+        sin_leer = CASE WHEN ?3 = 1 THEN sin_leer + 1 WHEN ?9 = 1 THEN sin_leer ELSE 0 END, creado = CASE WHEN creado < 1100000000000 THEN ?1 ELSE creado END,
         respuesta = CASE WHEN ?8 = 1 AND respuesta = 0 AND falta > 0 THEN MAX(1, ?1 - falta) ELSE respuesta END,
         falta = CASE WHEN ?8 = 1 THEN 0 WHEN ?3 = 1 AND falta = 0 THEN ?1 ELSE falta END,
-        espera = CASE WHEN ?3 = 0 THEN 0 WHEN espera = 0 THEN ?1 ELSE espera END,
+        espera = CASE WHEN ?9 = 1 THEN espera WHEN ?3 = 0 THEN 0 WHEN espera = 0 THEN ?1 ELSE espera END,
         nombre = CASE WHEN nombre = '' THEN ?4 ELSE nombre END, telefono = CASE WHEN telefono = '' THEN ?7 ELSE telefono END, cambio = ?5 WHERE id = ?6`)
-      .bind(fecha, resumen, m.entrante ? 1 : 0, m.nombre || '', ahora, conv.id, m.telefono || '', persona).run();
+      .bind(fecha, resumen, m.entrante ? 1 : 0, m.nombre || '', ahora, conv.id, m.telefono || '', persona, saludo).run();
   } else if (canal.tipo === 'whatsapp' && (m.texto || (m.adjunto && !m.adjunto.startsWith('nota:')))) {
     // Era un mensaje que no se podía abrir y el teléfono por fin lo entregó.
     const x = await env.DB.prepare("UPDATE mensajes SET texto=?, adjunto=? WHERE conv_id=? AND ext_id=? AND adjunto LIKE 'nota:%'").bind(m.texto || '', m.adjunto || '', conv.id, m.id).run();
@@ -69,9 +71,11 @@ export async function guardarHistoria(env, canal, lista) {
   const ahora = Date.now(), chats = new Map();
   for (const m of [...lista].sort((a, b) => a.fecha - b.fecha)) {
     const c = chats.get(m.contacto) || { contacto: m.contacto, nombre: '', creado: m.fecha, espera: 0, sinLeer: 0 };
+    const saludo = canal.tipo === 'whatsapp' && automatico('whatsapp', m, c.tras ? m.fecha - c.tras : Infinity);
+    if (m.entrante) c.tras = m.fecha;
     chats.set(m.contacto, Object.assign(c, {
       nombre: c.nombre || m.nombre || '', telefono: m.telefono || '', ultimo: m.fecha, texto: (m.texto || queEs(m.adjunto)).slice(0, 140),
-      espera: m.entrante ? c.espera || m.fecha : 0, sinLeer: m.entrante ? c.sinLeer + 1 : 0,
+      espera: m.entrante ? c.espera || m.fecha : saludo ? c.espera : 0, sinLeer: m.entrante ? c.sinLeer + 1 : saludo ? c.sinLeer : 0,
     }));
   }
   for (const c of chats.values()) if (c.ultimo < ahora - 7 * 86400000) c.espera = c.sinLeer = 0;
