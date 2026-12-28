@@ -25,10 +25,13 @@ async function pendientes(env, primera, avanzaron, cupo) {
   if (primera) {
     const [nuevos, repaso] = await env.DB.batch([
       env.DB.prepare(`SELECT tipo, ${NUMERO} numero FROM pos WHERE fecha>=? AND tipo IN (${Object.keys(TIPOS).map((t) => `'${t}'`)}) AND documento NOT IN (SELECT documento FROM api WHERE crudo IS NOT NULL OR visto>${Date.now() - HORA / 6}) GROUP BY documento ORDER BY fecha DESC, numero DESC LIMIT ?`).bind(DESDE, Math.min(cupo, 150)),
-      // Lo reciente se vuelve a leer: a veces lo corrigen o lo anulan después.
-      env.DB.prepare('SELECT tipo, numero FROM api WHERE (fecha>=? OR crudo IS NULL) AND faltas<3 AND (visto<? OR (crudo IS NULL AND visto<?)) ORDER BY crudo IS NOT NULL, visto LIMIT 8').bind(dia(5), Date.now() - 2 * HORA, Date.now() - HORA / 6),
+      // Lo reciente se vuelve a leer: a veces lo corrigen o lo anulan después. Lo de hoy, en cada vuelta; lo de los últimos 5 días, cada 2 horas.
+      env.DB.prepare('SELECT tipo, numero FROM api WHERE (fecha>=?1 OR crudo IS NULL) AND faltas<3 AND (visto<?2 OR ((crudo IS NULL OR fecha>=?4) AND visto<?3)) ORDER BY crudo IS NOT NULL, fecha>=?4 DESC, visto LIMIT 30').bind(dia(5), Date.now() - 2 * HORA, Date.now() - HORA / 8, dia(0)),
     ]);
     for (const x of [...nuevos.results, ...repaso.results]) lista.push([TIPOS[x.tipo], x.numero]);
+    // Un número que se guardó tarde queda como hueco por debajo del último: se vuelve a pedir hasta que aparezca.
+    const hay = new Set((await env.DB.prepare(`SELECT DISTINCT documento FROM (SELECT documento, tipo, ${NUMERO} n FROM pos UNION ALL SELECT documento, tipo, numero FROM api) x WHERE n > (SELECT value FROM json_each(?1) WHERE key=x.tipo) - 15`).bind(JSON.stringify(tope)).all()).results.map((x) => x.documento));
+    for (let i = 1; i < 15; i++) for (const [tipo, id] of Object.entries(TIPOS)) if (tope[tipo] > i && !hay.has(tipo + ' ' + (tope[tipo] - i))) lista.push([id, tope[tipo] - i]);
   }
   return lista.slice(0, Math.max(0, cupo));
 }
@@ -45,7 +48,7 @@ export async function leido(env, req, b, alCambiar) {
     const doc = tipo + ' ' + n;
     if (d.no) { pasos.push(env.DB.prepare('UPDATE api SET faltas=faltas+1, visto=? WHERE documento=?').bind(ahora, doc)); continue; }
     // POS Gold respondió otra cosa: queda anotado, sin tocar lo que ya se sabía.
-    if (typeof d.error === 'string') { pasos.push(env.DB.prepare('UPDATE api SET motivo=?, visto=? WHERE documento=?').bind(d.error.slice(0, 300), ahora, doc)); continue; }
+    if (typeof d.error === 'string') { console.warn(doc + ': ' + d.error.slice(0, 120)); pasos.push(env.DB.prepare('UPDATE api SET motivo=?, visto=? WHERE documento=?').bind(d.error.slice(0, 300), ahora, doc)); continue; }
     if (typeof d.pdf !== 'string') continue;
     const x = await documento(d.pdf).catch(() => null), bien = x && (x.anulado || x.numero === n);
     if (!bien) console.warn('No se entendió ' + doc);

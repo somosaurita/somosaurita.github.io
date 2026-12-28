@@ -275,6 +275,13 @@ try {
   await lee([hoja(117, 5806, '20/Dec/2026', 'SEIS', USDT, '43', '20/12/2026 GR  PAGO SEIS IT 7233    $43')]);
   y4 = await ver();
   ok(y4.r.pos.filter((x) => x.documento === 'RC 5806').length === 1 && y4.doc('RC 5806').valor === 4300, 'un recibo leído queda una sola vez');
+  // Lo de hoy se relee en cada vuelta, para que una corrección o una anulación se vea enseguida.
+  const hoyCol = new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10), ayerCol = new Date(Date.now() - 29 * 3600000).toISOString().slice(0, 10), hace = Date.now() - 10 * 60000;
+  sql(`UPDATE api SET fecha='${hoyCol}', visto=${hace} WHERE documento='RC 5806'`); sql(`UPDATE api SET fecha='${ayerCol}', visto=${hace} WHERE documento='RCBS 4129'`);
+  pide = (await lee([])).pedir.map(String);
+  const huecos = [[117, 'RC'], [138, 'RCBS'], [156, 'RCEBC']].flatMap(([id, tipo]) => { const l = bd.prepare("SELECT DISTINCT CAST(substr(documento, instr(documento, ' ') + 1) AS INTEGER) n FROM (SELECT documento FROM pos WHERE tipo=?1 UNION SELECT documento FROM api WHERE tipo=?1)").all(tipo).map((x) => x.n), m = Math.max(...l); return [1, 2, 3, 4].map((k) => m - k).filter((n) => !l.includes(n)).map((n) => id + ',' + n); });
+  ok(huecos.length > 0 && huecos.every((x) => pide.includes(x)), 'vuelve a pedir los números que se saltaron');
+  ok(pide.includes('117,5806') && !pide.includes('138,4129'), 'vuelve a leer lo de hoy en cada vuelta y lo de ayer cada dos horas');
   /* ---------- el pago y su chat ---------- */
   crmBd.exec(`INSERT INTO canales (id, marca, tipo, nombre, ext_id, datos, creado) VALUES (1,'italiana','whatsapp','Raúl','w1','{}',1), (2,'aura','instagram','AURA','i1','{}',1), (3,'aura','whatsapp','Apagado','w2','{}',1);
     UPDATE canales SET activo=0 WHERE id=3;`);
