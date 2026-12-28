@@ -96,7 +96,12 @@
   });
 
   /* ---------- datos ---------- */
-  var turno = 0;
+  var turno = 0, avisado = false;
+  $('b-aviso').addEventListener('click', async function () {
+    this.disabled = true; $('e-aviso').textContent = '';
+    try { await C.pedir('enterado', {}); datos.yo.aviso = false; $('d-aviso').close(); } catch (e) { $('e-aviso').textContent = e.message; }
+    this.disabled = false;
+  });
   async function traer(todo) {
     // Mientras alguien escribe, la lista no se mueve; se pone al día al terminar.
     if (editor) { if (todo) sucio = true; return; }
@@ -110,6 +115,8 @@
       if (r.igual) datos.revisado = r.revisado;
       else { datos = r; preparar(); pintar(); }
       if (alAbrir) { alAbrir(); alAbrir = null; }
+      // Sale al abrir, hasta que toque «Entendido».
+      if (datos.yo.aviso && !avisado && !document.querySelector('dialog[open]')) { avisado = true; $('d-aviso').showModal(); }
     } catch (e) {
       if (mio !== turno) return;
       if (e.estado === 401) { localStorage.removeItem(C.LLAVE); datos = null; return abrir(); }
@@ -986,6 +993,7 @@
       var yo = datos.yo.nombre;
       $('personas').replaceChildren.apply($('personas'), a.personas.map(function (p) {
         var li = el('li', p.nombre);
+        if (p.aviso) li.append(el('span', p.aviso === 1 ? 'Aviso del Excel sin leer' : 'Leyó el aviso del Excel', 'suave'));
         if (!datos.yo.invita) li.append(el('span', p.via === 'hub' ? 'Clave de Somos Aurita' : p.lista ? 'Clave propia' : 'Falta crear su clave', 'suave'));
         else if (p.nombre !== yo) {
           var b = el('button', p.via === 'hub' ? 'Enlace para entrar' : p.lista ? 'Cambiar clave' : 'Invitar', 'plano');

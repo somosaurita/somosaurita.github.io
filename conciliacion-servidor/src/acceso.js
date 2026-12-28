@@ -103,7 +103,7 @@ export async function aceptar(env, b) {
 
 export async function quien(env, req) {
   const llave = (req.headers.get('authorization') || '').replace(/^Bearer /, '');
-  const u = llave && await env.DB.prepare('SELECT p.usuario, p.nombre, p.invita, s.creado FROM sesiones s JOIN personas p ON p.usuario=s.usuario WHERE s.llave=? AND s.creado>?')
+  const u = llave && await env.DB.prepare('SELECT p.usuario, p.nombre, p.invita, p.aviso, s.creado FROM sesiones s JOIN personas p ON p.usuario=s.usuario WHERE s.llave=? AND s.creado>?')
     .bind(await sha256(llave), Date.now() - DURA).first();
   exigir(u, 401, 'Entra de nuevo.');
   if (Date.now() - u.creado > DIA) await env.DB.prepare('UPDATE sesiones SET creado=? WHERE llave=?').bind(Date.now(), await sha256(llave)).run();

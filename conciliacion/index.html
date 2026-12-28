@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <title>Conciliación · Somos Aurita</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="conciliacion.css?v=2133">
+<link rel="stylesheet" href="conciliacion.css?v=2134">
 </head>
 <body>
 
@@ -170,6 +170,16 @@
   <div id="q-revisar"></div>
 </dialog>
 
+<dialog id="d-aviso" aria-labelledby="t-aviso">
+  <h2 id="t-aviso">Pasamos del Excel a la plataforma</h2>
+  <ol>
+    <li><strong>Estos dos días</strong>Trabajen en la plataforma. Miren el Excel solo al cierre, para comparar.</li>
+    <li><strong>Si los dos cierres dan iguales</strong>El Excel queda guardado, sin usarlo y sin borrarlo.</li>
+  </ol>
+  <p id="e-aviso" class="error" role="alert"></p>
+  <button type="button" id="b-aviso" class="principal">Entendido</button>
+</dialog>
+
 <dialog id="d-ajustes" aria-labelledby="t-ajustes">
   <div class="fila"><h2 id="t-ajustes">Ajustes</h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
   <h3>Lectura de POS Gold</h3>
@@ -193,6 +203,6 @@
 <script src="acceso.js?v=2112"></script>
 <script src="cuadrar.js?v=2124" data-posgold="https://comercializadoracc.goldpos.com.co"></script>
 <script src="pegar.js?v=2131"></script>
-<script src="conciliacion.js?v=2133"></script>
+<script src="conciliacion.js?v=2134"></script>
 </body>
 </html>

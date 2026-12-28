@@ -145,7 +145,7 @@ const RUTAS = {
       env.DB.prepare(`SELECT c.id, c.nombre, c.bolivares, ${SALDO} saldo, CASE WHEN c.bolivares=1 AND c.ajuste_bs IS NOT NULL THEN c.ajuste_bs + ${SUMA_BS} - (${SIN_ANOTAR}) END saldo_bs, c.bs_auto, ${SIN_ANOTAR} sin_anotar FROM cajas c ORDER BY c.orden, c.id`),
       env.DB.prepare('SELECT caja, fecha, sistema, contado, por, MAX(cuando) cuando FROM cuadres GROUP BY caja'),
     ]);
-    return { ...comun, yo: { nombre: u.nombre, invita: !!u.invita }, pos: pos.results, anotados: anotados.results, cajas: cajas.results, cuadres: cuadres.results };
+    return { ...comun, yo: { nombre: u.nombre, invita: !!u.invita, aviso: u.aviso === 1 }, pos: pos.results, anotados: anotados.results, cajas: cajas.results, cuadres: cuadres.results };
   },
 
   'POST nota': async (env, u, p, b) => { await ponerNota(env, u, b); return { ok: true }; },
@@ -265,9 +265,10 @@ const RUTAS = {
   'POST cruzar': async (env, u, p, b) => { const r = await cruces.cruzar(env, u, b); await subir(env).run(); return r; },
   'POST descruzar': async (env, u, p, b) => { const r = await cruces.descruzar(env, u, b); await subir(env).run(); return r; },
 
+  'POST enterado': async (env, u) => { await env.DB.prepare('UPDATE personas SET aviso=? WHERE usuario=? AND aviso=1').bind(Date.now(), u.usuario).run(); return { ok: true }; },
   'GET ajustes': async (env) => {
     const [personas, nube] = await env.DB.batch([
-      env.DB.prepare('SELECT usuario, nombre, via, clave IS NOT NULL lista FROM personas'),
+      env.DB.prepare('SELECT usuario, nombre, via, clave IS NOT NULL lista, aviso FROM personas'),
       env.DB.prepare("SELECT ultimo FROM conectores WHERE via='nube'"),
     ]);
     return { personas: personas.results, nube: nube.results[0]?.ultimo || null };

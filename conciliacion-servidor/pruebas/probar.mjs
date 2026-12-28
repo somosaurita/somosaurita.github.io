@@ -463,9 +463,16 @@ try {
     await ed({ id, cambios: { monto: 26000, tasa: 1115, comision: 78, fecha: g.fecha } }); const u = await ed({ id, cambios: { referencia: '4218' } });
     ok(u.unido === 'GV 1600' && !(await a1()) && total(await enBanco()) === s0, 'al corregir la referencia se une con POS Gold y no se cuenta doble');
   }
+  {
+    const ve = async (l) => (await api('datos?mes=2026-12', l)).yo.aviso;
+    ok(await ve(ke) === true && await ve(mi.llave) === true && await ve(jp) === false, 'el aviso del Excel le sale a Kelwin y a Miller, no a Juan Pablo');
+    if (!dejar) await api('enterado', ke, {});
+    const p = Object.fromEntries((await api('ajustes', jp)).personas.map((x) => [x.usuario, x.aviso]));
+    ok(dejar || (await ve(ke) === false && await ve(mi.llave) === true && p.kelwin > 1 && p.miller === 1 && p.gabriela === 1 && p.juanpablo === 0), 'al tocar «Entendido» no le vuelve a salir, y solo a esa persona');
+  }
   await api('salir', ke, {});
   ok((await api('datos?mes=2026-12', ke)).e === 401, 'salir cierra la sesión');
-  if (dejar) writeFileSync(aqui + 'pruebas/llave.txt', jp);
+  if (dejar) writeFileSync(aqui + 'pruebas/llave.txt', process.env.COMO === 'miller' ? mi.llave : jp);
 } catch (e) { console.error(e); fallas++; }
 console.log(`${hechas - fallas} de ${hechas} bien`);
 if (dejar) console.log('Servidor encendido en ' + S); else fin(fallas ? 1 : 0);
