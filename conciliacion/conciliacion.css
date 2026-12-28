@@ -1,4 +1,4 @@
-:root{--ceniza:#efe7da;--tinta:#1c1a18;--suave:#57514a;--papel:#fffdf9;--linea:rgba(28,26,24,.14);--entra:#1c1a18;--sale:#1c1a18}
+:root{--lapiz:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z'/%3E%3C/svg%3E");--ceniza:#efe7da;--tinta:#1c1a18;--suave:#57514a;--papel:#fffdf9;--linea:rgba(28,26,24,.14);--entra:#1c1a18;--sale:#1c1a18}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html{color-scheme:light}
@@ -99,12 +99,15 @@ button:disabled{opacity:.55;cursor:default}
 #lista .abrir:focus-visible::after{outline:2px solid var(--tinta);outline-offset:-3px}
 /* Cada dato que se puede cambiar es un botón que se ve al acercarse. */
 .dato{position:relative;z-index:1;min-height:0;margin:-3px -7px;padding:3px 7px;border-radius:8px;font:inherit;color:inherit;text-align:inherit;white-space:inherit;transition:background .15s,box-shadow .15s}
-.dato:not(.falta){background:rgba(233,224,210,.45)}
-.mov:hover .dato{background:rgba(233,224,210,.75)}
 /* Los que abren opciones llevan su flecha, siempre a la vista. */
-.dato.flecha:not(.falta),.dato.flecha.pide{padding-right:23px;background:#efe7da;opacity:1}
-.dato.flecha:not(.falta)::after,.dato.flecha.pide::after{content:"";position:absolute;right:9px;top:50%;width:6px;height:6px;margin-top:-5px;border:solid var(--tinta);border-width:0 1.8px 1.8px 0;transform:rotate(45deg)}
-.dato:hover,.dato.abierto{background:#e9e0d2!important;box-shadow:0 0 0 1.5px var(--tinta)}
+.dato.flecha:not(.falta){padding-right:23px;background:#efe7da}
+.dato.flecha:not(.falta)::after{content:"";position:absolute;right:9px;top:50%;width:6px;height:6px;margin-top:-5px;border:solid var(--tinta);border-width:0 1.8px 1.8px 0;transform:rotate(45deg)}
+.dato:hover,.dato.abierto{background:#e9e0d2}
+/* El monto y la observación llevan un lápiz al acercarse; con el dedo se ve siempre. */
+.dato[data-campo=monto]::before,.dato[data-campo=nota]:not(.falta)::after{content:"";position:absolute;top:50%;width:14px;height:14px;margin-top:-7px;opacity:0;background:var(--tinta);-webkit-mask:var(--lapiz) center/contain no-repeat;mask:var(--lapiz) center/contain no-repeat;transition:opacity .15s}
+.dato[data-campo=monto]::before{left:-13px}
+.dato[data-campo=nota]::after{right:-13px}
+.mov:hover .dato::before,.mov:hover .dato[data-campo=nota]::after,.dato:focus-visible::before,.dato:focus-visible::after{opacity:.6}
 .dato.guardando{opacity:.5}
 .dato.falta{opacity:0;color:var(--suave);font-weight:600}
 .mov:hover .falta,.mov:focus-within .falta{opacity:1}
@@ -113,8 +116,48 @@ button:disabled{opacity:.55;cursor:default}
 .cuanto small+small{margin-top:3px}
 .editor{position:absolute;z-index:30;display:grid;gap:8px;width:290px;padding:12px;border-radius:16px;background:var(--papel);box-shadow:0 0 0 1px var(--linea),0 16px 44px rgba(28,26,24,.28)}
 .editor .rotulo{font-size:12.5px;font-weight:700}
-.editor small{color:var(--suave);font-size:12.5px}
-.editor.cifra input{font-size:18px;font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+.marcada,#lista .marcada .mov:hover{background:#fbf1e8}
+.panel{position:fixed;z-index:30;top:12px;right:12px;bottom:12px;display:flex;flex-direction:column;gap:20px;width:min(410px,calc(100vw - 24px));padding:22px;border-radius:24px;background:var(--papel);box-shadow:0 0 0 1px var(--linea),0 20px 60px rgba(28,26,24,.28);overflow-y:auto;overscroll-behavior:contain;caret-color:#b8602f;animation:panel .28s cubic-bezier(.22,1,.36,1)}
+@keyframes panel{from{transform:translateX(36px);opacity:0}}
+.panel ::selection{background:#f3cbb0;color:var(--tinta)}
+.panel header{display:flex;align-items:flex-start;gap:12px}
+.panel header div{flex:1;min-width:0}
+.panel h2{overflow-wrap:anywhere;line-height:1.25}
+.panel header p{margin-top:3px;font-size:12.5px}
+.panel .cerrar{flex:none;width:44px;min-height:44px;margin:-10px -10px 0 0;padding:0;border-radius:50%}
+.panel .cerrar:hover,.panel footer button:not(.principal):hover{background:var(--ceniza)}
+.panel label{margin:0;font-size:inherit;font-weight:inherit;min-width:0}
+.panel label>span,.panel .rotulo,.panel .cuenta div>span{display:block;margin-bottom:5px;color:var(--suave);font-size:12.5px;font-weight:600}
+.panel input,.panel textarea{min-height:46px;padding:10px 14px;border:1.5px solid transparent;border-radius:12px;background:#f8f2e9;font-size:15px}
+.panel textarea{display:block;resize:none;overflow:hidden}
+.panel ::placeholder{color:#6d655c;opacity:1}
+.panel input:hover,.panel textarea:hover{border-color:#cdbfa9}
+.panel input:focus,.panel textarea:focus{border-color:var(--tinta);background:#fff;outline:0}
+.panel .cuenta{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:end;gap:14px 12px;padding:16px 18px 18px;border-radius:18px;background:#f8f2e9}
+.panel .cuenta input{height:46px;background:#fff;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+.panel .grande{grid-column:1/-1}
+.panel .cuenta .grande input{height:60px;font-size:28px;letter-spacing:-.02em}
+.panel .cuenta i{padding-bottom:10px;color:var(--suave);font-size:18px;font-style:normal}
+.panel .cuenta b{display:flex;align-items:center;min-height:46px;font-size:20px}
+.panel .fija{display:block}
+.panel .fija b{min-height:0;font-size:26px;letter-spacing:-.02em}
+.panel .fija span{color:var(--suave);font-size:12.5px}
+.seg{display:flex;gap:4px;padding:4px;border-radius:14px;background:#f8f2e9}
+.seg button{flex:1 1 auto;min-height:44px;padding:0 10px;border-radius:11px;font-weight:600;font-size:13.5px;white-space:nowrap}
+.seg button:hover{background:#efe5d6}
+.seg [aria-pressed=true],.seg [aria-pressed=true]:hover{background:var(--tinta);color:#fff}
+.grupo .seg+input{margin-top:8px;font-weight:700;font-variant-numeric:tabular-nums}
+.panel .textos{display:grid;grid-template-columns:1fr 1fr;gap:14px 12px}
+.panel footer{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
+.panel footer p{flex:1 1 100%;margin-bottom:4px;font-weight:600}
+.panel footer p:empty{display:none}
+.panel footer .error{color:#8a3a12}
+.panel footer button{min-height:48px}
+.panel footer .principal{flex:1}
+.cuadra::before{content:"";display:inline-block;box-sizing:border-box;margin-right:10px}
+.cuadra.si::before{width:7px;height:12px;border:solid var(--tinta);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.cuadra.no{color:#8a3a12}
+.cuadra.no::before{content:"!";width:20px;height:20px;border:2px solid;border-radius:50%;font-size:12px;line-height:16px;font-weight:800;text-align:center}
 .menu{display:grid;gap:2px}
 .menu button{min-height:38px;padding:0 12px;text-align:left;font-weight:600}
 .menu button:hover,.menu button:focus-visible{background:#f3ebdf;outline-offset:-2px}
@@ -238,14 +281,22 @@ li{margin:4px 0}
   .borrador{grid-template-columns:repeat(8,minmax(0,1fr))}
   .borrador .resto{grid-column:span 5}
 }
-@media(hover:none){.dato.falta{opacity:1}}
-/* En el celular se tocan el monto y los que tienen flecha; lo demás se cambia en la ficha del movimiento. */
+@media(hover:none){.dato.falta{opacity:1}#lista .dato::before,#lista .dato[data-campo=nota]:not(.falta)::after{opacity:.45}}
+/* Con el panel abierto, el aviso va arriba: abajo taparía «Guardar». */
+@media(max-width:1300px){body:has(.panel) #aviso-corto{top:14px;bottom:auto}}
+/* En el celular el panel sube desde abajo y trae todo lo que se puede cambiar. */
 @media(max-width:760px){
-  .dato:not(.flecha,[data-campo=monto]){pointer-events:none;background:none!important}
-  .dato.falta:not(.pide),.dato.falta+i,i:has(+.falta){display:none}
-  .numeros .dato.flecha,.cuanto .dato.flecha{min-height:36px;margin:2px 0}
+  .dato:not(.flecha,[data-campo=monto],[data-campo=nota],[data-campo=comision]){pointer-events:none}
+  .dato.falta:not(.pide,[data-campo=nota]),.dato.falta:not([data-campo=nota])+i,i:has(+.falta:not([data-campo=nota])){display:none}
+  #lista .dato::before,#lista .dato[data-campo=nota]:not(.falta)::after{opacity:.45}
+  .numeros .dato.flecha,.cuanto .dato[data-campo=comision]{min-height:36px;margin-top:2px;margin-bottom:2px}
+  .numeros .dato.flecha{margin-left:0;margin-right:0}
   .editor .menu button{min-height:46px}
+  .panel{top:auto;left:0;right:0;bottom:0;width:auto;max-height:92dvh;padding:20px 18px calc(18px + env(safe-area-inset-bottom));border-radius:24px 24px 0 0;gap:16px;animation-name:sube}
+  .panel input,.panel textarea{font-size:16px}
 }
+@keyframes sube{from{transform:translateY(60px);opacity:0}}
+@media(prefers-reduced-motion:reduce){.panel{animation:none}}
 @media(max-width:760px){
   #app>header h1{width:100%}
   #app>header{gap:8px}

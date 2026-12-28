@@ -326,7 +326,7 @@
   }
   function renglon(f, cual) {
     var li = el('li'), fila = el('div', null, 'mov'), b = el('button', nombre(f), 'abrir'), q = el('div', null, 'que'), n = el('div', null, 'cuanto num'), m = marca(f), signo = f.sentido === 'entra' ? '+' : f.sentido === 'sale' ? '−' : '';
-    li.dataset.clave = f.clave;
+    li.dataset.clave = f.clave; if (editor && editor.clave === f.clave) li.className = 'marcada';
     b.type = 'button'; b.onclick = function () { detalle(f); };
     q.append(b);
     var chico = el('small'), partes = [dato(f, 'referencia', f.referencia && 'ref.\u00a0' + f.referencia, 'Referencia')];
@@ -375,7 +375,7 @@
   // «vacio» es lo que se ofrece agregar cuando no hay nada.
   function dato(f, k, texto, vacio) {
     if (!puede(f, k)) return texto || '';
-    var b = el('button', texto || '+ ' + vacio, 'dato' + (texto ? '' : ' falta' + (k === 'comision' && sinComision(f) ? ' pide' : '')) + (/^(concepto|comision|caja)$/.test(k) ? ' flecha' : '')); b.type = 'button'; b.dataset.campo = k;
+    var b = el('button', texto || '+ ' + vacio, 'dato' + (texto ? '' : ' falta' + (k === 'comision' && sinComision(f) ? ' pide' : '')) + (/^(concepto|caja)$/.test(k) ? ' flecha' : '')); b.type = 'button'; b.dataset.campo = k;
     b.title = 'Cambiar ' + CAMPOS[k].toLowerCase(); if (texto) b.setAttribute('aria-label', CAMPOS[k] + ': ' + texto + '. Cambiar'); b.setAttribute('aria-haspopup', 'dialog');
     b.onclick = function () { editar(f, k, b); };
     return b;
@@ -392,72 +392,147 @@
     return null;
   }
   function editar(f, k, boton) {
-    if (editor) editor.cerrar(false);
-    var antes = enForma(f, k), lista = opciones(f, k), cifra = k === 'monto' || k === 'tasa' || k === 'comision';
-    var caja = el('form', null, 'editor' + (cifra ? ' cifra' : '')), t = el('span', CAMPOS[k], 'rotulo'), campo = null, pista = el('small');
-    caja.setAttribute('role', 'dialog'); caja.setAttribute('aria-label', CAMPOS[k]); caja.append(t);
-    if (lista) {
-      var m = el('div', null, 'menu');
-      lista.forEach(function (o) { var b = el('button', o[1]); b.type = 'button'; b.setAttribute('aria-pressed', String(o[0]) === String(antes)); b.onclick = function () { cerrar(true, o[0]); }; m.append(b); });
-      caja.append(m); campo = m.querySelector('[aria-pressed=true]') || m.firstChild;
-    } else {
-      campo = el(k === 'nota' ? 'textarea' : 'input'); campo.setAttribute('aria-label', CAMPOS[k]); campo.autocomplete = 'off'; campo.maxLength = k === 'nota' ? 500 : 120;
-      if (k === 'nota') campo.rows = 3;
-      if (k === 'asesor') campo.setAttribute('list', 'asesores');
-      if (cifra) campo.inputMode = 'decimal';
-      campo.value = antes === '' ? '' : cifra ? (k === 'tasa' ? n4 : n2).format(antes) : antes;
-      caja.append(campo);
-      if (k === 'comision' && (f.aqui ? f.monto : f.bolivares)) {
-        var g = el('div', null, 'menu'), c = calculada(f), si = el('button', 'Cobró ' + bs(c)), no = el('button', 'No cobró'); si.type = no.type = 'button';
-        si.onclick = function () { cerrar(true, c / 100); }; no.onclick = function () { cerrar(true, 0); }; g.append(si, no); caja.append(g);
-      }
-      var cuenta = function () {
-        var x = leer(campo.value), mo = k === 'monto' ? x : (f.aqui ? f.monto : f.bolivares) / 100, ta = k === 'tasa' ? x : f.tasa;
-        pista.textContent = (k === 'monto' || k === 'tasa') && f.moneda !== 'USD' && mo > 0 && ta > 0 ? 'Da ' + usd(Math.round(mo * 100 / ta)) + (f.aqui ? '' : '. En POS Gold son ' + usd(f.valor)) : 'Enter guarda, Esc cancela';
-      };
-      campo.addEventListener('input', cuenta); cuenta(); caja.append(pista);
-    }
-    var era = campo.value;
-    // Tocar un botón de la tarjeta no debe cerrarla antes de tiempo.
-    caja.addEventListener('mousedown', function (ev) { if (!/INPUT|TEXTAREA/.test(ev.target.tagName)) ev.preventDefault(); });
-    function valor() { return cifra ? (/\d/.test(campo.value) ? leer(campo.value) : '') : campo.value.trim(); }
-    function cerrar(guardar, x) {
-      if (editor !== yo) return;
-      if (guardar && x === undefined) { if (lista || campo.value === era) guardar = false; else x = valor(); }
-      editor = null; caja.remove(); boton.classList.remove('abierto');
-      if (guardar && String(x) !== String(antes)) { boton.textContent = lista ? lista.find(function (o) { return o[0] === x; })[1] : cifra ? (x === '' ? '—' : n2.format(x)) : x || '—'; boton.classList.add('guardando'); if (k === 'tasa') f.tasa = x; if (k === 'monto') f[f.aqui ? 'monto' : 'bolivares'] = Math.round(x * 100); return cambiar(f, k, x, antes); }
+    if (editor && !editor.dejar()) return;
+    if (opciones(f, k)) desplegar(f, k, boton); else panel(f, k);
+  }
+  /* Caja y concepto: una lista corta junto al dato. */
+  function desplegar(f, k, boton) {
+    var antes = enForma(f, k), lista = opciones(f, k), caja = el('div', null, 'editor'), m = el('div', null, 'menu');
+    caja.setAttribute('role', 'dialog'); caja.setAttribute('aria-label', CAMPOS[k]);
+    lista.forEach(function (o) { var b = el('button', o[1]); b.type = 'button'; b.setAttribute('aria-pressed', String(o[0]) === String(antes)); b.onclick = function () { cerrar(o); }; m.append(b); });
+    caja.append(el('span', CAMPOS[k], 'rotulo'), m);
+    function cerrar(o) {
+      if (editor !== yo) return true;
+      editor = null; caja.remove(); boton.classList.remove('abierto'); foco = [f.clave, k];
+      if (o && String(o[0]) !== String(antes)) { boton.textContent = o[1]; boton.classList.add('guardando'); var c = {}, a = {}, n = enServidor(f, k); c[n] = o[0]; a[n] = antes; cambiar(f, c, a, CAMPOS[k] + (k === 'caja' ? ' guardada.' : ' guardado.')); return true; }
+      boton.focus({ preventScroll: true });
       if (sucio) { sucio = false; traer(true); }
+      return true;
     }
-    var yo = { cerrar: cerrar }; editor = yo;
-    caja.addEventListener('submit', function (ev) { ev.preventDefault(); foco = [f.clave, k]; cerrar(true); boton.focus(); });
+    var yo = { clave: '', dejar: cerrar }; editor = yo;
     caja.addEventListener('keydown', function (ev) {
-      if (ev.key === 'Escape') { ev.preventDefault(); foco = [f.clave, k]; cerrar(false); boton.focus(); }
-      else if (ev.key === 'Enter' && k === 'nota' && !ev.shiftKey) { ev.preventDefault(); caja.requestSubmit(); }
-      else if (/^Arrow(Up|Down)$/.test(ev.key) && lista) { ev.preventDefault(); var l = Array.from(caja.querySelectorAll('.menu button')), i = l.indexOf(document.activeElement); l[(i + (ev.key === 'ArrowDown' ? 1 : -1) + l.length) % l.length].focus(); }
-      else if (ev.key === 'Tab') {
-        // Tab guarda y pasa al dato siguiente del mismo movimiento.
-        var todos = Array.from(boton.closest('li').querySelectorAll('.dato')), otro = todos[todos.indexOf(boton) + (ev.shiftKey ? -1 : 1)];
-        ev.preventDefault(); foco = [f.clave, k]; cerrar(true); if (otro) otro.click(); else boton.focus();
-      }
+      if (ev.key === 'Escape' || ev.key === 'Tab') { ev.preventDefault(); cerrar(); }
+      else if (/^Arrow(Up|Down)$/.test(ev.key)) { ev.preventDefault(); var l = Array.from(m.children), i = l.indexOf(document.activeElement); l[(i + (ev.key === 'ArrowDown' ? 1 : -1) + l.length) % l.length].focus(); }
     });
-    caja.addEventListener('focusout', function (ev) { if (ev.relatedTarget && caja.contains(ev.relatedTarget)) return; setTimeout(function () { if (document.hasFocus() && !caja.contains(document.activeElement)) cerrar(true); }, 0); });
+    caja.addEventListener('focusout', function (ev) { if (ev.relatedTarget && caja.contains(ev.relatedTarget)) return; setTimeout(function () { if (document.hasFocus() && !caja.contains(document.activeElement)) cerrar(); }, 0); });
     document.body.append(caja); boton.classList.add('abierto');
-    var r = boton.getBoundingClientRect(), ancho = caja.offsetWidth, x = cifra ? r.right - ancho + 12 : r.left - 12, y = r.top - 34;
-    if (y + caja.offsetHeight > innerHeight - 8) y = Math.max(8, innerHeight - 8 - caja.offsetHeight);
-    caja.style.left = Math.max(8, Math.min(x, document.documentElement.clientWidth - ancho - 8)) + scrollX + 'px'; caja.style.top = Math.max(8, y) + scrollY + 'px';
-    campo.focus({ preventScroll: true }); if (campo.select && k !== 'nota') campo.select();
+    var r = boton.getBoundingClientRect(), y = r.top - 34;
+    if (y + caja.offsetHeight > innerHeight - 8) y = innerHeight - 8 - caja.offsetHeight;
+    caja.style.left = Math.max(8, Math.min(r.left - 12, document.documentElement.clientWidth - caja.offsetWidth - 8)) + scrollX + 'px'; caja.style.top = Math.max(8, y) + scrollY + 'px';
+    (m.querySelector('[aria-pressed=true]') || m.firstChild).focus({ preventScroll: true });
+  }
+  /* Los números y la observación: un panel al lado, y en el celular desde abajo. Todo se guarda junto. */
+  function panel(f, k) {
+    var p = el('form', null, 'panel'), campos = {}, era = {}, com = '', ocupado = false, repetido = false, enB = f.aqui ? f.moneda === 'VES' : true;
+    p.setAttribute('role', 'dialog'); p.setAttribute('aria-labelledby', 't-panel'); p.noValidate = true;
+    var cabeza = el('header'), t = el('h2', f.sentido === 'traslado' || f.pendiente ? nombre(f) : propio(f.tercero) || f.detalle || nombre(f)), x = el('button', '✕', 'cerrar'); t.id = 't-panel'; x.type = 'button'; x.setAttribute('aria-label', 'Cerrar');
+    var td = el('div'); td.append(t, el('p', [dia(f.fecha), cruce(f), f.referencia && 'ref. ' + f.referencia].filter(Boolean).join(' · '), 'suave')); cabeza.append(td, x); p.append(cabeza);
+    function campo(q, rotulo, clase) {
+      var l = el('label', null, clase || ''), i = el(q === 'nota' ? 'textarea' : 'input'), v = enForma(f, q); l.append(el('span', rotulo || CAMPOS[q]), i);
+      i.dataset.k = q; i.autocomplete = 'off'; i.maxLength = q === 'nota' ? 500 : 120;
+      if (/^(monto|tasa)$/.test(q)) { i.inputMode = 'decimal'; v = v === '' ? '' : (q === 'tasa' ? n4 : n2).format(v); }
+      if (q === 'asesor') i.setAttribute('list', 'asesores');
+      if (q === 'nota') { i.rows = 1; i.placeholder = 'Escribe lo que haya que recordar'; }
+      i.value = era[q] = String(v); campos[q] = i; i.addEventListener('input', function () { repetido = false; cuenta(); }); return l;
+    }
+    var dolares = null, estado = el('p', null, 'cuadra'), error = el('p', null, 'error'), guardar = el('button', 'Guardar', 'principal'), no = el('button', 'Cancelar'); error.setAttribute('role', 'alert'); estado.setAttribute('role', 'status'); no.type = 'button';
+    if (puede(f, 'monto')) {
+      var g = el('div', null, 'cuenta'); g.append(campo('monto', enB ? 'Bolívares' : f.moneda === 'COP' ? 'Pesos' : 'Dólares', 'grande'));
+      if (puede(f, 'tasa')) { var d = el('div'); dolares = el('b', '', 'num'); d.append(el('span', 'Dólares'), dolares); g.append(campo('tasa'), el('i', '='), d); }
+      p.append(g);
+    } else { var fijo = el('div', null, 'cuenta fija'); fijo.append(el('b', f.reparto > 1 ? usd(f.valor) : monto(f) || usd(f.valor), 'num'), el('span', f.reparto > 1 ? 'Es parte de un pago de ' + monto(f) + '. Los montos se cambian en su ficha.' : 'Este monto viene de POS Gold y se cambia allá.')); p.append(fijo); }
+    var otra = null, seg = null;
+    if (puede(f, 'comision')) {
+      var gc = el('div', null, 'grupo'), r = el('span', CAMPOS.comision, 'rotulo'), va = enForma(f, 'comision'); r.id = 'r-com'; seg = el('div', null, 'seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-labelledby', 'r-com');
+      com = va === '' ? '' : va === 0 ? 'no' : Math.round(va * 100) === sola() ? 'si' : 'otra';
+      [['si', ''], ['no', 'No cobró'], ['otra', 'Otra']].forEach(function (o) { var b = el('button', o[1]); b.type = 'button'; b.value = o[0]; b.onclick = function () { com = o[0]; cuenta(); if (com === 'otra') { otra.focus(); otra.select(); } }; seg.append(b); });
+      otra = el('input'); otra.inputMode = 'decimal'; otra.autocomplete = 'off'; otra.maxLength = 30; otra.setAttribute('aria-label', 'Cuánto cobró el banco'); otra.value = va ? n2.format(va) : ''; otra.addEventListener('input', cuenta);
+      gc.append(r, seg, otra); p.append(gc);
+    }
+    var textos = ['quien', 'asesor', 'referencia', 'factura'].filter(function (q) { return f.aqui && puede(f, q) && !(q === 'quien' && f.sentido === 'traslado'); });
+    if (textos.length) { var gt = el('div', null, 'textos'); textos.forEach(function (q) { gt.append(campo(q, q === 'factura' && f.tipo === 'TRC' ? 'Cruce sistema' : '')); }); p.append(gt); }
+    p.append(campo('nota'));
+    var fin = el('footer'); fin.append(estado, error, no, guardar); p.append(fin);
+
+    function enCentavos(q) { return Math.round(leer(campos[q].value) * 100); }
+    function sola() { var m = campos.monto ? enCentavos('monto') : f.bolivares || 0; return m > 0 ? calculada({ bolivares: m, sentido: f.sentido }) : 0; }
+    function cobrada() { return com === '' ? '' : com === 'no' ? 0 : com === 'si' ? sola() / 100 : /\d/.test(otra.value) ? leer(otra.value) : ''; }
+    /* Solo va lo que de verdad cambió: [lo nuevo, lo de antes]. */
+    function cambios() {
+      var c = {}, a = {};
+      Object.keys(campos).forEach(function (q) {
+        var v = campos[q].value.trim(); if (v === era[q].trim()) return;
+        if (q === 'monto' || q === 'tasa') { v = leer(v); if (v === enForma(f, q)) return; }
+        c[enServidor(f, q)] = v; a[enServidor(f, q)] = enForma(f, q);
+      });
+      if (seg) { var n = cobrada(), va = enForma(f, 'comision'); if (n !== va && !(com === 'otra' && n === '')) { c.comision = n; a.comision = va; } }
+      return [c, a];
+    }
+    function cuenta() {
+      error.textContent = ''; guardar.textContent = 'Guardar'; estado.className = 'cuadra'; estado.textContent = '';
+      campos.nota.style.height = 'auto'; campos.nota.style.height = campos.nota.scrollHeight + 3 + 'px';
+      if (dolares) {
+        var m = enCentavos('monto'), ta = leer(campos.tasa.value), u = m > 0 && ta > 0 ? m / ta : null;
+        dolares.textContent = u == null ? '—' : usd(Math.round(u));
+        if (!f.aqui && u != null) { var bien = Math.abs(u - f.valor) <= 100; estado.className = 'cuadra ' + (bien ? 'si' : 'no'); estado.textContent = bien ? 'Cuadra con POS Gold' : 'En POS Gold son ' + usd(f.valor); }
+      }
+      if (seg) { seg.firstChild.textContent = 'Cobró ' + bs(sola()); seg.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', b.value === com); }); otra.hidden = com !== 'otra'; }
+    }
+    function cerrar() {
+      if (editor !== yo) return;
+      editor = null; p.remove(); document.querySelectorAll('#lista .marcada').forEach(function (l) { l.classList.remove('marcada'); }); foco = [f.clave, k];
+    }
+    function salir() { cerrar(); if (sucio) { sucio = false; traer(true); } else volver(); }
+    var yo = { clave: f.clave, dejar: function () {
+      if (ocupado) return false;
+      if (!Object.keys(cambios()[0]).length) { cerrar(); return true; }
+      error.textContent = 'Guarda o cancela este cambio primero.'; guardar.focus(); return false;
+    } };
+    async function mandar() {
+      if (ocupado) return;
+      var q = cambios(), c = q[0], l = Object.keys(c);
+      if (!l.length) return salir();
+      if ('monto' in c && !(c.monto > 0) || 'bolivares' in c && !(c.bolivares > 0)) { error.textContent = 'Escribe un monto mayor que cero.'; return campos.monto.focus(); }
+      if ('tasa' in c && !(c.tasa > 0)) { error.textContent = 'Escribe una tasa mayor que cero.'; return campos.tasa.focus(); }
+      ocupado = true; guardar.disabled = no.disabled = true; guardar.textContent = 'Guardando…'; error.textContent = '';
+      try {
+        var r = await pedirCambio(f, c, repetido);
+        cerrar(); sucio = false; listo(f, c, q[1], r, l.length > 1 ? 'Cambios guardados.' : { nota: 'Observación guardada.', comision: 'Comisión guardada.', tasa: 'Tasa guardada.', monto: 'Monto guardado.', bolivares: 'Monto guardado.' }[l[0]] || 'Cambio guardado.');
+        await traer(true);
+      } catch (e) {
+        ocupado = false; guardar.disabled = no.disabled = false; guardar.textContent = 'Guardar';
+        if (e.estado === 401) { cerrar(); localStorage.removeItem(C.LLAVE); return abrir(); }
+        if (e.estado === 409) { repetido = true; guardar.textContent = 'Guardar igual'; }
+        error.textContent = (e.estado ? '' : 'No se guardó. ') + e.message;
+      }
+    }
+    x.onclick = no.onclick = function () { if (!ocupado) salir(); };
+    p.addEventListener('submit', function (ev) { ev.preventDefault(); mandar(); });
+    p.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') { ev.preventDefault(); if (!ocupado) salir(); }
+      else if (ev.key === 'Enter' && ev.target === campos.nota && !ev.shiftKey && !ev.isComposing && matchMedia('(hover:hover)').matches) { ev.preventDefault(); p.requestSubmit(); }
+    });
+    editor = yo; document.body.append(p); cuenta();
+    var li = Array.from($('lista').querySelectorAll('li[data-clave]')).find(function (y) { return y.dataset.clave === f.clave; }); if (li) li.classList.add('marcada');
+    // En el celular no se abre el teclado de una vez: taparía el panel.
+    var i = k === 'comision' && seg ? seg.querySelector('[aria-pressed=true]') || seg.firstChild : campos[k] || campos.nota;
+    if (matchMedia('(max-width:760px)').matches) x.focus({ preventScroll: true }); else { i.focus({ preventScroll: true }); if (i.select && k !== 'nota') i.select(); }
+  }
+  function enServidor(f, k) { return k === 'concepto' ? (f.aqui ? 'tipo' : 'linea') : k === 'monto' && !f.aqui ? 'bolivares' : k; }
+  function pedirCambio(f, c, repetido) { return C.pedir('editar', Object.assign({ cambios: c, repetido: !!repetido }, f.aqui ? { id: f.id } : { documento: f.documento })); }
+  function listo(f, c, antes, r, texto) {
+    if (r.unido) aviso('Ya estaba en POS Gold como ' + r.unido + ': quedaron unidos.');
+    else aviso(texto, 'Deshacer', function () { cambiar(f, antes, c, 'Quedó como estaba.', true, true); });
   }
   var cola = Promise.resolve();
-  function cambiar(f, k, nuevo, antes, repetido, vuelve) {
-    var nom = k === 'concepto' ? (f.aqui ? 'tipo' : 'linea') : k === 'monto' && !f.aqui ? 'bolivares' : k, c = {}; c[nom] = nuevo;
+  function cambiar(f, c, antes, texto, repetido, vuelve) {
     cola = cola.then(async function () {
       try {
-        var r = await C.pedir('editar', Object.assign({ cambios: c, repetido: !!repetido }, f.aqui ? { id: f.id } : { documento: f.documento }));
-        if (r.unido) aviso('Ya estaba en POS Gold como ' + r.unido + ': quedaron unidos.');
-        else aviso(vuelve ? 'Quedó como estaba.' : CAMPOS[k] + ' guardado'.replace(/o$/, /^(tasa|comision|caja|nota|referencia|factura|quien)$/.test(k) ? 'a' : 'o') + '.', vuelve ? null : 'Deshacer', function () { cambiar(f, k, antes, nuevo, true, true); });
+        var r = await pedirCambio(f, c, repetido);
+        if (vuelve) aviso(texto); else listo(f, c, antes, r, texto);
       } catch (e) {
         if (e.estado === 401) { localStorage.removeItem(C.LLAVE); return abrir(); }
-        if (e.estado === 409) aviso(e.message, 'Guardar igual', function () { cambiar(f, k, nuevo, antes, true); }); else aviso('No se guardó. ' + e.message);
+        if (e.estado === 409) aviso(e.message, 'Guardar igual', function () { cambiar(f, c, antes, texto, true); }); else aviso('No se guardó. ' + e.message);
       }
       await traer(true);
     });

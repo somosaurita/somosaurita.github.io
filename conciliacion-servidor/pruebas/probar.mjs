@@ -443,6 +443,10 @@ try {
     ok((await ed({ documento: 'RCBS 4127', cambios: { comision: 50000 } })).e === 400 && (await ed({ documento: 'RCBS 4127', cambios: { tasa: 0 } })).e === 400 && (await ed({ documento: 'RCBS 4127', cambios: { tasa: 'abc' } })).e === 400, 'un número sin sentido no se guarda');
     await ed({ documento: 'RCBS 4127', cambios: { comision: 792 } }); await ed({ documento: 'RCBS 4127', cambios: { nota: '' } });
     ok(total(await enBanco()) === s0 && (await de('RCBS 4127')).comision === 79200 && (await de('RCBS 4128')).valor === n0.valor, 'deshacer deja el banco igual, al centavo');
+    // El panel manda todo lo que cambió de una vez, y «Deshacer» devuelve lo de antes también de una vez.
+    await ed({ documento: 'RCBS 4127', cambios: { bolivares: 55000, tasa: 1000, comision: 825, nota: 'juntos' } }); const y1 = await de('RCBS 4127');
+    await ed({ documento: 'RCBS 4127', cambios: { bolivares: 52800, tasa: 1100, comision: 792, nota: '' } }); const y2 = await de('RCBS 4127');
+    ok(y1.bolivares === 5500000 && y1.tasa === 1000 && y1.comision === 82500 && y1.nota === 'juntos' && y1.revisar && y2.bolivares === 5280000 && y2.comision === 79200 && !y2.nota && !y2.revisar && total(await enBanco()) === s0, 'monto, tasa, comisión y observación se guardan juntos y se deshacen juntos');
     const nuevo = (pedido, y) => api('anotar', ke, { pedido, tipo: 'GV', fecha: '2026-12-24', caja: 51, moneda: 'VES', monto: 11000, tasa: 1100, tasa_tipo: 'negociada', comision: 33, quien: 'PRUEBA', referencia: '70001', nota: 'n', ...y });
     await nuevo('editar-prueba-0000001');
     const a1 = async () => (await mes()).anotados.find((y) => y.pedido === 'editar-prueba-0000001'), id = (await a1()).id;
