@@ -902,6 +902,7 @@ try {
     ok((await sale(ig.id, { datos: pdf })).e === 400 && (await sale(ig.id, { datos: oga })).e === 400 && (await sale(tt.id, { datos: m4a })).e === 400 && (await sale(wa.id, { datos: 'data:text/html;base64,PGI+' })).e === 400 && (await sale(wa.id, { datos: oga }, 'con texto')).e === 400 && (await sale(wa.id, { datos: pdf }, '', de2)).e === 404 && pedidos.length === hubo, 'no manda lo que esa red no acepta, ni por un chat ajeno');
     // Cuentas caídas: se avisan a los 10 minutos, una vez, y solo a quien le tocan.
     {
+      sql(`UPDATE canales SET activo=1, falla='' WHERE ext_id='${numeros[1]}'`); // la corrida completa ya lo quitó
       const v2 = (await api(A, 'GET', 'yo')).j.canales.find((c) => c.nombre === 'Ventas 2'), M = 60000, de = async (k) => (await api(k, 'GET', 'novedades')).j.caidas.filter((c) => c.id === v2.id);
       const pone = (x) => sql(`UPDATE canales SET ${x} WHERE id=${v2.id}`);
       pone(`visto=${Date.now() - 11 * M}`); await minuto();
