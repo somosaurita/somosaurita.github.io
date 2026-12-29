@@ -4,58 +4,67 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>DI RUTA · Somos Aurita</title>
-<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&display=swap" rel="stylesheet">
+<title>DI RUTA</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <link rel="stylesheet" href="diruta.css">
 </head>
 <body>
 <main>
-  <div class="arriba">
-    <nav aria-label="DI RUTA"><button data-ver="pedidos">Pedidos</button><button data-ver="gente">Repartidores</button><button data-ver="avance">Avance</button></nav>
-    <input id="dia" type="date" aria-label="Día">
-    <button id="nuevo" class="pri">+ Nuevo pedido</button>
-  </div>
+  <header class="arriba papel"><img src="logo.svg" alt="Di Ruta" width="121" height="22"><b id="quien" hidden></b><nav id="menu" aria-label="DI RUTA"></nav></header>
   <p id="falla" class="papel vacio" role="alert" hidden></p>
+  <div class="cab" id="cab" hidden><div><h1 id="titulo"></h1><p id="bajada" class="suave"></p></div><button id="nuevo" class="pri"></button></div>
 
   <div id="v-pedidos" hidden>
-    <div><div id="chips" class="chips" role="group" aria-label="Filtrar"></div><div id="lista" class="papel"></div></div>
-    <section id="ficha" class="papel" aria-label="Pedido" hidden>
-      <button class="volver" id="volver">Volver a la lista</button>
-      <div class="linea"><h2 id="f-titulo"></h2><span id="f-estado"></span></div>
-      <p id="f-resumen" class="suave"></p>
-      <div id="mapa" role="region" aria-label="Mapa del pedido"></div>
-      <div id="ubi"><span id="u-texto"></span><button id="u-boton"></button></div>
-      <label id="f-asignar" style="margin-top:14px">Repartidor<select id="f-rep"></select></label>
-      <div class="datos" id="f-datos"></div>
-      <div class="acciones" id="f-acciones"></div>
-      <h3 style="margin:20px 0 8px">Paso a paso</h3>
-      <ol id="historia"></ol>
-    </section>
+    <div class="filtros papel">
+      <label>Desde<input class="campo" id="desde" type="date"></label><label>Hasta<input class="campo" id="hasta" type="date"></label>
+      <label>Estado<select id="q-estado"></select></label><label>Repartidor<select id="q-rep"></select></label><label>Horario de entrega<select id="q-hora"><option value="">Todos</option><option value="manana">Mañana (8:00 a 12:00)</option><option value="tarde">Tarde (12:00 a 17:00)</option></select></label>
+    </div>
+    <p id="cuantos" class="suave"></p>
+    <div class="cuerpo">
+      <div id="lista" class="papel"></div>
+      <div id="ficha" hidden>
+        <button class="volver" id="volver">Volver a los pedidos</button>
+        <section class="papel">
+          <div class="linea"><h2 id="f-titulo"></h2><span id="f-estado"></span></div><p id="f-creado" class="suave"></p>
+          <div id="f-pasos"></div>
+          <div id="mapa" role="region" aria-label="Mapa del pedido"></div>
+          <div id="ubi"><span id="u-texto"></span><button id="u-boton"></button></div>
+          <label id="f-asignar" style="margin-top:6px">Repartidor<select id="f-rep"></select></label>
+          <div class="acciones" id="f-acciones" style="margin-top:12px"></div>
+        </section>
+        <section class="papel" id="f-sitios"></section>
+        <section class="papel" id="f-costo"></section>
+        <section class="papel"><h3>Historial</h3><ol id="historia"></ol></section>
+      </div>
+    </div>
   </div>
-
-  <div id="v-gente" hidden>
-    <div class="linea" style="margin-bottom:12px"><p class="suave">Cada repartidor entra con su propio enlace, en su teléfono.</p><button id="b-rep" class="pri">+ Repartidor</button></div>
-    <div id="gente" class="gente"></div>
-  </div>
-
-  <div id="v-avance" class="papel" hidden><h2 style="padding:24px 26px 0" id="a-titulo"></h2><ol id="partes" class="partes"></ol></div>
+  <div id="v-asignar" class="papel" hidden></div>
+  <div id="v-gente" hidden><div id="g-mapa" role="region" aria-label="Dónde están los repartidores"></div><div id="gente" class="gente"></div></div>
+  <div id="v-comercios" class="gente" hidden></div>
+  <div id="v-cobros" class="cuentas" hidden></div>
+  <div id="v-avance" class="papel" hidden><ol id="partes" class="partes"></ol></div>
 </main>
 
 <dialog id="d-pedido" aria-labelledby="p-titulo"><form id="f-pedido">
   <h2 id="p-titulo"></h2>
-  <fieldset><legend>Dónde se recoge</legend>
-    <label>Comercio<input class="campo" name="comercio" list="comercios" maxlength="80" required autocomplete="off"></label><datalist id="comercios"></datalist>
+  <fieldset><legend>1. Recolección</legend>
+    <label id="p-comercio">Comercio<input class="campo" name="comercio" list="comercios" maxlength="80" required autocomplete="off"></label><datalist id="comercios"></datalist>
     <label>Dirección<input class="campo" name="de_dir" maxlength="200" required autocomplete="off"></label>
     <div class="ubicar"><span data-punto="de"></span><button type="button" data-ubicar="de">Marcar en el mapa</button></div>
+    <label>Indicaciones (opcional)<input class="campo" name="de_nota" maxlength="300" placeholder="Local 3, preguntar por Carlos" autocomplete="off"></label>
+    <div class="dos"><label>Quién entrega el paquete<input class="campo" name="de_contacto" maxlength="80" autocomplete="off"></label><label>Su teléfono<input class="campo" name="de_tel" type="tel" maxlength="20" autocomplete="off"></label></div>
+    <label>Horario<select name="de_horario"><option value="manana">Mañana (8:00 a 12:00)</option><option value="tarde">Tarde (12:00 a 17:00)</option></select></label>
   </fieldset>
-  <fieldset><legend>Dónde se entrega</legend>
-    <div class="dos"><label>Quién recibe<input class="campo" name="para" maxlength="80" required autocomplete="off"></label><label>Teléfono<input class="campo" name="telefono" type="tel" maxlength="20" autocomplete="off"></label></div>
+  <fieldset><legend>2. Entrega</legend>
+    <div class="dos"><label>Destinatario<input class="campo" name="para" maxlength="80" required autocomplete="off"></label><label>Teléfono<input class="campo" name="telefono" type="tel" maxlength="20" autocomplete="off"></label></div>
     <label>Dirección<input class="campo" name="para_dir" maxlength="200" required autocomplete="off"></label>
     <div class="ubicar"><span data-punto="para"></span><button type="button" data-ubicar="para">Marcar en el mapa</button></div>
+    <label>Indicaciones (opcional)<input class="campo" name="nota" maxlength="300" autocomplete="off"></label>
+    <label>Horario<select name="para_horario"><option value="manana">Mañana (8:00 a 12:00)</option><option value="tarde">Tarde (12:00 a 17:00)</option></select></label>
   </fieldset>
-  <label>Indicaciones (opcional)<textarea class="campo" name="nota" maxlength="300" rows="2"></textarea></label>
-  <div class="dos"><label>Precio del envío, en $<input class="campo" name="precio" inputmode="decimal" autocomplete="off"></label><label>Cobrar al entregar, en $<input class="campo" name="cobrar" inputmode="decimal" autocomplete="off"></label></div>
+  <fieldset><legend>3. Paquetes</legend><div class="tres"><label>Cantidad<input class="campo" name="paquetes" type="number" min="1" max="999" value="1" required></label><label>Peso, en kg<input class="campo" name="peso" inputmode="decimal" autocomplete="off"></label><label>Valor, en USD<input class="campo" name="valor" inputmode="decimal" autocomplete="off"></label></div></fieldset>
+  <fieldset><legend>4. Pago</legend><div class="dos"><label id="p-precio">Costo del envío, en USD<input class="campo" name="precio" inputmode="decimal" autocomplete="off"></label><label>Cobrar al entregar, en USD<input class="campo" name="cobrar" inputmode="decimal" autocomplete="off"></label></div></fieldset>
   <p class="error" role="alert"></p>
   <div class="acciones"><button class="pri">Guardar pedido</button><button type="button" data-cerrar>Cancelar</button></div>
 </form></dialog>
@@ -63,8 +72,7 @@
 <dialog id="d-mapa" aria-labelledby="m-titulo"><form id="f-mapa">
   <h2 id="m-titulo"></h2>
   <div class="linea"><input class="campo" id="m-buscar" aria-label="Buscar zona o pegar ubicación" placeholder="Zona, avenida o ubicación pegada"><button>Buscar</button></div>
-  <p id="m-aviso" class="suave" role="status"></p>
-  <div id="m-mapa"></div>
+  <p id="m-aviso" class="suave" role="status"></p><div id="m-mapa"></div>
   <div class="acciones"><button type="button" id="m-usar" class="pri">Usar este punto</button><button type="button" data-cerrar>Cancelar</button></div>
 </form></dialog>
 
@@ -72,17 +80,32 @@
   <h2 id="r-titulo"></h2>
   <label>Nombre<input class="campo" name="nombre" maxlength="40" required autocomplete="off"></label>
   <label>Teléfono, para WhatsApp<input class="campo" name="telefono" type="tel" maxlength="20" autocomplete="off"></label>
-  <p class="error" role="alert"></p>
-  <div class="acciones"><button class="pri">Guardar</button><button type="button" data-cerrar>Cancelar</button></div>
+  <label>Moto y placa (opcional)<input class="campo" name="vehiculo" maxlength="40" autocomplete="off"></label>
+  <p class="error" role="alert"></p><div class="acciones"><button class="pri">Guardar</button><button type="button" data-cerrar>Cancelar</button></div>
+</form></dialog>
+
+<dialog id="d-com" aria-labelledby="c-titulo"><form id="f-com">
+  <h2 id="c-titulo"></h2>
+  <label>Nombre<input class="campo" name="nombre" maxlength="80" required autocomplete="off"></label>
+  <label>Teléfono, para WhatsApp<input class="campo" name="telefono" type="tel" maxlength="20" autocomplete="off"></label>
+  <label>Dirección donde se recoge<input class="campo" name="dir" maxlength="200" autocomplete="off"></label>
+  <div class="ubicar"><span data-punto="com"></span><button type="button" data-ubicar="com">Marcar en el mapa</button></div>
+  <p class="error" role="alert"></p><div class="acciones"><button class="pri">Guardar</button><button type="button" data-cerrar>Cancelar</button></div>
+</form></dialog>
+
+<dialog id="d-precio" aria-labelledby="x-titulo"><form id="f-precio">
+  <h2 id="x-titulo">Costo del envío</h2>
+  <label>Monto, en USD<input class="campo" name="precio" inputmode="decimal" autocomplete="off"></label>
+  <div class="modos"><label><input type="radio" name="pagado" value=""><span>Se descuenta de lo cobrado</span></label><label><input type="radio" name="pagado" value="1"><span>Ya lo pagó el comercio</span></label></div>
+  <p class="error" role="alert"></p><div class="acciones"><button class="pri">Guardar</button><button type="button" data-cerrar>Cancelar</button></div>
 </form></dialog>
 
 <dialog id="d-enlace" aria-labelledby="e-titulo"><form method="dialog">
-  <h2 id="e-titulo"></h2>
-  <p>Envíaselo solo a esa persona. Abre un teléfono, una sola vez, y vence en 2 días.</p>
+  <h2 id="e-titulo"></h2><p>Envíaselo solo a esa persona. Se abre una sola vez y vence en 2 días.</p>
   <input class="campo" id="e-enlace" readonly aria-label="Enlace">
   <div class="acciones"><a class="b pri" id="e-wa" target="_blank" rel="noopener">Enviar por WhatsApp</a><button type="button" id="e-copiar">Copiar</button><button>Cerrar</button></div>
 </form></dialog>
-
+<dialog id="d-foto" aria-label="Foto de la entrega"><img id="foto" alt="Foto de la entrega"><form method="dialog"><button>Cerrar</button></form></dialog>
 <dialog id="d-seguro"><form method="dialog"><h2 id="s-texto"></h2><div class="acciones"><button class="pri" value="si"></button><button value="no">No, dejarlo así</button></div></form></dialog>
 <div id="aviso" role="status" hidden></div>
 

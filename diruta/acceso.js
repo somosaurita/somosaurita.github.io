@@ -1,4 +1,4 @@
-// Entrada a DI RUTA. La usan la pantalla de Juan Pablo y la del repartidor.
+// Lo que comparten las pantallas de DI RUTA: la del panel, la del repartidor y la del cliente.
 window.DiRuta = (function () {
   'use strict';
   var base = document.currentScript.src.replace(/[^/]*$/, '');
@@ -16,19 +16,74 @@ window.DiRuta = (function () {
     }
     return { LLAVE: LLAVE, pedir: pedir };
   }
+  function el(t, clase, texto) { var n = document.createElement(t); if (clase) n.className = clase; if (texto != null) n.textContent = texto; return n; }
+  // Iconos de trazo, los mismos que usa el panel de DI RUTA (Lucide).
+  var TRAZO = {
+    caja: 'M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16ZM3.3 7l8.7 5 8.7-5M12 22V12',
+    persona: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M16 11l2 2 4-4', moto: 'M5 14a3 3 0 1 0 0 6 3 3 0 0 0 0-6M19 14a3 3 0 1 0 0 6 3 3 0 0 0 0-6M8 17h5l3-6h-5l-3 3H4M13 6h3l3 8',
+    camion: 'M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2M15 18H9M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14M7 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4M17 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4',
+    listo: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20M9 12l2 2 4-4', tienda: 'M4 10v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V10M3 9l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0M9 21v-6h6v6',
+    sitio: 'M20 10c0 5-8 12-8 12s-8-7-8-12a8 8 0 0 1 16 0M12 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6'
+  };
+  function icono(n) { var s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); Object.entries({ viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': true }).forEach(function (x) { s.setAttribute(x[0], x[1]); }); p.setAttribute('d', TRAZO[n]); s.append(p); return s; }
+  function dinero(n) { return 'USD ' + Number(n).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  // La foto se achica en el teléfono: pesa poco y sale aunque haya mala señal.
+  async function achicar(archivo) {
+    var b = await createImageBitmap(archivo), k = Math.min(1, 1000 / Math.max(b.width, b.height)), c = el('canvas');
+    c.width = Math.round(b.width * k); c.height = Math.round(b.height * k); c.getContext('2d').drawImage(b, 0, 0, c.width, c.height); b.close();
+    return c.toDataURL('image/jpeg', .7);
+  }
+  /** Cerrar una entrega: cómo pagó, foto y quién recibió. guardar(datos) la manda; si falla, no se pierde lo escrito. */
+  function entrega(p, guardar) {
+    var d = el('dialog'), f = el('form'), b = el('button', 'pri'), err = el('p', 'error'), foto = '', c = {};
+    d.setAttribute('aria-label', 'Entregar'); err.setAttribute('role', 'alert');
+    f.append(el('h2', '', 'Entregar a ' + p.para));
+    if (p.cobrar) {
+      var g = el('fieldset'), m = el('div', 'modos'); g.append(el('legend', '', '¿Cómo pagó los ' + dinero(p.cobrar) + '?'), m);
+      [['efectivo', 'Efectivo'], ['pago_movil', 'Pago Móvil'], ['no_pago', 'No pagó']].forEach(function (x) { var l = el('label'), i = el('input'); i.type = 'radio'; i.name = 'pago'; i.value = x[0]; i.required = true; i.onchange = function () { ref.hidden = x[0] !== 'pago_movil'; }; l.append(i, el('span', '', x[1])); m.append(l); });
+      var ref = el('label', '', 'Referencia del Pago Móvil'); c.ref = el('input', 'campo'); c.ref.inputMode = 'numeric'; c.ref.maxLength = 30; ref.append(c.ref); ref.hidden = true; g.append(ref); f.append(g);
+    }
+    var t = el('label', 'tomar'), i = el('input'), dice = el('span', '', 'Tomar foto de la entrega'); i.type = 'file'; i.accept = 'image/*'; i.setAttribute('capture', 'environment'); t.append(dice, i);
+    i.onchange = async function () {
+      if (!i.files[0]) return;
+      try { var u = await achicar(i.files[0]), v = el('img'); v.src = u; v.alt = 'Foto de la entrega. Toca para cambiarla.'; foto = u.split(',')[1]; t.querySelectorAll('img,span').forEach(function (x) { x.remove(); }); t.prepend(v); err.textContent = ''; } catch (e) { err.textContent = 'No pude leer esa foto. Toma otra.'; }
+      b.textContent = foto ? 'Ya lo entregué' : 'Entregar sin foto';
+    };
+    var q = el('label', '', 'Quién lo recibió (opcional)'); c.rec = el('input', 'campo'); c.rec.maxLength = 80; c.rec.autocomplete = 'off'; q.append(c.rec);
+    b.textContent = 'Entregar sin foto'; var no = el('button', '', 'Todavía no'), a = el('div', 'acciones'); no.type = 'button'; no.onclick = function () { d.close(); }; a.append(b, no);
+    f.append(t, q, err, a); d.append(f); document.body.append(d); d.addEventListener('close', function () { d.remove(); }); d.showModal();
+    f.onsubmit = async function (ev) {
+      ev.preventDefault(); b.disabled = true; err.textContent = '';
+      var r = f.querySelector('[name=pago]:checked');
+      try { await guardar({ pedido: p.id, paso: 'entregado', pago: r ? r.value : undefined, referencia: c.ref ? c.ref.value : '', recibe: c.rec.value, foto: foto }); d.close(); } catch (e) { err.textContent = e.message; b.disabled = false; }
+    };
+  }
+  /** En qué va, como lo cuenta el panel de DI RUTA. «Asignado» es por_recoger antes de que el repartidor salga. */
+  function estado(p) { return p.estado === 'por_recoger' && !p.voy ? 'asignado' : p.estado; }
+  function pasos(p) {
+    var n = { sin_asignar: 1, asignado: 2, por_recoger: 3, en_camino: 4, entregado: 5 }[estado(p)] || 0, o = el('ol', 'pasos');
+    [['caja', 'Recibido'], ['persona', 'Asignado'], ['tienda', 'Recogiendo'], ['camion', 'En camino'], ['listo', 'Entregado']].forEach(function (x, k) { var l = el('li', k < n ? 'ya' : ''), i = el('i'); i.append(icono(x[0])); l.append(i, el('span', '', x[1])); if (k === n - 1) l.setAttribute('aria-current', 'step'); o.append(l); });
+    return o;
+  }
   return {
-    cliente: cliente,
+    cliente: cliente, icono: icono, entrega: entrega, estado: estado, pasos: pasos, servidor: servidor,
+    HORA: { manana: 'Mañana (8:00 a 12:00)', tarde: 'Tarde (12:00 a 17:00)' },
+    // Dónde ve el cliente su pedido.
+    enlace: function (p) { return base + 'seguir/#' + p.codigo; },
+    aviso: function (p) {
+      var t = { en_camino: 'Tu pedido de ' + p.comercio + ' va en camino.', entregado: 'Tu pedido de ' + p.comercio + ' ya fue entregado. ¡Gracias!' }[p.estado] || 'Tu pedido de ' + p.comercio + ' ya está en manos de DI RUTA.';
+      return 'Hola, ' + p.para.split(' ')[0] + '. ' + t + (p.estado === 'entregado' ? '' : ' Míralo aquí: ' + base + 'seguir/#' + p.codigo);
+    },
     // «0414-123.45.67» → 584141234567, como lo pide WhatsApp.
     whatsapp: function (t) { var n = String(t || '').replace(/\D/g, ''); return n.length === 11 && n[0] === '0' ? '58' + n.slice(1) : n.length === 10 ? '58' + n : n; },
-    el: function (t, clase, texto) { var n = document.createElement(t); if (clase) n.className = clase; if (texto != null) n.textContent = texto; return n; },
+    el: el, dinero: dinero,
     hora: function (t) { return new Date(t).toLocaleTimeString('es-VE', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Caracas' }); },
-    dinero: function (n) { return '$' + Number(n).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); },
     mapa: function (id) {
       var m = L.map(id).setView([10.4806, -66.9036], 12);
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
       return m;
     },
     alfiler: function (letra, clase) { return L.divIcon({ html: '<div class="alfiler ' + (clase || '') + '">' + letra + '</div>', className: '', iconSize: [30, 30] }); },
-    moto: function (viva) { return L.divIcon({ html: '<div class="alfiler moto' + (viva ? '' : ' quieta') + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="17" r="3"/><circle cx="19" cy="17" r="3"/><path d="M8 17h5l3-6h-5l-3 3H4M13 6h3l3 8"/></svg></div>', className: 'desliza', iconSize: [42, 42] }); }
+    moto: function (viva) { return L.divIcon({ html: '<div class="alfiler moto' + (viva ? '' : ' quieta') + '">' + icono('moto').outerHTML + '</div>', className: 'desliza', iconSize: [42, 42] }); }
   };
 })();

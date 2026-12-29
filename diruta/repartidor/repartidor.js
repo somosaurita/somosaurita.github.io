@@ -89,30 +89,32 @@
     dibujar();
   }
   function vacia() { var v = el('div', 'papel vacio'); v.append(el('h2', '', 'No tienes pedidos ahora'), el('p', '', 'Cuando te asignen uno, aparece aquí solo.')); return v; }
+  // Los pasos de DI RUTA: voy a recogerlo, ya lo recogí, ya lo entregué.
   function tarjeta(p) {
-    var a = el('article', 'papel'), va = p.estado === 'en_camino', l = el('div', 'linea'), d = el('div', 'datos'), c = el('div', 'acciones'), b = el('button', 'pri', va ? 'Ya lo entregué' : 'Ya lo recogí');
-    l.append(el('h2', '', va ? p.para : p.comercio), el('span', 'e ' + p.estado, va ? 'En camino' : 'Por recoger'));
-    [va ? ['Entregar en', p.para_dir] : ['Recoger en', p.de_dir], va ? ['Viene de', p.comercio] : ['Después va a', p.para + '. ' + p.para_dir], p.nota && ['Indicaciones', p.nota]].filter(Boolean).forEach(function (x) { var i = el('div'); i.append(el('b', '', x[0]), x[1]); d.append(i); });
-    a.append(l, d);
-    if (p.cobrar) a.append(el('p', 'cobra', 'Cobra ' + R.dinero(p.cobrar) + ' al entregar'));
-    var n = R.whatsapp(p.telefono), lat = va ? p.para_lat : p.de_lat, lng = va ? p.para_lng : p.de_lng;
+    var a = el('article', 'papel'), e = R.estado(p), va = e === 'en_camino', l = el('div', 'linea'), c = el('div', 'acciones'), s = el('div', 'sitio'), i = el('i'), d = el('dl');
+    l.append(el('h2', '', va ? p.para : p.comercio), el('span', 'e ' + e, { asignado: 'Asignado', por_recoger: 'Recogiendo', en_camino: 'En camino' }[e]));
+    i.append(R.icono(va ? 'sitio' : 'tienda')); s.append(i, d);
+    (va ? [['Entrega', p.para_dir], ['Indicaciones', p.nota], ['Horario', R.HORA[p.para_horario]], ['Viene de', p.comercio]] : [['Recolección', p.de_dir], ['Indicaciones', p.de_nota], ['Entrega el paquete', p.de_contacto], ['Horario', R.HORA[p.de_horario]], ['Después va a', p.para + '. ' + p.para_dir]]).concat([['Paquetes', p.paquetes > 1 || p.peso ? p.paquetes + (p.peso ? ' · ' + p.peso.toLocaleString('es-VE') + ' kg' : '') : '']]).forEach(function (x) { if (!x[1]) return; var q = el('div'); q.append(el('dt', '', x[0]), el('dd', '', x[1])); d.append(q); });
+    a.append(l, s);
+    var n = R.whatsapp(va ? p.telefono : p.de_tel), lat = va ? p.para_lat : p.de_lat, lng = va ? p.para_lng : p.de_lng;
     function enlace(t, h) { var x = el('a', 'b', t); x.href = h; if (/^http/.test(h)) { x.target = '_blank'; x.rel = 'noopener'; } c.append(x); }
-    if (n && va) { enlace('Llamar', 'tel:+' + n); enlace('WhatsApp', 'https://wa.me/' + n); }
+    if (n) enlace('Llamar', 'tel:+' + n);
+    if (n && va) enlace('Avisarle', 'https://wa.me/' + n + '?text=' + encodeURIComponent(R.aviso(p)));
     if (lat != null) enlace('Google Maps', 'https://www.google.com/maps/dir/?api=1&destination=' + lat + ',' + lng);
     if (c.children.length) a.append(c);
-    b.style.marginTop = '14px';
+    if (p.cobrar) a.append(el('p', 'cobra', 'Cobra ' + R.dinero(p.cobrar) + ' al entregar'));
+    var b = el('button', 'pri', va ? 'Entregar' : e === 'asignado' ? 'Voy a recogerlo' : 'Ya lo recogí');
     b.onclick = async function () {
+      if (va) return R.entrega(p, async function (x) { await pedir('paso', x); avisar('Entregado. ¡Bien hecho!'); traer(); });
       // Primero la ubicación. Si el teléfono no la deja usar, el pedido no se queda parado.
-      if (!va && estado !== 'si' && estado !== 'negada' && !sinGps) { encender(); avisar('Primero enciende tu ubicación.'); scrollTo({ top: 0, behavior: 'smooth' }); return; }
-      if (va && !await seguro('¿Ya entregaste el pedido de ' + p.para + '?')) return;
+      if (estado !== 'si' && estado !== 'negada' && !sinGps) { encender(); avisar('Primero enciende tu ubicación.'); scrollTo({ top: 0, behavior: 'smooth' }); return; }
       b.disabled = true;
-      try { await pedir('paso', { pedido: p.id, paso: va ? 'entregado' : 'recogido' }); avisar(va ? 'Entregado. ¡Bien hecho!' : 'Recogido. Vas en camino.'); } catch (e) { avisar(e.message); }
+      try { await pedir('paso', { pedido: p.id, paso: e === 'asignado' ? 'voy' : 'recogido' }); avisar(e === 'asignado' ? 'Listo, vas a recogerlo.' : 'Recogido. Vas en camino.'); } catch (x) { avisar(x.message); }
       b.disabled = false; traer();
     };
     a.append(b);
     return a;
   }
-  function seguro(t) { var d = $('d-seguro'); $('s-texto').textContent = t; d.returnValue = ''; d.showModal(); return new Promise(function (si) { d.addEventListener('close', function () { si(d.returnValue === 'si'); }, { once: true }); }); }
 
   /* ---------- su mapa: así no tiene que salirse de esta pantalla ---------- */
   var mapa, capa, yo, encuadre = '';

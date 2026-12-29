@@ -78,8 +78,8 @@
   .hueso{display:inline-block;width:6.5em;max-width:80%;height:.85em;border-radius:8px;background:rgba(28,26,24,.13)}
   .cifra.sola{grid-column:1/-1}
   /* DI RUTA: tercera plataforma. Con pantalla ancha va al lado de las otras dos; si no cabe, ocupa la fila de abajo. */
-  .vista.camino{background:var(--noche)}
-  #taller .vista.camino svg{display:block;width:100%;height:100%;stroke-width:3}
+  .vista.camino{display:grid;place-items:center;background:#fff}
+  #taller .vista.camino img{width:min(66%,240px);height:auto;object-fit:contain}
   .general:has(.diruta){grid-auto-flow:row;grid-template-columns:1fr 1fr}
   .general>.diruta{grid-column:1/-1;order:1}
   @media(min-width:761px) and (max-width:1439px){
@@ -738,7 +738,7 @@
     var n = nodo('section', 'negocio diruta'), f = nodo('button', 'ficha'), P = window.DIRUTA || [], ya = P.filter(function (x) { return x[2]; }).length;
     n.setAttribute('aria-label', 'DI RUTA');
     f.type = 'button';
-    f.innerHTML = '<span class="vista camino"><svg viewBox="0 0 240 112" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path stroke="#57514a" d="M-10 30H250M-10 84H250M80-10V122M120-10V122M160-10V122"/><path stroke="#d98f68" stroke-width="6" d="M80 84H120V30H160"/><circle cx="80" cy="84" r="9" fill="#fffdf9" stroke="#d98f68" stroke-width="5"/><circle cx="160" cy="30" r="9" fill="#d98f68" stroke="#fffdf9" stroke-width="5"/></svg></span><span class="texto"><b>DI RUTA</b><span>Entrar' + trazo('M5 12h14M13 6l6 6-6 6') + '</span></span>';
+    f.innerHTML = '<span class="vista camino"><img src="diruta/logo.svg" alt="" width="1456" height="264"></span><span class="texto"><b>DI RUTA</b><span>Entrar' + trazo('M5 12h14M13 6l6 6-6 6') + '</span></span>';
     f.addEventListener('click', abrirDiruta);
     var c = cifra(['En construcción', ya + ' de ' + P.length, 'partes listas'], 'mes'), linea = nodo('div', 'linea'), riel = nodo('div', 'riel'), i = nodo('i');
     linea.append(c.children[1], c.children[2]);

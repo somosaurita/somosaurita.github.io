@@ -3,7 +3,7 @@ import { sha256, aleatoria } from './cripto.js';
 import { exigir } from './falla.js';
 
 const DIA = 86400000, DURA = 90 * DIA; // sin usarla; mientras se use no vence
-const limpio = (u) => String(u || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 60);
+export const limpio = (u) => String(u || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 60);
 
 async function deConciliacion(env, llave) {
   const ruta = '/api/datos?mes=2000-01', o = { headers: { authorization: 'Bearer ' + llave } };
@@ -31,13 +31,13 @@ export async function entrar(env, b) {
 
 export async function invitar(env, id) {
   const codigo = aleatoria();
-  const r = await env.DB.prepare("UPDATE personas SET invitacion=?, invitacion_vence=? WHERE id=? AND rol='repartidor' AND activo=1").bind(await sha256(codigo), Date.now() + 2 * DIA, id).run();
-  exigir(r.meta.changes, 404, 'Ese repartidor ya no está.');
-  return { enlace: env.ORIGEN + '/diruta/repartidor/#entrar=' + codigo };
+  const r = await env.DB.prepare("UPDATE personas SET invitacion=?, invitacion_vence=? WHERE id=? AND rol IN ('repartidor','comercio') AND activo=1 RETURNING rol").bind(await sha256(codigo), Date.now() + 2 * DIA, id).first();
+  exigir(r, 404, 'Esa persona ya no está.');
+  return { enlace: env.ORIGEN + (r.rol === 'comercio' ? '/diruta/?comercio#entrar=' : '/diruta/repartidor/#entrar=') + codigo };
 }
 
 async function deInvitacion(env, b) {
-  const p = await env.DB.prepare('SELECT id, nombre, invitacion FROM personas WHERE invitacion=? AND invitacion_vence>? AND activo=1').bind(await sha256(String(b.codigo || '')), Date.now()).first();
+  const p = await env.DB.prepare('SELECT id, nombre, rol, invitacion FROM personas WHERE invitacion=? AND invitacion_vence>? AND activo=1').bind(await sha256(String(b.codigo || '')), Date.now()).first();
   exigir(p, 404, 'Este enlace ya se usó o venció. Pide otro.');
   return p;
 }
@@ -46,14 +46,14 @@ export async function aceptar(env, b) {
   const p = await deInvitacion(env, b);
   const r = await env.DB.prepare('UPDATE personas SET invitacion=NULL, invitacion_vence=NULL, entro=? WHERE id=? AND invitacion=?').bind(Date.now(), p.id, p.invitacion).run();
   exigir(r.meta.changes, 404, 'Este enlace ya se usó o venció. Pide otro.');
-  // Un repartidor, un teléfono: el anterior queda afuera.
-  await env.DB.prepare('DELETE FROM sesiones WHERE persona=?').bind(p.id).run();
+  // Un repartidor, un teléfono: el anterior queda afuera. Un comercio puede tener varios.
+  if (p.rol === 'repartidor') await env.DB.prepare('DELETE FROM sesiones WHERE persona=?').bind(p.id).run();
   return abrirSesion(env, p.id);
 }
 
 export async function quien(env, req) {
   const llave = await sha256((req.headers.get('authorization') || '').replace(/^Bearer /, ''));
-  const u = await env.DB.prepare('SELECT p.id, p.nombre, p.rol, p.lat, p.lng, p.cuando, p.pedida, p.compartiendo, s.creado FROM sesiones s JOIN personas p ON p.id=s.persona WHERE s.llave=? AND s.creado>? AND p.activo=1').bind(llave, Date.now() - DURA).first();
+  const u = await env.DB.prepare('SELECT p.id, p.nombre, p.rol, p.lat, p.lng, p.cuando, p.pedida, p.compartiendo, p.dir, p.dir_lat, p.dir_lng, s.creado FROM sesiones s JOIN personas p ON p.id=s.persona WHERE s.llave=? AND s.creado>? AND p.activo=1').bind(llave, Date.now() - DURA).first();
   exigir(u, 401, 'Entra de nuevo.');
   if (Date.now() - u.creado > DIA) await env.DB.prepare('UPDATE sesiones SET creado=? WHERE llave=?').bind(Date.now(), llave).run();
   return u;
