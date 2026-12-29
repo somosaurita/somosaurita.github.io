@@ -101,7 +101,8 @@
     function enlace(t, h) { var x = el('a', 'b', t); x.href = h; if (/^http/.test(h)) { x.target = '_blank'; x.rel = 'noopener'; } c.append(x); }
     if (n) enlace('Llamar', 'tel:+' + n);
     if (n && va) enlace('Avisarle', 'https://wa.me/' + n + '?text=' + encodeURIComponent(R.aviso(p)));
-    if (lat != null) enlace('Google Maps', 'https://www.google.com/maps/dir/?api=1&destination=' + lat + ',' + lng);
+    // Abre la aplicación de Google Maps con la ruta. Es gratis y no usa clave. Sin punto marcado, busca la dirección escrita.
+    enlace('Ir con Google Maps', 'https://www.google.com/maps/dir/?api=1&dir_action=navigate&destination=' + encodeURIComponent(lat != null ? lat + ',' + lng : (va ? p.para_dir : p.de_dir) + ', Venezuela'));
     if (c.children.length) a.append(c);
     if (p.cobrar) a.append(el('p', 'cobra', 'Cobra ' + R.dinero(p.cobrar) + ' al entregar'));
     var b = el('button', 'pri', va ? 'Entregar' : e === 'asignado' ? 'Voy a recogerlo' : 'Ya lo recogí');
