@@ -164,7 +164,7 @@
   }
 
   // Lo que cobra el banco, igual que en la hoja: 0,30 % de lo que sale y 1,5 % de lo que entra, mínimo Bs 14.
-  function sinComision(f) { return !f.aqui && f.cuenta === 1 && f.bolivares > 0 && f.comision == null && f.fecha >= '2026-12-01' && enBs(f.caja); }
+  function sinComision(f) { return !f.aqui && !f.calculado && f.cuenta === 1 && f.bolivares > 0 && f.comision == null && f.fecha >= '2026-12-01' && enBs(f.caja); }
   function enBs(id) { return datos.cajas.some(function (c) { return c.id === id && c.bolivares; }); }
   function calculada(f) { return Math.max(1400, Math.round(f.bolivares * (f.sentido === 'entra' ? 0.015 : 0.003))); }
   function preguntar(f) {
@@ -192,6 +192,10 @@
 
   function pintar() {
     $('puerta').hidden = true; $('app').hidden = false;
+    // Un saldo que nadie ha comparado con POS Gold no se muestra como si estuviera bien.
+    var duda = 'cuadrada' in datos && sinCuadrar();
+    $('saldos').classList.toggle('duda', !!duda);
+    $('confianza').textContent = !('cuadrada' in datos) ? '' : duda ? 'Estos saldos pueden estar mal. ' + duda : 'Iguales a POS Gold el ' + sinPunto(datos.cuadrada.cuando) + '. Los recibos y pagos entran solos; un traslado hecho después de esa hora todavía no está aquí.';
     // Todas las cajas se ven iguales; la de bolívares va primero.
     $('cajas').replaceChildren.apply($('cajas'), datos.cajas.filter(function (c) { return c.bolivares || Math.abs(c.saldo) >= 100; }).map(function (c) {
       // Sin el saldo de partida nunca se inventa una cifra.
@@ -201,6 +205,7 @@
       if (c.bolivares) li.append(el('strong', usd(c.saldo) + ' en POS Gold', 'num'));
       // Tasas para hacer cuentas: la última recibida y el promedio de las últimas 10 (movimientos con tasa).
       if (c.bolivares) { var con = filas.filter(function (f) { return f.tasa > 0; }).slice(0, 10); if (con.length) { var suma = con.reduce(function (t, f) { return t + Number(f.tasa); }, 0); li.append(el('small', 'Última tasa: ' + n4.format(con[0].tasa) + ' · Promedio de las últimas ' + con.length + ': ' + n4.format(suma / con.length), 'tasas')); } }
+      if (duda) li.append(el('em', 'Sin confirmar'));
       li.append(b); return li;
     }));
     // Una caja no puede deber dinero: si sale en negativo, falta anotar lo que le llegó de otra.
@@ -483,6 +488,7 @@
     if (!f.nota) partes.push(dato(f, 'nota', '', 'Observación'));
     partes.filter(Boolean).forEach(function (x, i) { if (i) chico.append(el('i', ' · ')); chico.append(x); });
     q.append(chico);
+    if (f.calculado) q.append(el('small', 'Bolívares calculados a la tasa de ese día: en POS Gold no los escribieron'));
     if (f.revisar) q.append(el('small', bs(f.bolivares) + ' entre ' + n4.format(f.tasa) + ' da ' + usd(f.bolivares / f.tasa)));
     if (f.al_reves) q.append(el('small', 'En POS Gold entró, pero el renglón copiado dice que salió. Si está bien, escribe una observación.'));
     if (f.nota) { var o = el('small'); o.append(dato(f, 'nota', '“' + f.nota + '”')); q.append(o); }
@@ -519,7 +525,7 @@
     if (k === 'nota') return true;
     if (f.aqui) return k === 'tasa' ? f.moneda !== 'USD' : k === 'caja' ? f.sentido !== 'traslado' : k === 'concepto' ? f.sentido !== 'traslado' : k === 'asesor' ? f.sentido === 'entra' : k === 'comision' ? f.moneda === 'VES' : true;
     if (k === 'concepto') return f.sentido === 'entra';
-    if (k === 'comision') return f.cuenta === 1 && f.bolivares > 0 && enBs(f.caja);
+    if (k === 'comision') return !f.calculado && f.cuenta === 1 && f.bolivares > 0 && enBs(f.caja);
     return (k === 'monto' || k === 'tasa') && f.reparto === 1 && f.bolivares > 0 && f.tasa > 0;
   }
   // «vacio» es lo que se ofrece agregar cuando no hay nada.

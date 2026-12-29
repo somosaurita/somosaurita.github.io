@@ -3,7 +3,7 @@
 // el saldo en bolívares, si la tasa es negociada o personal, notas, y lo que aún no se ha reportado.
 import * as acceso from './acceso.js';
 import { Falla, exigir } from './falla.js';
-import { leido, lecturas, comparar, unir } from './api.js';
+import { leido, comparar, unir } from './api.js';
 import { observacion, facturas } from './leer.js';
 import * as cruces from './cruces.js';
 import * as control from './control.js';
@@ -395,7 +395,6 @@ async function atender(req, env) {
   const url = new URL(req.url), clave = req.method + ' ' + url.pathname.replace(/^\/api\//, '');
   const cuerpo = req.method === 'POST' ? await req.json().catch(() => null) || {} : {};
   if (Object.hasOwn(ABIERTAS, clave)) return ABIERTAS[clave](env, cuerpo);
-  if (clave === 'POST lecturas') return lecturas(env, req, cuerpo);
   if (clave === 'POST leido') return leido(env, req, cuerpo, async (cajas) => {
     if (!cajas.length) return;
     await env.DB.batch([...cajas.flatMap((c) => unir(env, c)), subir(env)]);

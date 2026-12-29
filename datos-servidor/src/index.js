@@ -9,7 +9,6 @@ import { catalogo } from './catalogo.js';
 import { pedidos } from './pedidos.js';
 import { informes } from './informes.js';
 import { oficina } from './oficina.js';
-import { cajas } from './cajas.js';
 import aura from '../marcas/aura.js';
 import italiana from '../marcas/italiana.js';
 
@@ -62,7 +61,6 @@ export class Marca extends DurableObject {
       if (min % cada) continue;
       try { await this.m[n](); hecho[n] = 1; } catch (e) { console.error(this.nombre, n, String(e)); hecho[n] = String(e).slice(0, 120); }
     }
-    if (this.nombre === 'aura') try { await cajas(this.g, this.env.CONC); hecho.cajas = 1; } catch (e) { console.error('cajas', String(e)); hecho.cajas = String(e).slice(0, 120); }
     if (!(min % 60)) this.g.limpiar();
     this.p.setProperty('ultima_vuelta', JSON.stringify({ t, ms: Date.now() - t, hecho }));
   }

@@ -44,6 +44,9 @@ button:disabled{opacity:.55;cursor:default}
 #cajas strong{font-size:14px;font-weight:700}
 #cajas button{min-height:0;padding:4px 0;font-size:12.5px;font-weight:600;color:var(--suave);text-decoration:underline;text-underline-offset:3px}
 #cajas button:hover{color:var(--tinta)}
+#cajas em{font-size:12.5px;font-style:normal;font-weight:700;color:#a3260f}
+#confianza{margin:10px 2px 0;font-size:13.5px}
+.duda #confianza{font-weight:700;color:#a3260f}
 
 #avisos{display:grid;gap:8px;margin:0 0 26px}
 #avisos:empty{display:none}
@@ -340,7 +343,7 @@ li{margin:4px 0}
   #saldos{margin:22px 0}
   #cajas{grid-template-columns:1fr;gap:8px}
   #cajas li{grid-template-columns:1fr auto;align-items:center;gap:0 12px;padding:12px 16px}
-  #cajas span{grid-column:1/-1}
+  #cajas span,#cajas em{grid-column:1/-1}
   #cajas b{grid-area:2/2;font-size:18px}
   /* El saldo en bolívares es largo: va en su propia fila para que nunca salga cortado. */
   #cajas li:has(strong) :is(b,strong,small,button){grid-area:auto;grid-column:1/-1;justify-self:start}

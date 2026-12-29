@@ -37,23 +37,11 @@ async function pendientes(env, primera, avanzaron, cupo) {
   return lista.slice(0, Math.max(0, cupo));
 }
 
-async function lector(env, req) {
+/** El lector envía lo que consultó y recibe lo siguiente que debe consultar. */
+export async function leido(env, req, b, alCambiar) {
   const llave = await sha256((req.headers.get('authorization') || '').replace(/^Bearer /, ''));
   const c = await env.DB.prepare("UPDATE conectores SET ultimo=? WHERE llave=? AND via='nube'").bind(Date.now(), llave).run();
   exigir(c.meta.changes, 401, 'Este lector no está autorizado.');
-}
-
-/** Lo que respondió la API sobre los traslados entre cajas. */
-export async function lecturas(env, req, b) {
-  await lector(env, req);
-  const l = (Array.isArray(b.lecturas) ? b.lecturas : []).slice(0, 30);
-  if (l.length) await env.DB.batch(l.map((x) => env.DB.prepare('INSERT OR REPLACE INTO lecturas (consulta, visto, estado, respuesta) VALUES (?,?,?,?)').bind(String(x.consulta).slice(0, 200), Date.now(), Number(x.estado) || 0, String(x.respuesta).slice(0, 4000))));
-  return { ok: true };
-}
-
-/** El lector envía lo que consultó y recibe lo siguiente que debe consultar. */
-export async function leido(env, req, b, alCambiar) {
-  await lector(env, req);
   const docs = Array.isArray(b.docs) ? b.docs.slice(0, 200) : [], avanzaron = new Set(), pasos = [], ahora = Date.now();
   for (const d of docs) {
     const tipo = NOMBRE[d.t], n = Number(d.n);
@@ -163,9 +151,8 @@ export const unir = (env, caja) => [
 
 /** Lo que dice la API contra lo que ya había, documento por documento. */
 export async function comparar(env) {
-  const traslados = (await env.DB.prepare('SELECT * FROM lecturas ORDER BY consulta').all()).results;
   const [docs, cajas] = (await env.DB.batch([env.DB.prepare('SELECT documento, faltas, visto, crudo, conector, motivo FROM api'), env.DB.prepare('SELECT id, nombre FROM cajas')])).map((x) => x.results);
-  const idCaja = new Map(cajas.map((c) => [nombre(c.nombre), c.id])), r = { traslados, leidos: docs.length, sin_entender: [], motivos: {}, nuevos: 0, varias_lineas: 0, comparados: 0, iguales: 0, anulados: 0, sin_centavos: 0, centavos: 0, distintos: {} };
+  const idCaja = new Map(cajas.map((c) => [nombre(c.nombre), c.id])), r = { leidos: docs.length, sin_entender: [], motivos: {}, nuevos: 0, varias_lineas: 0, comparados: 0, iguales: 0, anulados: 0, sin_centavos: 0, centavos: 0, distintos: {} };
   for (const d of docs) {
     if (!d.crudo) { r.sin_entender.push(d.documento); r.motivos[d.documento] = { trae: d.motivo, no_existe: d.faltas, visto: d.visto }; continue; }
     const x = JSON.parse(d.crudo), c = JSON.parse(d.conector || '[]'), caja = idCaja.get(nombre(x.caja)), f = filaApi(d.documento, x, caja);
