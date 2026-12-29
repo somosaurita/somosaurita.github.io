@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>DI RUTA · Somos Aurita</title>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--hoja:#efe7da;--tinta:#1c1a18;--suave:#57514a;--papel:#fffdf9}
+*{box-sizing:border-box}
+html{color-scheme:light}
+body{margin:0;min-height:100dvh;background:var(--hoja);color:var(--tinta);font:15px/1.5 Montserrat,system-ui,sans-serif}
+main{padding:0 14px 40px}
+h1,h2,p,ol{margin:0;padding:0}
+header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:20px 40px;padding:28px;border-radius:22px;background:var(--tinta);color:#fff}
+h1{font-size:40px;font-weight:700;letter-spacing:-.04em;line-height:1.05}
+header p{margin-top:8px;max-width:46ch;color:#e6dac5}
+.va{min-width:220px;flex:0 1 320px}
+.va b{font-weight:600}
+.riel{height:7px;margin-top:10px;border-radius:7px;overflow:hidden;background:#57514a}
+.riel i{display:block;height:100%;border-radius:7px;background:#d98f68}
+section{margin-top:12px;padding:24px 28px 10px;border-radius:22px;background:var(--papel)}
+h2{font-size:20px;font-weight:700;letter-spacing:-.025em}
+section>p{color:var(--suave)}
+ol{margin-top:14px;list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));column-gap:40px}
+li{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:74px;padding:12px 0;border-top:1px solid #ece4d7}
+li b{display:block;font-weight:700}
+li span{color:var(--suave);font-size:14px}
+li em{flex:none;font-style:normal;font-size:13px;font-weight:600;padding:5px 12px;border-radius:10px;background:#f6f0e6}
+li em.si{background:#f3cdb4}
+@media(max-width:760px){main{padding:0 10px 24px}header{padding:22px 20px}h1{font-size:32px}section{padding:20px 20px 8px}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div><h1>DI RUTA</h1><p>Plataforma de envíos para comercios. La construimos desde cero, aparte de AURA e Italiana.</p></div>
+    <div class="va"><b id="va"></b><div class="riel"><i id="i"></i></div></div>
+  </header>
+  <section>
+    <h2>Lo que vamos a construir</h2>
+    <p>Primera propuesta. Podemos cambiar el orden, quitar o agregar.</p>
+    <ol id="l"></ol>
+  </section>
+</main>
+<script>document.write('<script src="partes.js?v=' + Date.now() + '"><\/script>');</script>
+<script>
+(function () {
+  var P = window.DIRUTA, n = P.filter(function (x) { return x[2]; }).length;
+  document.getElementById('va').textContent = n + ' de ' + P.length + ' partes listas';
+  document.getElementById('i').style.width = n / P.length * 100 + '%';
+  P.forEach(function (x) {
+    var li = document.createElement('li'), d = document.createElement('div'), b = document.createElement('b'), s = document.createElement('span'), e = document.createElement('em');
+    b.textContent = x[0]; s.textContent = x[1]; e.textContent = x[2] ? 'Lista' : 'Por hacer'; if (x[2]) e.className = 'si';
+    d.append(b, s); li.append(d, e); document.getElementById('l').appendChild(li);
+  });
+})();
+</script>
+</body>
+</html>

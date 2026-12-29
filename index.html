@@ -77,6 +77,21 @@
   .pendiente b{font-weight:700;font-variant-numeric:tabular-nums}
   .hueso{display:inline-block;width:6.5em;max-width:80%;height:.85em;border-radius:8px;background:rgba(28,26,24,.13)}
   .cifra.sola{grid-column:1/-1}
+  /* DI RUTA: tercera plataforma. Con pantalla ancha va al lado de las otras dos; si no cabe, ocupa la fila de abajo. */
+  .vista.camino{background:var(--noche)}
+  #taller .vista.camino svg{display:block;width:100%;height:100%;stroke-width:3}
+  .general:has(.diruta){grid-auto-flow:row;grid-template-columns:1fr 1fr}
+  .general>.diruta{grid-column:1/-1;order:1}
+  @media(min-width:761px) and (max-width:1439px){
+    #taller .diruta .ficha{grid-column:1}
+    .diruta .cifra.mes{grid-column:2}
+  }
+  @media(min-width:1440px){
+    .general:has(.diruta){grid-template-columns:repeat(3,minmax(0,1fr))}
+    .general>.diruta{grid-column:auto}
+    .general:has(.diruta) .ficha .vista{flex-basis:36%}
+    .general:has(.diruta) .mes .linea p{text-align:right}
+  }
   .mes .hueso{background:#3a342d}
 
   #viendo{display:flex;flex:none;align-items:center;justify-content:center;gap:6px 16px;padding:7px 14px;background:#d98f68;color:#1c1a18;font-size:14px;font-weight:600;text-align:center}
@@ -155,6 +170,9 @@
     #lado>button>span{display:block!important;flex:none;max-width:100%}
     #lado :is(.fl,small),#lado .pie{display:none}
     #lado>button>small{display:block!important;position:absolute;margin:-30px 0 0 34px;padding:0 5px;border-radius:9px;background:var(--noche);color:#fff;font-size:10.5px;line-height:17px}
+    /* Con muchas pantallas los nombres no caben: el menú se desliza. */
+    #lado:has(>button:nth-child(9)){overflow:auto hidden}
+    #lado:has(>button:nth-child(9))>button{flex:0 0 70px}
     #lado .dentro{position:absolute;z-index:6;inset:auto 0 calc(100% + 8px);display:grid!important;grid-template-columns:1fr 1fr;padding:8px;border-radius:18px;background:#fffdf9;box-shadow:0 8px 30px rgba(28,26,24,.25)}
     #lado .dentro button{min-height:46px;padding:0 14px;font-size:14px}
     #lado .dentro span{display:block!important}
@@ -167,7 +185,7 @@
     .fotos{order:-1;height:24vh;min-height:150px;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
     .pieza .sello{left:8px;top:8px;width:56px;height:46px;border-radius:13px}
     .pieza .sello img{max-width:44px;max-height:34px}
-    .general{display:block;padding:0 10px 12px}
+    .general,.general:has(.diruta){display:block;padding:0 10px 12px}
     .negocio{gap:10px}.negocio+.negocio{margin-top:26px}
     #taller .ficha{height:112px;gap:12px;padding-right:12px}.ficha .vista{flex-basis:36%}.ficha .sello{width:56px;height:48px}.mes .linea p{text-align:right}
     #lado>button{letter-spacing:-.045em;padding-inline:0}.ficha b{font-size:17px}
@@ -223,6 +241,7 @@
 </div>
 
 <script src="tema.js"></script>
+<script src="diruta/partes.js"></script>
 <script src="conciliacion/acceso.js?v=2112"></script>
 <script src="rutas/acceso.js?v=2112"></script>
 <script src="crm/acceso.js"></script>
@@ -399,7 +418,7 @@
     ['Productos', ['inventario', 'catalogo']],
     ['Equipo', ['tareas', 'coach', 'gangabeast', 'biblio', 'capacitacion']]
   ];
-  var SUELTAS = { '': 'resumen', logistica: 'camion', despachos: 'camion', general: 'resumen', aura: 'tienda', italiana: 'frasco', crm: 'chat', conciliacion: 'recibo', rutas: 'ruta', visitas: 'barras', informes: 'informe' };
+  var SUELTAS = { '': 'resumen', logistica: 'camion', despachos: 'camion', general: 'resumen', aura: 'tienda', italiana: 'frasco', crm: 'chat', conciliacion: 'recibo', rutas: 'ruta', visitas: 'barras', informes: 'informe', diruta: 'camion' };
   var ANGOSTO = 'hub_menu_angosto', actual = '', grupoAbierto = null, firmaLado = '';
   var telefono = window.matchMedia('(max-width:760px)');
 
@@ -502,6 +521,7 @@
       else if (pendientes.indexOf(id) >= 0) r.push([MARCAS[id].nombre, function () { pedirClave(id); }, {}, id]);
     });
     if (r.length === IDS.length) r.unshift(['General', abrirGeneral, { aqui: actual === 'general' }, 'general']);
+    if (veDiruta()) r.push(['DI RUTA', abrirDiruta, { aqui: actual === 'diruta' }, 'diruta']);
     if (hayCrm && IDS.some(tiene)) r.push(['CRM', abrirCrm, { aqui: actual === 'crm', cuenta: urgente ? (urgente > 99 ? '99+' : String(urgente)) : '' }, 'crm']);
     if (veConc()) r.push(['Conciliación', abrirConc, { aqui: actual === 'conciliacion' }, 'conciliacion']);
     if (veRutas()) r.push(['Rutas', abrirRutas, { aqui: actual === 'rutas' }, 'rutas']);
@@ -602,7 +622,7 @@
     if (actual !== id) { limpiarBusca(); actual = id; firmaLado = ''; grupoAbierto = null; }
     var b = $('b-lugar'), yo = como ? como.n : localStorage.getItem('ita_eq_n') || localStorage.getItem(YO) || '', u = $('b-yo');
     b.innerHTML = '<span></span>' + (lugares().length > 1 ? FL : '');
-    b.firstChild.textContent = MARCAS[id] ? MARCAS[id][telefono.matches ? 'corto' : 'nombre'] : { general: 'General', crm: 'CRM', conciliacion: 'Conciliación', rutas: 'Rutas', visitas: 'Visitas de AURA', informes: 'Informes' }[id];
+    b.firstChild.textContent = MARCAS[id] ? MARCAS[id][telefono.matches ? 'corto' : 'nombre'] : { general: 'General', crm: 'CRM', conciliacion: 'Conciliación', rutas: 'Rutas', visitas: 'Visitas de AURA', informes: 'Informes', diruta: 'DI RUTA' }[id];
     u.innerHTML = '<span class="cara"></span><span></span>' + FL;
     u.firstChild.textContent = yo.charAt(0);
     u.children[1].textContent = yo;
@@ -688,9 +708,36 @@
     }
     return n;
   }
+  // Todavía no tiene cifras propias: muestra cuánto va construido.
+  function fichaDiruta() {
+    var n = nodo('section', 'negocio diruta'), f = nodo('button', 'ficha'), P = window.DIRUTA || [], ya = P.filter(function (x) { return x[2]; }).length;
+    n.setAttribute('aria-label', 'DI RUTA');
+    f.type = 'button';
+    f.innerHTML = '<span class="vista camino"><svg viewBox="0 0 240 112" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path stroke="#57514a" d="M-10 30H250M-10 84H250M80-10V122M120-10V122M160-10V122"/><path stroke="#d98f68" stroke-width="6" d="M80 84H120V30H160"/><circle cx="80" cy="84" r="9" fill="#fffdf9" stroke="#d98f68" stroke-width="5"/><circle cx="160" cy="30" r="9" fill="#d98f68" stroke="#fffdf9" stroke-width="5"/></svg></span><span class="texto"><b>DI RUTA</b><span>Entrar' + trazo('M5 12h14M13 6l6 6-6 6') + '</span></span>';
+    f.addEventListener('click', abrirDiruta);
+    var c = cifra(['En construcción', ya + ' de ' + P.length, 'partes listas'], 'mes'), linea = nodo('div', 'linea'), riel = nodo('div', 'riel'), i = nodo('i');
+    linea.append(c.children[1], c.children[2]);
+    i.style.width = (P.length ? ya / P.length * 100 : 0) + '%';
+    riel.appendChild(i);
+    c.append(linea, riel);
+    n.append(f, c);
+    var p = nodo('div', 'pendiente');
+    p.appendChild(nodo('h3', '', 'Lo que sigue'));
+    P.filter(function (x) { return !x[2]; }).slice(0, 4).forEach(function (x) {
+      var b = nodo('button');
+      b.type = 'button';
+      b.append(nodo('span', '', x[0]));
+      b.addEventListener('click', abrirDiruta);
+      p.appendChild(b);
+    });
+    if (p.children.length > 1) n.appendChild(p);
+    return n;
+  }
   function pintarGeneral() {
     var g = $('marco-general'), pendientes = faltan();
     if (!g) return;
+    var dr = g.querySelector('.diruta');
+    if (veDiruta() && !dr) g.appendChild(fichaDiruta()); else if (dr && !veDiruta()) dr.remove();
     IDS.forEach(function (id) {
       var ya = g.querySelector('[data-id=' + id + ']');
       if (!tiene(id) && pendientes.indexOf(id) < 0) { if (ya) ya.remove(); return; }
@@ -702,7 +749,7 @@
       var n = negocio(id, datos);
       n.__firma = firma;
       n.dataset.abre = tiene(id);
-      if (ya) ya.replaceWith(n); else g.appendChild(n);
+      if (ya) ya.replaceWith(n); else g.insertBefore(n, g.querySelector('.diruta'));
     });
   }
   function abrirGeneral() {
@@ -790,6 +837,9 @@
   function abrirInformes() { mostrarMarco('informes', 'Informes', 'informes/?v=' + Date.now()); }
   // Las visitas de la web son solo de Juan Pablo. Los números los cuida el servidor.
   function veVisitas() { return (!como || Rutas.es(como.u)) && Rutas.es(localStorage.getItem(YO) || ''); }
+  // DI RUTA, la plataforma nueva (29-dic-2026). Mientras se construye la ve solo Juan Pablo.
+  function veDiruta() { return veVisitas(); }
+  function abrirDiruta() { mostrarMarco('diruta', 'DI RUTA', 'diruta/?v=' + Date.now()); }
   function abrirVisitas() { mostrarMarco('visitas', 'Visitas de AURA', 'visitas/?v=' + Date.now()); }
   // GangaBeast, «Todo el equipo»: la oficina 3D va donde estaba la isla. Orden de Juan Pablo, 24-dic-2026.
   // Orden de Juan Pablo (24-dic-2026): la oficina es para todo el equipo. Quien no tiene «Todo el equipo» la ve en su propia tarjeta, debajo de su GangaBeast.
@@ -880,6 +930,7 @@
     if (antes === 'rutas' && puedeRutas()) return abrirRutas();
     if (antes === 'visitas' && veVisitas()) return abrirVisitas();
     if (antes === 'informes' && veInformes()) return abrirInformes();
+    if (antes === 'diruta' && veDiruta()) return abrirDiruta();
     // Con una sola marca no hay nada que elegir.
     if (con.length === 1 && !faltan().length) abrirPanel(con[0]); else abrirGeneral();
   }

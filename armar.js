@@ -217,7 +217,7 @@ function escribir(salida, aura, italiana, cerrados = {}) {
     fs.mkdirSync(path.dirname(destino), { recursive: true });
     fs.writeFileSync(destino, texto);
   };
-  poner('index.html', fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8').replace(/src="(tema\.js|(?:conciliacion|rutas|crm)\/acceso\.js)(?:\?v=\d+)?"/g, 'src="$1?v=' + Date.now() + '"'));
+  poner('index.html', fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8').replace(/src="(tema\.js|diruta\/partes\.js|(?:conciliacion|rutas|crm)\/acceso\.js)(?:\?v=\d+)?"/g, 'src="$1?v=' + Date.now() + '"'));
   poner('tema.js', fs.readFileSync(path.join(__dirname, 'tema.js'), 'utf8'));
   fs.cpSync(path.join(__dirname, 'img'), path.join(salida, 'img'), { recursive: true });
   fs.cpSync(path.join(__dirname, 'crm'), path.join(salida, 'crm'), { recursive: true });
@@ -232,6 +232,7 @@ function escribir(salida, aura, italiana, cerrados = {}) {
   const conc = fs.readFileSync(path.join(__dirname, 'conciliacion/index.html'), 'utf8');
   poner('conciliacion/index.html', conc.replace(/(src|href)="((?:conciliacion|acceso|cuadrar|pegar)\.(?:js|css))(?:\?v=\d+)?"/g, '$1="$2?v=' + Date.now() + '"'));
   fs.cpSync(path.join(__dirname, 'rutas'), path.join(salida, 'rutas'), { recursive: true });
+  fs.cpSync(path.join(__dirname, 'diruta'), path.join(salida, 'diruta'), { recursive: true });
   fs.cpSync(path.join(__dirname, 'visitas'), path.join(salida, 'visitas'), { recursive: true });
   for (const f of ['index.html', 'oficina.js']) poner('oficina/' + f, fs.readFileSync(path.join(__dirname, 'oficina', f), 'utf8').replace(/(src)="((?:\.\.\/crm\/acceso|oficina)\.js)"/g, '$1="$2?v=' + version + '"'));
   fs.cpSync(path.join(__dirname, 'informes'), path.join(salida, 'informes'), { recursive: true });
