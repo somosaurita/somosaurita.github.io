@@ -14,6 +14,8 @@ import italiana from '../marcas/italiana.js';
 
 const MARCAS = { aura, italiana }, CORS = { 'access-control-allow-origin': '*', 'cache-control': 'no-store' };
 const responder = (o, estado = 200) => Response.json(o, { status: estado, headers: CORS });
+// Son solo de DI RUTA (orden de Juan Pablo, 29-dic-2026): aunque les quede una pantalla vieja abierta, aquí no se les contesta.
+const FUERA = ['mike', 'joshua', 'jesus', 'roibeth'], quien = (u) => String(u || '').normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g, '');
 const huella = (s) => createHash('sha256').update(String(s)).digest('hex');
 
 export class Marca extends DurableObject {
@@ -36,6 +38,7 @@ export class Marca extends DurableObject {
   encendida() { return this.p.getProperty('MOTOR') === '1'; }
 
   async pedir(p) {
+    if (FUERA.includes(quien(p?.u))) return JSON.stringify({ ok: false, error: 'Sin acceso' });
     this.m.reiniciar();
     const r = await this.m.manejar(p);
     this.m.gastar();

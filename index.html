@@ -302,16 +302,22 @@
     if (localStorage.getItem('aura_eq_u')) localStorage.setItem('aura_eq_u', 'Raul');
   }
 
+  // Mike, Joshua, Jesús y Roibeth son solo de DI RUTA (orden de Juan Pablo, 29-dic-2026): entran con su propio enlace, no por aquí.
+  if (['mike', 'joshua', 'jesus', 'roibeth'].indexOf(limpio(localStorage.getItem(YO) || localStorage.getItem('aura_eq_u') || localStorage.getItem('ita_eq_u') || '')) >= 0) {
+    IDS.forEach(function (id) { MARCAS[id].claves.forEach(function (c) { localStorage.removeItem(c); }); });
+    [YO, FALTAN, TOCA, 'aurita_crm_llave'].forEach(function (c) { localStorage.removeItem(c); });
+  }
+
   function u8(s) { return Uint8Array.from(atob(s), function (c) { return c.charCodeAt(0); }); }
   function b64(b) { return btoa(String.fromCharCode.apply(null, new Uint8Array(b))); }
   function limpio(u) { return u.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
   // «Ver como»: quien administra ve toda la plataforma como otra persona. Dura lo que dure esta pestaña y no deja cambiar nada.
   var COMO = 'hub_como', JEFES = ['juanpablo', 'miller', 'misael'], como = null;
   var GENTE = [['raul', 'Raúl'], ['reyner', 'Reyner'], ['leonel', 'Leonel'], ['mariaangela', 'María Angela'], ['thomas', 'Thomas'], ['luis', 'Luis'], ['lucia', 'Lucía'], ['yerson', 'Yerson'], ['gabriel', 'Gabriel'], ['angeles', 'Ángeles'],
-    ['mike', 'Mike'], ['joshua', 'Joshua'], ['jesus', 'Jesús'], ['roibeth', 'Roibeth'], ['juanpablo', 'Juan Pablo'], ['miller', 'Miller'], ['misael', 'Misael'], ['kelwin', 'Kelwin'], ['gabriela', 'Gabriela']];
+    ['juanpablo', 'Juan Pablo'], ['miller', 'Miller'], ['misael', 'Misael'], ['kelwin', 'Kelwin'], ['gabriela', 'Gabriela']];
   function manda() { return JEFES.indexOf(limpio(localStorage.getItem(YO) || '')) >= 0; }
   try { como = JSON.parse(sessionStorage.getItem(COMO)); } catch (x) { /* sin nadie elegido */ }
-  if (!manda() || !como || !como.u) { como = null; sessionStorage.removeItem(COMO); }
+  if (!manda() || !como || !GENTE.some(function (g) { return g[0] === como.u; })) { como = null; sessionStorage.removeItem(COMO); }
   Object.keys(sessionStorage).forEach(function (k) { if (/_vc$/.test(k)) sessionStorage.removeItem(k); });
 
   function tiene(id) { return !!localStorage.getItem(MARCAS[id].llave) && (!como || como.marcas.indexOf(id) >= 0); }
