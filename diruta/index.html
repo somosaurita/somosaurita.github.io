@@ -6,56 +6,90 @@
 <meta name="robots" content="noindex,nofollow">
 <title>DI RUTA · Somos Aurita</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&display=swap" rel="stylesheet">
-<style>
-:root{--hoja:#efe7da;--tinta:#1c1a18;--suave:#57514a;--papel:#fffdf9}
-*{box-sizing:border-box}
-html{color-scheme:light}
-body{margin:0;min-height:100dvh;background:var(--hoja);color:var(--tinta);font:15px/1.5 Montserrat,system-ui,sans-serif}
-main{padding:0 14px 40px}
-h1,h2,p,ol{margin:0;padding:0}
-header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:20px 40px;padding:28px;border-radius:22px;background:var(--tinta);color:#fff}
-h1{font-size:40px;font-weight:700;letter-spacing:-.04em;line-height:1.05}
-header p{margin-top:8px;max-width:46ch;color:#e6dac5}
-.va{min-width:220px;flex:0 1 320px}
-.va b{font-weight:600}
-.riel{height:7px;margin-top:10px;border-radius:7px;overflow:hidden;background:#57514a}
-.riel i{display:block;height:100%;border-radius:7px;background:#d98f68}
-section{margin-top:12px;padding:24px 28px 10px;border-radius:22px;background:var(--papel)}
-h2{font-size:20px;font-weight:700;letter-spacing:-.025em}
-section>p{color:var(--suave)}
-ol{margin-top:14px;list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));column-gap:40px}
-li{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:74px;padding:12px 0;border-top:1px solid #ece4d7}
-li b{display:block;font-weight:700}
-li span{color:var(--suave);font-size:14px}
-li em{flex:none;font-style:normal;font-size:13px;font-weight:600;padding:5px 12px;border-radius:10px;background:#f6f0e6}
-li em.si{background:#f3cdb4}
-@media(max-width:760px){main{padding:0 10px 24px}header{padding:22px 20px}h1{font-size:32px}section{padding:20px 20px 8px}}
-</style>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="diruta.css">
 </head>
 <body>
 <main>
-  <header>
-    <div><h1>DI RUTA</h1><p>Plataforma de envíos para comercios. La construimos desde cero, aparte de AURA e Italiana.</p></div>
-    <div class="va"><b id="va"></b><div class="riel"><i id="i"></i></div></div>
-  </header>
-  <section>
-    <h2>Lo que vamos a construir</h2>
-    <p>Primera propuesta. Podemos cambiar el orden, quitar o agregar.</p>
-    <ol id="l"></ol>
-  </section>
+  <div class="arriba">
+    <nav aria-label="DI RUTA"><button data-ver="pedidos">Pedidos</button><button data-ver="gente">Repartidores</button><button data-ver="avance">Avance</button></nav>
+    <input id="dia" type="date" aria-label="Día">
+    <button id="nuevo" class="pri">+ Nuevo pedido</button>
+  </div>
+  <p id="falla" class="papel vacio" role="alert" hidden></p>
+
+  <div id="v-pedidos" hidden>
+    <div><div id="chips" class="chips" role="group" aria-label="Filtrar"></div><div id="lista" class="papel"></div></div>
+    <section id="ficha" class="papel" aria-label="Pedido" hidden>
+      <button class="volver" id="volver">Volver a la lista</button>
+      <div class="linea"><h2 id="f-titulo"></h2><span id="f-estado"></span></div>
+      <p id="f-resumen" class="suave"></p>
+      <div id="mapa" role="region" aria-label="Mapa del pedido"></div>
+      <div id="ubi"><span id="u-texto"></span><button id="u-boton"></button></div>
+      <label id="f-asignar" style="margin-top:14px">Repartidor<select id="f-rep"></select></label>
+      <div class="datos" id="f-datos"></div>
+      <div class="acciones" id="f-acciones"></div>
+      <h3 style="margin:20px 0 8px">Paso a paso</h3>
+      <ol id="historia"></ol>
+    </section>
+  </div>
+
+  <div id="v-gente" hidden>
+    <div class="linea" style="margin-bottom:12px"><p class="suave">Cada repartidor entra con su propio enlace, en su teléfono.</p><button id="b-rep" class="pri">+ Repartidor</button></div>
+    <div id="gente" class="gente"></div>
+  </div>
+
+  <div id="v-avance" class="papel" hidden><h2 style="padding:24px 26px 0" id="a-titulo"></h2><ol id="partes" class="partes"></ol></div>
 </main>
-<script>document.write('<script src="partes.js?v=' + Date.now() + '"><\/script>');</script>
-<script>
-(function () {
-  var P = window.DIRUTA, n = P.filter(function (x) { return x[2]; }).length;
-  document.getElementById('va').textContent = n + ' de ' + P.length + ' partes listas';
-  document.getElementById('i').style.width = n / P.length * 100 + '%';
-  P.forEach(function (x) {
-    var li = document.createElement('li'), d = document.createElement('div'), b = document.createElement('b'), s = document.createElement('span'), e = document.createElement('em');
-    b.textContent = x[0]; s.textContent = x[1]; e.textContent = x[2] ? 'Lista' : 'Por hacer'; if (x[2]) e.className = 'si';
-    d.append(b, s); li.append(d, e); document.getElementById('l').appendChild(li);
-  });
-})();
-</script>
+
+<dialog id="d-pedido" aria-labelledby="p-titulo"><form id="f-pedido">
+  <h2 id="p-titulo"></h2>
+  <fieldset><legend>Dónde se recoge</legend>
+    <label>Comercio<input class="campo" name="comercio" list="comercios" maxlength="80" required autocomplete="off"></label><datalist id="comercios"></datalist>
+    <label>Dirección<input class="campo" name="de_dir" maxlength="200" required autocomplete="off"></label>
+    <div class="ubicar"><span data-punto="de"></span><button type="button" data-ubicar="de">Marcar en el mapa</button></div>
+  </fieldset>
+  <fieldset><legend>Dónde se entrega</legend>
+    <div class="dos"><label>Quién recibe<input class="campo" name="para" maxlength="80" required autocomplete="off"></label><label>Teléfono<input class="campo" name="telefono" type="tel" maxlength="20" autocomplete="off"></label></div>
+    <label>Dirección<input class="campo" name="para_dir" maxlength="200" required autocomplete="off"></label>
+    <div class="ubicar"><span data-punto="para"></span><button type="button" data-ubicar="para">Marcar en el mapa</button></div>
+  </fieldset>
+  <label>Indicaciones (opcional)<textarea class="campo" name="nota" maxlength="300" rows="2"></textarea></label>
+  <div class="dos"><label>Precio del envío, en $<input class="campo" name="precio" inputmode="decimal" autocomplete="off"></label><label>Cobrar al entregar, en $<input class="campo" name="cobrar" inputmode="decimal" autocomplete="off"></label></div>
+  <p class="error" role="alert"></p>
+  <div class="acciones"><button class="pri">Guardar pedido</button><button type="button" data-cerrar>Cancelar</button></div>
+</form></dialog>
+
+<dialog id="d-mapa" aria-labelledby="m-titulo"><form id="f-mapa">
+  <h2 id="m-titulo"></h2>
+  <div class="linea"><input class="campo" id="m-buscar" aria-label="Buscar zona o pegar ubicación" placeholder="Zona, avenida o ubicación pegada"><button>Buscar</button></div>
+  <p id="m-aviso" class="suave" role="status"></p>
+  <div id="m-mapa"></div>
+  <div class="acciones"><button type="button" id="m-usar" class="pri">Usar este punto</button><button type="button" data-cerrar>Cancelar</button></div>
+</form></dialog>
+
+<dialog id="d-rep" aria-labelledby="r-titulo"><form id="f-rep-form">
+  <h2 id="r-titulo"></h2>
+  <label>Nombre<input class="campo" name="nombre" maxlength="40" required autocomplete="off"></label>
+  <label>Teléfono, para WhatsApp<input class="campo" name="telefono" type="tel" maxlength="20" autocomplete="off"></label>
+  <p class="error" role="alert"></p>
+  <div class="acciones"><button class="pri">Guardar</button><button type="button" data-cerrar>Cancelar</button></div>
+</form></dialog>
+
+<dialog id="d-enlace" aria-labelledby="e-titulo"><form method="dialog">
+  <h2 id="e-titulo"></h2>
+  <p>Envíaselo solo a esa persona. Abre un teléfono, una sola vez, y vence en 2 días.</p>
+  <input class="campo" id="e-enlace" readonly aria-label="Enlace">
+  <div class="acciones"><a class="b pri" id="e-wa" target="_blank" rel="noopener">Enviar por WhatsApp</a><button type="button" id="e-copiar">Copiar</button><button>Cerrar</button></div>
+</form></dialog>
+
+<dialog id="d-seguro"><form method="dialog"><h2 id="s-texto"></h2><div class="acciones"><button class="pri" value="si"></button><button value="no">No, dejarlo así</button></div></form></dialog>
+<div id="aviso" role="status" hidden></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="../conciliacion/acceso.js"></script>
+<script src="partes.js"></script>
+<script src="acceso.js"></script>
+<script src="diruta.js"></script>
 </body>
 </html>

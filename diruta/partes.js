@@ -1,7 +1,7 @@
 // Las partes de la plataforma de DI RUTA. Las leen el inicio de Somos Aurita y la pantalla de DI RUTA.
 // Al terminar una se le pone 1 y las dos pantallas cambian solas.
 window.DIRUTA = [
-  ['Pedidos', 'Crear un envío, ver en qué va y su historial.', 0],
+  ['Pedidos', 'Crear un envío, ver en qué va y su historial.', 1],
   ['Comercios', 'Cada comercio entra y ve solo lo suyo.', 0],
   ['Repartidores', 'Una sola flota para todos los comercios.', 0],
   ['Tarifas', 'El precio de cada envío, calculado solo.', 0],

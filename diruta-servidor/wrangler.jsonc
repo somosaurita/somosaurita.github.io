@@ -1,0 +1,13 @@
+{
+  "name": "aurita-diruta",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  // Base propia, aparte de AURA e Italiana. El flujo de GitHub la crea la primera vez y pone aquí su número.
+  "d1_databases": [{ "binding": "DB", "database_name": "aurita-diruta", "database_id": "PENDIENTE", "migrations_dir": "migraciones" }],
+  // Dice de quién es la sesión que ya está abierta en Somos Aurita, para no pedir otra clave.
+  "services": [{ "binding": "CONC", "service": "aurita-conciliacion" }],
+  "triggers": { "crons": ["15 7 * * *"] },
+  "vars": { "ORIGEN": "https://somosaurita.github.io", "CALLES": "https://router.project-osrm.org" }
+}
