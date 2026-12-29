@@ -1,4 +1,4 @@
-// El panel de DI RUTA. Lo usan Juan Pablo (todo) y cada comercio (?comercio, solo lo suyo). Lo que cada uno puede hacer lo decide el servidor.
+// El panel de DI RUTA. Lo usan Juan Pablo (todo), Miller (todo menos el CRM) y cada comercio (?comercio, solo lo suyo). Lo que cada uno puede hacer lo decide el servidor.
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); }, R = window.DiRuta, el = R.el, TIENDA = /[?&]comercio/.test(location.search), api = R.cliente(TIENDA ? 'diruta_comercio_llave' : 'aurita_diruta_llave');
@@ -47,6 +47,7 @@
       D = d; desfase = d.ahora - Date.now(); $('falla').hidden = true;
       $('desde').value = d.desde; if (!$('hasta').__puesta) $('hasta').value = d.hasta;
       $('desde').max = $('hasta').max = d.hoy;
+      if (!TIENDA) document.querySelector('[data-ver=crm]').hidden = !conCrm();
       if (TIENDA) { $('quien').hidden = false; $('quien').textContent = d.yo.nombre; }
       if (vista === 'cobros') { var q = await pedir('cuentas'); if (t !== turno) return; Q = q; }
       if (vista === 'crm') { await crm.traer(); if (t !== turno) return; }
@@ -62,6 +63,8 @@
       $('falla').textContent = e.message || 'Abre DI RUTA desde Somos Aurita.'; $('falla').hidden = false;
     }
   }
+  // El CRM son los chats del WhatsApp de Juan Pablo: solo él. «sincrm» es él mirando como Miller.
+  function conCrm() { return !!D && D.crm === true && !/[?&]sincrm/.test(location.search); }
   function chica() { return matchMedia('(max-width:900px)').matches; }
   async function traerDetalle() {
     var id = elegido; if (!id || vista !== 'pedidos') return;
@@ -76,7 +79,7 @@
   document.addEventListener('visibilitychange', function () { if (!document.hidden && D) traer(); });
 
   /* ---------- menú y filtros ---------- */
-  Object.keys(VISTAS).forEach(function (v) { var b = el('button', '', VISTAS[v][0]); b.dataset.ver = v; b.onclick = function () { ir(v); }; $('menu').append(b); });
+  Object.keys(VISTAS).forEach(function (v) { var b = el('button', '', VISTAS[v][0]); b.dataset.ver = v; b.onclick = function () { ir(v); }; b.hidden = v === 'crm'; $('menu').append(b); });
   function ir(v) { vista = v; document.body.classList.remove('abierta'); pintar(); scrollTo(0, 0); document.querySelector('[data-ver=' + v + ']').scrollIntoView({ inline: 'center', block: 'nearest' }); if (D) traer(); }
   ['desde', 'hasta'].forEach(function (k) { $(k).addEventListener('change', function () { if (k === 'hasta') this.__puesta = !!this.value; elegido = 0; traer(); }); });
   ['q-estado', 'q-rep', 'q-hora'].forEach(function (k) { $(k).addEventListener('change', function () { elegido = 0; var l = vistos(); if (l[0] && !chica()) elegido = l[0].id; detalle = null; pintar(); traerDetalle().catch(function (e) { avisar(e.message); }); }); });
@@ -346,7 +349,7 @@
       $('m-aviso').textContent = 'Escribe la zona y elígela, o toca el mapa para marcar el sitio exacto.';
       $('d-mapa').showModal();
       if (!mMapa) { mMapa = R.mapa('m-mapa'); mMapa.on('click', function (x) { marcar(x.latlng.lat, x.latlng.lng); nombrarPunto(); }); }
-      if (!TIENDA) pedir('mapas').then(function (r) { $('m-google').hidden = r.puesta; }).catch(function () { });
+      if (!TIENDA) pedir('mapas').then(function (r) { $('m-google').hidden = r.puesta || !conCrm(); }).catch(function () { });
       mMapa.invalidateSize(); if (mAlf) { mAlf.remove(); mAlf = null; }
       if (puntos[cual]) marcar(puntos[cual].lat, puntos[cual].lng, 16); else mMapa.setView([10.4806, -66.9036], 12);
     };

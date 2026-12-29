@@ -227,8 +227,8 @@ export const RUTAS = {
 /** Avisar por un pedido. Sin «texto» solo dice qué se mandaría. El comercio solo puede verlo; envía DI RUTA. */
 export async function avisar(env, u, pedido, b) {
   const para = b.para === 'comercio' ? 'comercio' : 'cliente', { p, l, texto } = await textoPara(env, pedido.id, para), [tel, nombre] = destino(p, para);
-  if (b.texto == null) return { texto, telefono: tel || '', conectado: u.rol === 'jefe' && (await elNumero(env))?.estado === 'conectado' };
-  exigir(u.rol === 'jefe', 403, 'Eso no lo puedes hacer.');
+  if (b.texto == null) return { texto, telefono: tel || '', conectado: !!u.crm && (await elNumero(env))?.estado === 'conectado' };
+  exigir(u.crm, 403, 'Eso no lo puedes hacer.');
   const t = parrafo(b.texto, 4000); exigir(t, 400, 'Escribe el mensaje.');
   const r = await aTelefono(env, u, tel, nombre, t);
   if (l) await env.DB.prepare('INSERT OR IGNORE INTO avisados (pedido, listo) VALUES (?,?)').bind(p.id, l.id).run();

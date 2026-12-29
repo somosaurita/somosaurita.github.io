@@ -55,8 +55,9 @@ export async function aceptar(env, b) {
 export const persona = (env, id) => env.DB.prepare('SELECT id, nombre, rol, lat, lng, cuando, pedida, compartiendo, dir, dir_lat, dir_lng FROM personas WHERE id=? AND activo=1').bind(id).first();
 export async function quien(env, req) {
   const llave = await sha256((req.headers.get('authorization') || '').replace(/^Bearer /, ''));
-  const u = await env.DB.prepare('SELECT p.id, p.nombre, p.rol, p.lat, p.lng, p.cuando, p.pedida, p.compartiendo, p.dir, p.dir_lat, p.dir_lng, s.creado FROM sesiones s JOIN personas p ON p.id=s.persona WHERE s.llave=? AND s.creado>? AND p.activo=1').bind(llave, Date.now() - DURA).first();
+  const u = await env.DB.prepare('SELECT p.id, p.nombre, p.rol, p.usuario, p.lat, p.lng, p.cuando, p.pedida, p.compartiendo, p.dir, p.dir_lat, p.dir_lng, s.creado FROM sesiones s JOIN personas p ON p.id=s.persona WHERE s.llave=? AND s.creado>? AND p.activo=1').bind(llave, Date.now() - DURA).first();
   exigir(u, 401, 'Entra de nuevo.');
+  u.crm = u.rol === 'jefe' && u.usuario === 'juanpablo'; // los chats son de su WhatsApp personal
   if (Date.now() - u.creado > DIA) await env.DB.prepare('UPDATE sesiones SET creado=? WHERE llave=?').bind(Date.now(), llave).run();
   return u;
 }

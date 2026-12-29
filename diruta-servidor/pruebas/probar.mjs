@@ -51,7 +51,7 @@ const nuevo = (o) => ({ marca: 'marca-de-prueba-' + ++n, comercio: 'Farmacia Mue
 
 try {
   ok((await api('datos')).e === 401, 'sin entrar no se ve nada');
-  ok((await api('entrar', '', { conciliacion: OTRO })).e === 401 && (await api('entrar', '', { conciliacion: 'c'.repeat(64) })).e === 401 && (await api('entrar', '', {})).e === 401, 'solo entra Juan Pablo');
+  ok((await api('entrar', '', { conciliacion: 'c'.repeat(64) })).e === 401 && (await api('entrar', '', {})).e === 401, 'sin una sesión buena de Somos Aurita no se entra');
   const jp = (await api('entrar', '', { conciliacion: JP })).llave;
   ok(jp, 'Juan Pablo entra con su sesión, sin clave');
 
@@ -266,6 +266,16 @@ try {
   const antes = (await api('datos', jp)).pedidos.length;
   ok((await mira('pedido', t.id, nuevo())).e === 403 && (await mira('posicion', uno, { lat: 10, lng: -66, precision: 5 })).e === 403 && (await mira('avisos', uno, {})).e === 403 && (await api('datos', jp)).pedidos.length === antes, 'mirando como otra persona no se cambia nada');
   ok((await api('datos?como=' + t.id, rd)).e === 403 && (await api('mis?como=' + uno, co)).e === 403 && (await mira('datos', 9999)).e === 404 && (await mira('gente', t.id)).e === 404, 'nadie más puede mirar como otra persona');
+  }
+
+  {
+  const mi = (await api('entrar', '', { conciliacion: OTRO })).llave, d = await api('datos', mi), dj = await api('datos', jp);
+  ok(mi && d.pedidos.length === dj.pedidos.length && d.repartidores.length === dj.repartidores.length && d.crm === false && dj.crm === true, 'Miller entra y ve los mismos pedidos que Juan Pablo');
+  const cerradas = await Promise.all([['whatsapp'], ['chats'], ['chat?id=1'], ['usar?chat=1'], ['archivo?id=1'], ['whatsapp', {}], ['mensaje', { chat: 1, texto: 'x' }], ['chat', {}], ['leido', { chat: 1 }], ['olvidar', { chat: 1 }], ['listo', {}], ['borrar-listo', {}], ['clave-mapas', {}]].map(([x, c]) => api(x, mi, c)));
+  ok(cerradas.every((x) => x.e === 403), 'Miller no llega a los chats de Juan Pablo ni a la clave del mapa');
+  const p = await api('pedido', mi, nuevo()), v = await api('avisar', mi, { pedido: p.id, para: 'cliente' });
+  ok(p.id && v.texto && v.conectado === false && (await api('avisar', mi, { pedido: p.id, para: 'cliente', texto: 'x' })).e === 403, 'Miller crea pedidos, y sus avisos no salen del WhatsApp de Juan Pablo');
+  ok((await api('cancelar', mi, { pedido: p.id, id: p.id })).e === 200, 'y los puede cancelar');
   }
 
   {

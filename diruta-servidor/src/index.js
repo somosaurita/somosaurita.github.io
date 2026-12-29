@@ -115,7 +115,7 @@ const JEFE = {
         FROM personas WHERE rol='repartidor' ORDER BY activo DESC, nombre`).bind(Date.parse(hoy() + 'T04:00:00Z')),
       env.DB.prepare("SELECT id, nombre, telefono, dir, dir_lat, dir_lng, activo, entro FROM personas WHERE rol='comercio' ORDER BY nombre"),
     ]);
-    return { ahora: Date.now(), hoy: hoy(), desde, hasta, pedidos: p.results, repartidores: r.results, comercios: c.results };
+    return { ahora: Date.now(), hoy: hoy(), desde, hasta, pedidos: p.results, repartidores: r.results, comercios: c.results, crm: u.crm };
   },
   'GET pedido': async (env, u, q) => {
     const p = await buscar(env, q.get('id'), u);
@@ -315,6 +315,7 @@ async function atender(req, env, ctx) {
   if (Object.hasOwn(avisos.RUTAS, clave)) return avisos.RUTAS[clave](env, u, url.searchParams, cuerpo);
   const suyas = { jefe: JEFE, comercio: COMERCIO, repartidor: REPARTIDOR }[u.rol];
   exigir(Object.hasOwn(suyas, clave), Object.hasOwn(JEFE, clave) ? 403 : 404, 'Eso no lo puedes hacer.');
+  exigir(u.crm || !Object.hasOwn(crm.RUTAS, clave) && clave !== 'POST clave-mapas', 403, 'Eso es solo de Juan Pablo.');
   return suyas[clave](env, u, url.searchParams, cuerpo);
 }
 
