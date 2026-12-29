@@ -1,5 +1,6 @@
 // Rutas: reparte los pedidos del día entre los repartidores para que recorran kilómetros parecidos. Módulo de prueba.
-// De DI RUTA solo lee, y no escribe en POS Gold: todo lo que pasa aquí se queda aquí.
+// Desde el 29-dic-2026 no sale en el menú: guarda el historial de entregas que usan Informes y la ficha del cliente.
+// De DI RUTA (el panel viejo y la nueva) solo lee, y no escribe en POS Gold: todo lo que pasa aquí se queda aquí.
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import * as acceso from './acceso.js';
 import { distancias } from './calles.js';
@@ -70,9 +71,17 @@ async function pedidosGold(env) {
   try { return await (env.DATOS_URL ? (await fetch(env.DATOS_URL)).json() : env.DATOS.pedidos()); } catch (e) { console.error('pedidos de POS Gold: ' + e.message); return []; }
 }
 
-/** Trae los pedidos de DI RUTA de esos días y los deja todos en Rutas, cada uno en su día. */
-async function pasarViajes(env, desde, hasta) {
-  const vs = (await viajes(env, desde, hasta)).reverse(), ids = JSON.stringify(vs.map((v) => v.id));
+/** Las entregas de la DI RUTA nueva, con la misma forma que las del panel viejo. */
+async function viajesNuevos(env, desde, hasta) {
+  try {
+    if (!env.NUEVA_URL) return await env.NUEVA.viajes(desde, hasta);
+    const r = await fetch(env.NUEVA_URL); if (!r.ok) throw new Error(r.status); return await r.json();
+  } catch (e) { console.error('DI RUTA nueva: ' + e.message); throw new Falla(503, 'La DI RUTA nueva no respondió. Se intenta de nuevo en unos minutos.'); }
+}
+
+/** Deja esos pedidos de DI RUTA todos en Rutas, cada uno en su día. */
+async function pasarViajes(env, lista) {
+  const vs = lista.reverse(), ids = JSON.stringify(vs.map((v) => v.id));
   if (!vs.length) return 0;
   const suyos = vs.map(cuandoFue).sort();
   const [filas, gente, dichos, guardados] = (await env.DB.batch([
@@ -154,20 +163,23 @@ async function pasarUno(env, v, { filas, gente, dichos, gold, dias }) {
 
 /** Deja Rutas igual que DI RUTA. Una vez al día repasa todo desde el principio; el resto, los últimos días y lo que siga abierto. */
 async function alCorriente(env, forzar) {
-  if (!env.DIRUTA_ACCESO) return 0;
   const e = await ajuste(env, 'diruta'), ahora = Date.now(), hoy = enCaracas(ahora);
-  // Con la clave rechazada se espera una hora: insistir podría bloquear al usuario allá.
-  if (!forzar && (e.espera > ahora || ahora - (e.intento || 0) < 50000)) return 0;
+  if (!forzar && ahora - (e.intento || 0) < 50000) return 0;
   const viejo = (await env.DB.prepare("SELECT MIN(creado) c FROM viajes WHERE estado NOT IN ('delivered', 'cancelled')").first()).c;
   const todo = e.entera !== hoy, inicio = todo ? '2025-01-01' : [masDias(hoy, -10), masDias(enCaracas(viejo || ahora), -1)].sort()[0];
-  try {
-    const cambios = await pasarViajes(env, inicio, masDias(hoy, 1));
-    await ajustar(env, 'diruta', { cuando: ahora, intento: ahora, entera: hoy });
-    return cambios;
-  } catch (x) {
-    await ajustar(env, 'diruta', { ...e, intento: ahora, error: x instanceof Falla ? x.message : 'Algo falló al traer los pedidos.', espera: x.estado === 409 ? ahora + 3600000 : 0 });
-    throw x;
+  // Son dos sistemas: si uno falla, el otro entra igual. Al viejo, con la clave rechazada, se le espera una hora: insistir podría bloquear al usuario allá.
+  const aparte = !env.DIRUTA_ACCESO || (!forzar && e.espera > ahora);
+  let cambios = 0, falla = null, espera = aparte ? e.espera || 0 : 0;
+  for (const traer of aparte ? [viajesNuevos] : [viajes, viajesNuevos]) {
+    try { cambios += await pasarViajes(env, await traer(env, inicio, masDias(hoy, 1))); } catch (x) {
+      falla ||= x;
+      if (traer === viajes && x.estado === 409) espera = ahora + 3600000;
+    }
   }
+  if (!falla && !(aparte && env.DIRUTA_ACCESO)) await ajustar(env, 'diruta', { cuando: ahora, intento: ahora, entera: hoy });
+  else await ajustar(env, 'diruta', { ...e, intento: ahora, espera, error: !falla ? e.error : falla instanceof Falla ? falla.message : 'Algo falló al traer los pedidos.' });
+  if (falla) throw falla;
+  return cambios;
 }
 const deAlla = (p) => exigir(!p.externo, 409, 'Ese pedido lo maneja DI RUTA: cámbialo allá y aquí se actualiza solo.');
 

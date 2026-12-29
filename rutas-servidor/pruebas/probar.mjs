@@ -65,15 +65,15 @@ for (const [u, clave] of [['juanpablo', 'clave-jp'], ['miller', 'clave-mi']]) {
   mapa.italiana[createHash('sha256').update('italiana-equipo:' + u).digest('hex')] = [sal.toString('base64'), Buffer.concat([iv, c.update(panel), c.final(), c.getAuthTag()]).toString('base64'), u];
   llaves[u] = { italiana: k.toString('base64') };
 }
-let mapaCaido = false, consultas = 0, ingresos = 0, sesion = '', goldCaido = false, deMas = 0;
-const GOLD = [];
+let mapaCaido = false, consultas = 0, ingresos = 0, sesion = '', goldCaido = false, deMas = 0, nuevaCaida = false, claveMala = false;
+const GOLD = [], NUEVA = [];
 // Un DI RUTA de mentira que responde como el de verdad.
 const plana = (o) => { const a = [], pon = (v) => { if (v === null) return -5; const i = a.push(0) - 1; a[i] = v instanceof Date ? ['D', +v] : Array.isArray(v) ? v.map(pon) : typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => ['_' + pon(k), pon(x)])) : v; return i; }; pon(o); return JSON.stringify(a); };
 const VIAJES = Array.from({ length: 53 }, (_, i) => ({ id: 'v' + i, status: 'picked_up', recipientName: 'Persona ' + i, recipientPhone: '0414', recipientPhone2: null, address: 'Calle', addressNotes: null, courier: i ? { name: 'Jesus' } : null, createdAt: new Date(1766300000000 + i), pickedUpAt: null, deliveredAt: null, declaredValueUsd: '99' }));
 async function diruta(q, r) {
   const u = new URL(q.url, 'http://x'), da = (e, o, h = {}) => { r.writeHead(e, h); r.end(plana(o)); };
   if (u.pathname === '/login.data') {
-    ingresos++;
+    ingresos++; if (claveMala) return da(400, { data: { error: 'no' } });
     let t = ''; for await (const c of q) t += c;
     if (!t.includes('name="stringFormData"') || !t.includes('{"email":"sistema","password":"clave con espacio"}')) return da(400, { data: { error: 'no' } });
     sesion = 's' + ingresos; return da(202, { redirect: '/' }, { 'set-cookie': ['sesion=' + sesion + '; Path=/; HttpOnly'] });
@@ -88,13 +88,14 @@ const falso = createServer((q, r) => {
   if (q.url.startsWith('/llaves')) return pon(200, mapa);
   if (q.url.startsWith('/conc')) { const n = { [CONC]: 'Juan Pablo', [DE_MILLER]: 'Miller' }[(q.headers.authorization || '').slice(7)]; return n ? pon(200, { yo: { nombre: n } }) : pon(401, {}); }
   if (q.url.startsWith('/datos')) return goldCaido ? r.destroy() : pon(200, GOLD);
+  if (q.url.startsWith('/nueva')) return nuevaCaida ? pon(500, {}) : pon(200, NUEVA);
   consultas++;
   if (mapaCaido) return pon(500, {});
   const l = q.url.split('/').pop().split('?')[0].split(';').map((x) => x.split(',').map(Number));
   pon(200, { code: 'Ok', distances: plano(l).map((f) => f.map((x) => Math.round(x * 170000))) });
 }).listen(8798);
 rmSync(aqui + '.wrangler', { recursive: true, force: true });
-writeFileSync(aqui + '.dev.vars', `ORIGEN=${process.env.ORIGEN || 'http://localhost:8791'}\nLLAVES_URL=http://127.0.0.1:8798/llaves.json\nCONC_URL=http://127.0.0.1:8798/conc\nCALLES=http://127.0.0.1:8798\nDIRUTA=http://127.0.0.1:8798\nDATOS_URL=http://127.0.0.1:8798/datos\nDIRUTA_ORG=org\nDIRUTA_ACCESO="sistema clave con espacio"\n`);
+writeFileSync(aqui + '.dev.vars', `ORIGEN=${process.env.ORIGEN || 'http://localhost:8791'}\nLLAVES_URL=http://127.0.0.1:8798/llaves.json\nCONC_URL=http://127.0.0.1:8798/conc\nCALLES=http://127.0.0.1:8798\nDIRUTA=http://127.0.0.1:8798\nDATOS_URL=http://127.0.0.1:8798/datos\nNUEVA_URL=http://127.0.0.1:8798/nueva\nDIRUTA_ORG=org\nDIRUTA_ACCESO="sistema clave con espacio"\n`);
 execSync(`${W} d1 migrations apply aurita-rutas --local`, { cwd: aqui, stdio: 'ignore', env: { ...process.env, CI: '1' } });
 const srv = spawn(`${W} dev --port 8797 --ip 127.0.0.1 --test-scheduled`, { cwd: aqui, shell: true, stdio: 'ignore' });
 const fin = (c) => { falso.close(); if (process.platform === 'win32') { try { execSync(`taskkill /pid ${srv.pid} /t /f`, { stdio: 'ignore' }); } catch {} } else srv.kill(); rmSync(aqui + '.dev.vars', { force: true }); process.exit(c); };
@@ -220,6 +221,19 @@ try {
   // Reloj del servidor: se borra la marca del último intento para no esperar un minuto.
   VIAJES.push(viaje('solo')); execSync(`${W} d1 execute aurita-rutas --local --command "DELETE FROM ajustes WHERE clave='diruta'"`, { cwd: aqui, stdio: 'ignore', env: { ...process.env, CI: '1' } });
   await fetch(S + '/__scheduled?cron=*/5+*+*+*+*'); ok((await ver()).v.solo, 'entran solos con el reloj del servidor, sin nadie en la pantalla');
+
+  // La DI RUTA nueva (29-dic-2026): sus entregas entran junto con las del panel viejo.
+  const otra = (id, o) => ({ id: 'dr-' + id, estado: 'assigned', franja: 'morning', cliente: 'Nueva ' + id, telefono: '', direccion: 'Calle', lat: 10.5, lng: -66.85, notas: '', repartidor: 'Jesús', paquetes: 1, kg: null, km: 4, envio: 3, envioPagado: false, cobrar: 25, cobrado: 0, creado: Date.parse('2026-12-19T14:00Z'), recogido: null, entregado: null, ...o });
+  GOLD.push(g('aura', 'OPRD-95', 'MARTA CONECTADA'), g('italiana', 'OPLC-96', 'NUEVA DOS'), g('italiana', 'OPLC-97', 'NUEVA DOS'));
+  NUEVA.push(otra(1, { cliente: 'Marta Conectada' }), otra(2, { cliente: 'Nueva Dos', notas: 'Es la OPLC-97' }), otra(3, { estado: 'pending', repartidor: '' }), otra(4, { cliente: 'Alguien Ajeno' }));
+  await di(); z = await ver();
+  ok(z.v['dr-1']?.documento === 'OPRD-95' && z.v['dr-1'].marca === 'aura' && z.v['dr-1'].repartidor === 1 && z.v['dr-1'].cobrar === 2500 && z.v['dr-2'].documento === 'OPLC-97' && z.v['dr-3'].repartidor === null && z.v['dr-4'].marca === '' && z.v.a, 'las de la DI RUTA nueva entran con su cliente y su repartidor, junto a las viejas');
+  Object.assign(NUEVA[0], { estado: 'delivered', recogido: Date.parse('2026-12-19T15:00Z'), entregado: Date.parse('2026-12-19T16:00Z'), cobrado: 25 });
+  await di(); z = await ver(); ok(z.v['dr-1'].estado === 'delivered' && z.v['dr-1'].entregado === Date.parse('2026-12-19T16:00Z') && (await pasar()).cambios === 0, 'al entregarse allá, queda entregada aquí, sin repetirse');
+  nuevaCaida = true; VIAJES.push(viaje('m')); dr = await di(); ok(/nueva no respondió/.test(dr.cuenta.error) && (await ver()).v.m && (await ver()).v['dr-1'], 'si la nueva no responde, la vieja entra igual y se avisa'); nuevaCaida = false;
+  claveMala = true; sesion = 'otra'; NUEVA.push(otra(5)); dr = await di(); ok(dr.cuenta.error && (await ver()).v['dr-5'], 'si el panel viejo rechaza la clave, la nueva entra igual');
+  const veces = ingresos; NUEVA.push(otra(6)); execSync(`${W} d1 execute aurita-rutas --local --command "UPDATE ajustes SET valor=json_set(valor,'$.intento',0) WHERE clave='diruta'"`, { cwd: aqui, stdio: 'ignore', env: { ...process.env, CI: '1' } });
+  await fetch(S + '/__scheduled?cron=*/5+*+*+*+*'); ok((await ver()).v['dr-6'] && ingresos === veces, 'y mientras espera, al viejo no se le insiste'); claveMala = false;
 
   /* ---------- comentarios y acceso ---------- */
   const foto = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/yQALCAABAAEBAREA/8wABgAQEAX/2gAIAQEAAD8A0s8g/9k='.split(',')[1];
