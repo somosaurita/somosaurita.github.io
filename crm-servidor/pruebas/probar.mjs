@@ -317,6 +317,18 @@ try {
     ok((await api(A, 'GET', 'whatsapp?id=' + v2.id)).j.qr?.startsWith('data:image') && pedidos.filter((y) => y.p === '/waha/api/sessions').at(-1).c.name === v2.sesion, '«Ver estado» le prepara un código con su misma sesión');
     await manda(v2.sesion, [viejo('t7', Y, 1, 0, 'Al volver')]);
     ok((await de(v2.id)).length === 3 && (await de(v2.id))[0].ultimo_texto.length > 0, 'y al conectarse sigue en los mismos chats');
+    // Muchos chats con la misma hora no se pierden entre una página y la siguiente.
+    const v3 = await alta2('Misma hora');
+    for (let i = 0; i < 60; i += 20) await manda(v3.sesion, Array.from({ length: 20 }, (_, k) => ({ ...viejo('h' + (i + k), `5841480000${10 + i + k}@s.whatsapp.net`, 1, 9, 'Hola'), fecha: 1760000000000 })));
+    await manda(v3.sesion, [viejo('h98', '584148000098@s.whatsapp.net', 1, 0, 'Reciente'), { ...viejo('h99', '584148000099@s.whatsapp.net', 1, 9, 'Antiguo'), fecha: 1750000000000 }]);
+    const p1 = await de(v3.id), p2 = await de(v3.id + '&antes=' + p1.at(-1).ultimo);
+    ok(p1.length === 61 && p2.length === 1 && new Set([...p1, ...p2].map((c) => c.id)).size === 62, 'la lista no se salta chats que tienen la misma hora');
+    // Un chat largo abre con los últimos 80 y deja subir hasta el primero.
+    const L = '584148000098@s.whatsapp.net', largo = p1.find((c) => c.telefono === '+584148000098').id;
+    for (let i = 0; i < 100; i += 50) await manda(v3.sesion, Array.from({ length: 50 }, (_, k) => viejo('l' + (i + k), L, 1, 200 - i - k, 'Mensaje ' + (i + k))));
+    const c80 = (await api(A, 'GET', 'conversacion?id=' + largo)).j.mensajes, c160 = (await api(A, 'GET', 'conversacion?cuantos=160&id=' + largo)).j.mensajes;
+    ok(c80.length === 80 && c160.length === 101 && c160[0].texto === 'Mensaje 0' && c160.at(-1).texto === 'Reciente', 'un chat largo deja ver hasta su primer mensaje');
+    await api(A, 'POST', 'quitar-canal', { id: v3.id });
     await api(A, 'POST', 'quitar-canal', { id: v2.id });
   }
 

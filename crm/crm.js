@@ -449,9 +449,19 @@
     if (t.trim()) borradores[abierta.id] = t; else delete borradores[abierta.id];
     try { sessionStorage.setItem('crm_borradores', JSON.stringify(borradores)); } catch (e) { /* no cupo */ }
   }
+  // Cada chat abre con sus últimos 80 mensajes; al subir se traen los anteriores, y siguen ahí mientras esté abierto.
+  var cuantos = 80, subiendo = false;
+  function verAnteriores() {
+    var caja = $('mensajes'), id = abierta && abierta.id;
+    if (!id || subiendo || caja.scrollTop > 60 || abierta.mensajes.length < cuantos || cuantos >= 5000) return;
+    subiendo = true; cuantos = Math.min(5000, cuantos * 2);
+    abrir(id).then(function () { subiendo = false; }, function () { subiendo = false; });
+  }
   function abrir(id) {
-    return pedir('GET', 'conversacion?id=' + id).then(function (c) {
+    var pide = abierta && abierta.id === id ? cuantos : 80;
+    return pedir('GET', 'conversacion?id=' + id + (pide > 80 ? '&cuantos=' + pide : '')).then(function (c) {
       var otra = !abierta || abierta.id !== c.id;
+      if (otra) cuantos = 80;
       // Mientras el servidor se actualiza puede contestar sin esto.
       c.vias = c.vias || [{ id: 0, tipo: c.tipo, canal: c.canal }]; c.numeros = c.numeros || []; c.otros = c.otros || [];
       if (otra) guardarBorrador();
@@ -606,7 +616,7 @@
     pedir('POST', 'traer', { id: c.id }).catch(function () {});
   }
   function pintarChat(alFinal) {
-    var caja = $('mensajes'), abajo = alFinal || caja.scrollHeight - caja.scrollTop - caja.clientHeight < 80, r = reloj(abierta.espera);
+    var caja = $('mensajes'), abajo = alFinal || caja.scrollHeight - caja.scrollTop - caja.clientHeight < 80, r = reloj(abierta.espera), primero = caja.firstChild, alto = primero && primero.offsetTop - caja.scrollTop;
     $('vacio').hidden = true;
     $('abierto').hidden = false;
     $('c-nombre').textContent = abierta.nombre || 'Cliente sin nombre';
@@ -630,6 +640,8 @@
       if (g && g.dataset.id === String(m.id)) g.replaceWith(nuevo); else caja.insertBefore(nuevo, g || null);
     });
     if (abajo) caja.scrollTop = caja.scrollHeight;
+    // Al llegar mensajes de más arriba, lo que se estaba leyendo se queda en su sitio.
+    else if (primero && primero !== caja.firstChild && primero.parentNode === caja) caja.scrollTop = primero.offsetTop - alto;
   }
   function pintarFicha() {
     $('p-origen').textContent = '';
@@ -742,6 +754,7 @@
   $('b-foto').onclick = function () { $('foto').click(); };
   $('foto').onchange = function () { var f = this.files[0]; this.value = ''; if (f) adjuntar(f); };
   function adjuntar(f) { ponerArchivo(null); if (/^image\//.test(f.type)) return cargarFoto(f); ponerFoto(null); return cargarArchivo(f, f.name); }
+  $('mensajes').onscroll = verAnteriores;
   $('f-enviar').ondragover = $('mensajes').ondragover = function (ev) { ev.preventDefault(); };
   $('f-enviar').ondrop = $('mensajes').ondrop = function (ev) { ev.preventDefault(); if (!como && ev.dataTransfer.files[0]) adjuntar(ev.dataTransfer.files[0]); };
 

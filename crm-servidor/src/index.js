@@ -175,8 +175,13 @@ const RUTAS = {
     const b = (p.get('buscar') || '').toLowerCase();
     if (b) { filtros.push('(instr(lower(v.nombre),?)>0 OR instr(lower(v.ultimo_texto),?)>0)'); v.push(b, b); }
     if (Number(p.get('antes'))) { filtros.push(campo + (sentido === 'ASC' ? '>?' : '<?')); v.push(Number(p.get('antes'))); }
-    return (await env.DB.prepare(`SELECT v.id, v.nombre, v.etiquetas, ${o}.vez, ${o}.etapa, v.asignado, ${o === 'v' ? 'v.sin_leer' : '0 AS sin_leer'}, v.ultimo, v.ultimo_texto, v.creado, ${o}.valor, v.anuncio, ${o}.estado, v.telefono, ${o === 'v' ? 'v.espera' : '0 AS espera'}, ${o}.motivo, ${prioridad(o)} AS prioridad, c.tipo, c.marca, c.nombre AS canal
-      FROM ${o === 'v' ? 'conversaciones v' : 'ventas o CROSS JOIN conversaciones v ON v.id=o.conv_id'} CROSS JOIN canales c ON c.id=v.canal_id WHERE ${filtros.join(' AND ')} ORDER BY ${campo} ${sentido} LIMIT ${p.get('muchas') ? 300 : 50}`).bind(...v).all()).results;
+    const tope = p.get('muchas') ? 300 : 50, sacar = async (mas, ...extra) => (await env.DB.prepare(`SELECT v.id, v.nombre, v.etiquetas, ${o}.vez, ${o}.etapa, v.asignado, ${o === 'v' ? 'v.sin_leer' : '0 AS sin_leer'}, v.ultimo, v.ultimo_texto, v.creado, ${o}.valor, v.anuncio, ${o}.estado, v.telefono, ${o === 'v' ? 'v.espera' : '0 AS espera'}, ${o}.motivo, ${prioridad(o)} AS prioridad, c.tipo, c.marca, c.nombre AS canal
+      FROM ${o === 'v' ? 'conversaciones v' : 'ventas o CROSS JOIN conversaciones v ON v.id=o.conv_id'} CROSS JOIN canales c ON c.id=v.canal_id WHERE ${filtros.join(' AND ')}${mas} ORDER BY ${campo} ${sentido} LIMIT ${mas ? 1000 : tope}`).bind(...v, ...extra).all()).results;
+    const l = await sacar(''), ultima = l.length === tope && l.at(-1)[campo.slice(2)];
+    if (!ultima) return l;
+    // La página siguiente empieza después de esta hora: los chats que la comparten van todos aquí, o no se verían nunca.
+    const ya = new Set(l.map((c) => c.id + '-' + c.vez));
+    return l.concat((await sacar(` AND ${campo}=?`, ultima)).filter((c) => !ya.has(c.id + '-' + c.vez)));
     };
     return (await Promise.all([pedir('v'), p.get('todas') ? pedir('o') : []])).flat().map((c) => ({ ...c, etiquetas: JSON.parse(c.etiquetas) }));
   },
@@ -200,7 +205,7 @@ const RUTAS = {
   'GET conversacion': async (env, u, p, b, origen) => {
     // Con «vez» se ve una sola compra; sin él, el chat completo con lo de todas.
     const chat = await buscarConversacion(env, u, p.get('id')), vez = p.get('vez') ? Number(p.get('vez')) : 0;
-    const { datos, canal_ext, ext_id, atiende, ...c } = await ventas.deVez(env, chat, vez), lista = await ventas.todas(env, chat), l = await ultimos(env, c.id, 80);
+    const { datos, canal_ext, ext_id, atiende, ...c } = await ventas.deVez(env, chat, vez), lista = await ventas.todas(env, chat), l = await ultimos(env, c.id, Math.min(5000, Math.max(80, Number(p.get('cuantos')) || 0)));
     return { ...c, usuario: contactos.usuarioDe(c), numeros: contactos.numeros(l), vias: await contactos.vias(env, c), otros: await contactos.otros(env, alcance(u), c),
       ventas: lista, etiquetas: JSON.parse(c.etiquetas), mensajes: await conArchivos(env, origen, c.tipo, l), notas: await notasDe(env, 'lead', c.id, vez), tareas: await seguimiento.tareasDe(env, c.id, vez), cobro: await pagos.deChat(env, c, lista, vez) };
   },
