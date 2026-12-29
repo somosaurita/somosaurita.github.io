@@ -31,7 +31,7 @@ const falso = createServer((q, r) => {
   if (q.url.startsWith('/wa/')) return falsoWa(q, pon, r);
   if (mapaCaido) return pon(500, {});
   if (q.url.includes('geojson')) { const c = q.url.split('/driving/')[1].split('?')[0].split(';').map((x) => x.split(',').map(Number)); return pon(200, { code: 'Ok', routes: [{ distance: 3000, legs: [{ distance: 1000 }, { distance: 2000 }], geometry: { coordinates: c } }] }); }
-  pon(200, { code: 'Ok', routes: [{ distance: 6230 }] });
+  pon(200, { code: 'Ok', routes: [{ distance: metros }] });
 }).listen(8800);
 rmSync(aqui + '.wrangler', { recursive: true, force: true });
 writeFileSync(aqui + '.dev.vars', `ORIGEN=${process.env.ORIGEN || 'http://127.0.0.1:8766'}\nCONC_URL=http://127.0.0.1:8800/conc\nCALLES=http://127.0.0.1:8800\nWA_URL=http://127.0.0.1:8800/wa\nAVISOS_PRUEBA=http://127.0.0.1:8800/aviso/\n`);
@@ -47,6 +47,7 @@ const entra = async (sesion, evento, payload, clave = wa.sesiones[sesion]?.clave
 const escribe = (sesion, id, tel, body, o = {}) => entra(sesion, 'message.any', { id, from: tel + '@s.whatsapp.net', to: 'yo', fromMe: false, timestamp: Math.floor(Date.now() / 1000) - 60, body, _data: { pushName: 'Contacto ' + tel.slice(-2) }, ...o });
 const espera = async (f) => { for (let i = 0; i < 40; i++) { if (await f()) return true; await new Promise((r) => setTimeout(r, 100)); } return false; };
 let n = 0;
+let metros = 6230;
 const nuevo = (o) => ({ marca: 'marca-de-prueba-' + ++n, comercio: 'Farmacia Muestra', de_dir: 'Chacao, av. Ejemplo', de_punto: { lat: 10.4955, lng: -66.8536 }, para: 'Cliente Inventado', telefono: '0414-000.00.01', para_dir: 'Altamira, calle Muestra', para_punto: { lat: 10.5037, lng: -66.8486 }, nota: '', precio: 2, cobrar: 35, ...o });
 
 try {
@@ -57,10 +58,10 @@ try {
 
   const a = await api('pedido', jp, nuevo()), rep = nuevo(); 
   let d = await api('datos', jp), p = d.pedidos[0];
-  ok(p.id === a.id && p.estado === 'sin_asignar' && p.km === 6.2 && !p.km_aprox && p.precio === 2 && p.cobrar === 35 && p.dia === d.hoy && p.paquetes === 1 && p.de_horario === '', 'crea el pedido y calcula los km por calle');
+  ok(p.id === a.id && p.estado === 'sin_asignar' && p.km === 6.23 && !p.km_aprox && p.precio === 3 && p.cobrar === 35 && p.dia === d.hoy && p.paquetes === 1 && p.de_horario === '', 'crea el pedido y calcula los km por calle');
   const [r1, r2] = await Promise.all([api('pedido', jp, rep), api('pedido', jp, rep)]);
   ok(r1.id === r2.id && (await api('datos', jp)).pedidos.length === 2, 'si el envío se repite no crea dos');
-  ok((await api('pedido', jp, nuevo({ para: '' }))).e === 400 && (await api('pedido', jp, nuevo({ telefono: '123456' }))).e === 400 && (await api('pedido', jp, nuevo({ precio: -1 }))).e === 400 && (await api('pedido', jp, nuevo({ paquetes: 0 }))).e === 400 && (await api('pedido', jp, nuevo({ de_tel: '12' }))).e === 400 && (await api('pedido', jp, nuevo({ de_punto: { lat: 200, lng: 0 } }))).e === 400, 'no acepta datos incompletos ni teléfonos cortos');
+  ok((await api('pedido', jp, nuevo({ para: '' }))).e === 400 && (await api('pedido', jp, nuevo({ telefono: '123456' }))).e === 400 && (await api('pedido', jp, nuevo({ paquetes: 0 }))).e === 400 && (await api('pedido', jp, nuevo({ de_tel: '12' }))).e === 400 && (await api('pedido', jp, nuevo({ de_punto: { lat: 200, lng: 0 } }))).e === 400, 'no acepta datos incompletos ni teléfonos cortos');
   mapaCaido = true;
   const b = await api('pedido', jp, nuevo({ para: 'Segundo Inventado' })); mapaCaido = false;
   p = (await api('datos', jp)).pedidos.find((x) => x.id === b.id);
@@ -148,7 +149,7 @@ try {
   const pc = await api('pedido', co, nuevo({ comercio: 'Farmacia Muestra', precio: 0.01, cobrar: 20 }));
   p = (await api('datos', jp)).pedidos.find((z) => z.id === pc.id);
   ok(p.solicitud === 1 && (await api('datos', jp)).pedidos.find((x) => x.id === a.id)?.solicitud !== 1, 'lo que pide un comercio le llega a DI RUTA como solicitud');
-  ok(p.comercio === 'Café Inventado' && p.precio === null, 'lo que pide sale a su nombre y sin ponerse precio');
+  ok(p.comercio === 'Café Inventado' && p.precio === 3, 'lo que pide sale a su nombre, y el costo no lo pone la tienda');
   ok((await api('pedido?id=' + a.id, co)).e === 404 && (await api('foto?id=' + a.id, co)).e === 404 && (await api('cancelar', co, { pedido: sin.id })).e === 404 && (await api('pedido', co, nuevo({ id: sin.id }))).e === 404 && (await api('cuentas', co)).pedidos.length === 0, 'no toca pedidos de otro comercio');
   ok((await api('asignar', co, { pedido: pc.id, repartidor: dos })).e === 403 && (await api('precio', co, { pedido: pc.id, precio: 0 })).e === 403 && (await api('cuenta', co, {})).e === 403, 'ni asigna, ni pone precios, ni cierra cuentas');
   await api('asignar', jp, { pedido: pc.id, repartidor: dos }); await api('posicion', rd, PUNTO);
@@ -266,6 +267,20 @@ try {
   const antes = (await api('datos', jp)).pedidos.length;
   ok((await mira('pedido', t.id, nuevo())).e === 403 && (await mira('posicion', uno, { lat: 10, lng: -66, precision: 5 })).e === 403 && (await mira('avisos', uno, {})).e === 403 && (await api('datos', jp)).pedidos.length === antes, 'mirando como otra persona no se cambia nada');
   ok((await api('datos?como=' + t.id, rd)).e === 403 && (await api('mis?como=' + uno, co)).e === 403 && (await mira('datos', 9999)).e === 404 && (await mira('gente', t.id)).e === 404, 'nadie más puede mirar como otra persona');
+  }
+
+  {
+  // Pedidos reales de la app original: km y lo que cobró.
+  const c = []; for (const [km, usd] of [[9.99, 3], [11.31, 3], [12.03, 3.01], [12.81, 3.2], [20.92, 5.23], [10.11, 3], [9.62, 3], [9.15, 3]]) { metros = km * 1000; const r = await api('cotizar', co, { de: { lat: 10.4, lng: -66.9 }, para: { lat: 10.5, lng: -66.8 } }); c.push(r.km === km && r.precio === usd); }
+  ok(c.every(Boolean), 'el costo da lo mismo que la app original');
+  metros = 20920;
+  const p = await api('pedido', co, nuevo({ precio: 0.01 })), ve = async () => (await api('datos', jp)).pedidos.find((x) => x.id === p.id), a1 = (await ve()).precio;
+  await api('precio', jp, { pedido: p.id, precio: 4 }); await api('pedido', jp, nuevo({ id: p.id, comercio: 'Café Inventado', nota: 'otra' })); const a2 = (await ve()).precio;
+  metros = 12810; await api('pedido', jp, nuevo({ id: p.id, comercio: 'Café Inventado', para_punto: { lat: 10.51, lng: -66.84 } })); const a3 = (await ve()).precio;
+  await api('pedido', jp, nuevo({ id: p.id, comercio: 'Café Inventado', para_punto: null })); const a4 = (await ve()).precio;
+  ok(a1 === 5.23 && a2 === 4 && a3 === 3.2 && a4 === null, 'el costo sale solo, respeta el ajuste a mano y se recalcula si cambia el sitio');
+  metros = 6230; await api('cancelar', jp, { pedido: p.id, id: p.id });
+  ok((await api('cotizar', rd, {})).e === 403 && (await api('cotizar', '', {})).e === 401, 'cotizar es solo de DI RUTA y de las tiendas');
   }
 
   {

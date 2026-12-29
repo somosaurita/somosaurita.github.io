@@ -23,10 +23,13 @@ async function distancia(env, [a, b], [c, d]) {
   try {
     const r = await fetch(`${env.CALLES}/route/v1/driving/${b.toFixed(5)},${a.toFixed(5)};${d.toFixed(5)},${c.toFixed(5)}?overview=false`, { headers: { 'user-agent': 'Rutas/1.0' }, signal: AbortSignal.timeout(6000) });
     const m = r.ok && (await r.json()).routes?.[0]?.distance;
-    if (typeof m === 'number') return [Math.round(m / 100) / 10, 0];
+    if (typeof m === 'number') return [Math.round(m / 10) / 100, 0];
   } catch (e) { console.warn('Calles: ' + e.message); }
-  return [Math.round(recta(a, b, c, d) * 15.5) / 10, 1];
+  return [Math.round(recta(a, b, c, d) * 155) / 100, 1];
 }
+// La tarifa de la app original de DI RUTA: 0,25 USD por km y mínimo 3. Es la de todos sus pedidos desde el 17-dic-2026 (los de antes: 0,80 y mínimo 2).
+const TARIFA = { km: 0.25, minimo: 3 };
+const costo = (km) => (km == null ? null : Math.max(TARIFA.minimo, Math.round(km * TARIFA.km * 100) / 100));
 
 const anotar = (env, pedido, que, u, lat = null, lng = null) => env.DB.prepare('INSERT INTO historia (pedido, que, quien, cuando, lat, lng) VALUES (?,?,?,?,?,?)').bind(pedido, que, u.nombre, Date.now(), lat, lng);
 // Un comercio solo encuentra lo suyo.
@@ -124,16 +127,20 @@ const JEFE = {
     const r = u.rol === 'jefe' && p.recogido && p.repartidor ? await env.DB.prepare('SELECT lat, lng FROM puntos WHERE repartidor=? AND cuando BETWEEN ? AND ? ORDER BY cuando LIMIT 3000').bind(p.repartidor, p.recogido, p.cerrado || Date.now()).all() : { results: [] };
     return { historia: h.results, rastro: r.results.map((x) => [x.lat, x.lng]) };
   },
+  // Lo que va a costar, antes de guardar.
+  'POST cotizar': async (env, u, q, b) => { const [km, aprox] = await distancia(env, punto(b.de), punto(b.para)); return { km, aprox, precio: costo(km) }; },
   'POST pedido': async (env, u, q, b) => {
     const suyo = u.rol === 'comercio', antes = b.id ? await buscar(env, b.id, u) : null;
     exigir(!suyo || !antes || antes.estado === 'sin_asignar', 409, 'Ya tiene repartidor. Pide el cambio a DI RUTA.');
     const t = [suyo ? u.nombre : texto(b.comercio, 80), texto(b.de_dir, 200), texto(b.para, 80), texto(b.telefono, 20), texto(b.para_dir, 200), texto(b.nota, 300)], tel2 = texto(b.de_tel, 20);
     exigir(t[0] && t[1] && t[2] && t[4], 400, 'Faltan datos: el comercio, quién recibe y las dos direcciones.');
     exigir([t[3], tel2].every((x) => !x || /^\+?[\d\s().-]{10,20}$/.test(x) && x.replace(/\D/g, '').length >= 10), 400, 'Revisa el teléfono: faltan números.');
-    const de = punto(b.de_punto), para = punto(b.para_punto), precio = suyo ? antes?.precio ?? null : monto(b.precio), cobrar = monto(b.cobrar), hora = (h) => (['manana', 'tarde'].includes(h) ? h : ''), paquetes = b.paquetes == null ? 1 : Number(b.paquetes);
+    const de = punto(b.de_punto), para = punto(b.para_punto), cobrar = monto(b.cobrar), hora = (h) => (['manana', 'tarde'].includes(h) ? h : ''), paquetes = b.paquetes == null ? 1 : Number(b.paquetes);
     exigir(Number.isInteger(paquetes) && paquetes > 0 && paquetes < 1000, 400, 'Revisa cuántos paquetes son.');
     const mas = [texto(b.de_nota, 300), texto(b.de_contacto, 80), tel2, hora(b.de_horario), hora(b.para_horario), paquetes, monto(b.peso), monto(b.valor)];
     const [km, aprox] = await distancia(env, de, para);
+    // El costo sale solo de los km. Si el recorrido no cambió, se respeta el que tenía (pudo ajustarse a mano).
+    const igual = antes && [antes.de_lat, antes.de_lng, antes.para_lat, antes.para_lng].every((x, i) => x === [...de, ...para][i]), precio = igual && antes.precio != null ? antes.precio : costo(km);
     const tienda = suyo ? u.id : await deComercio(env, t[0], t[1], de);
     const v = [tienda, t[0], t[1], ...de, t[2], t[3], t[4], ...para, t[5], precio, cobrar, km, aprox, ...mas];
     if (b.id) {
@@ -266,7 +273,7 @@ const COMERCIO = {
     ]);
     return { ahora: Date.now(), hoy: hoy(), desde, hasta, pedidos: p.results, repartidores: r.results, comercios: [], yo: { nombre: u.nombre, dir: u.dir, lat: u.dir_lat, lng: u.dir_lng } };
   },
-  ...Object.fromEntries(['GET pedido', 'POST pedido', 'POST cancelar', 'GET foto', 'GET cuentas', 'POST avisar'].map((k) => [k, JEFE[k]])),
+  ...Object.fromEntries(['GET pedido', 'POST cotizar', 'POST pedido', 'POST cancelar', 'GET foto', 'GET cuentas', 'POST avisar'].map((k) => [k, JEFE[k]])),
 };
 
 /** El comercio de un pedido. Si es la primera vez que se escribe ese nombre, queda creado con esa dirección. */

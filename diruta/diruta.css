@@ -115,3 +115,4 @@ label.b{position:relative;display:inline-flex;align-items:center;min-height:44px
   h1{font-size:24px}#ficha>section{padding:16px}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+#p-precio{display:grid;gap:4px;font-weight:600;font-size:14px;align-content:start}#p-precio b{font-size:1.35rem;line-height:1.3}

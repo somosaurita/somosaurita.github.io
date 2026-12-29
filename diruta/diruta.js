@@ -276,6 +276,19 @@
   function pintarPuntos() {
     document.querySelectorAll('[data-punto]').forEach(function (s) { s.textContent = puntos[s.dataset.punto] ? 'Marcado en el mapa' : 'Sin marcar: no saldrá en el mapa'; });
     document.querySelectorAll('[data-ubicar]').forEach(function (b) { b.textContent = puntos[b.dataset.ubicar] ? 'Cambiar punto' : 'Marcar en el mapa'; });
+    cotizar();
+  }
+  // El costo lo calcula el servidor con los km, igual que la app original de DI RUTA.
+  var cTurno = 0;
+  async function cotizar() {
+    var t = ++cTurno, a = puntos.de, z = puntos.para, p = editando, b = $('p-precio').querySelector('b'), s = $('p-precio').querySelector('small');
+    function pon(x, y) { b.textContent = x; s.textContent = y; }
+    if (!$('d-pedido').open) return;
+    if (!a || !z) return pon('Por definir', 'Sale solo al marcar los dos puntos.');
+    if (p && p.precio != null && p.de_lat === a.lat && p.de_lng === a.lng && p.para_lat === z.lat && p.para_lng === z.lng) return pon(R.dinero(p.precio), p.km == null ? '' : p.km.toLocaleString('es-VE') + ' km');
+    pon('Calculando…', '');
+    try { var r = await pedir('cotizar', { de: a, para: z }); if (t === cTurno) pon(R.dinero(r.precio), (r.aprox ? 'cerca de ' : '') + r.km.toLocaleString('es-VE') + ' km'); }
+    catch (e) { if (t === cTurno) pon('Por definir', 'Se calcula al guardar.'); }
   }
   function abrirPedido(p, con) {
     var f = $('f-pedido'), e = f.elements, t = Number(new Date().toLocaleString('en-US', { hour: 'numeric', hour12: false, timeZone: 'America/Caracas' })) % 24;
@@ -283,13 +296,13 @@
     editando = p || null; marca = crypto.randomUUID();
     puntos.de = p && p.de_lat != null ? { lat: p.de_lat, lng: p.de_lng } : null; puntos.para = p && p.para_lat != null ? { lat: p.para_lat, lng: p.para_lng } : null;
     $('p-titulo').textContent = p ? 'Corregir pedido ' + p.id : 'Crear pedido';
-    $('p-comercio').hidden = $('p-precio').hidden = TIENDA;
+    $('p-comercio').hidden = TIENDA;
     e.de_horario.value = e.para_horario.value = t >= 11 && t < 17 ? 'tarde' : 'manana';
     if (TIENDA) { e.comercio.value = D.yo.nombre; if (!p) { e.de_dir.value = D.yo.dir; if (D.yo.lat != null) puntos.de = { lat: D.yo.lat, lng: D.yo.lng }; } }
-    if (p) ['comercio', 'de_dir', 'de_nota', 'de_contacto', 'de_tel', 'de_horario', 'para', 'telefono', 'para_dir', 'nota', 'para_horario', 'paquetes', 'peso', 'valor', 'precio', 'cobrar'].forEach(function (k) { if (/horario/.test(k) && !p[k]) return; e[k].value = p[k] == null ? '' : typeof p[k] === 'number' ? String(p[k]).replace('.', ',') : p[k]; });
+    if (p) ['comercio', 'de_dir', 'de_nota', 'de_contacto', 'de_tel', 'de_horario', 'para', 'telefono', 'para_dir', 'nota', 'para_horario', 'paquetes', 'peso', 'valor', 'cobrar'].forEach(function (k) { if (/horario/.test(k) && !p[k]) return; e[k].value = p[k] == null ? '' : typeof p[k] === 'number' ? String(p[k]).replace('.', ',') : p[k]; });
     if (con) Object.keys(con).forEach(function (k) { e[k].value = con[k] || ''; if (k === 'comercio') e[k].dispatchEvent(new Event('change')); });
     $('comercios').replaceChildren.apply($('comercios'), D.comercios.filter(function (c) { return c.activo; }).map(function (c) { return new Option(c.nombre, c.nombre); }));
-    pintarPuntos(); $('d-pedido').showModal();
+    $('d-pedido').showModal(); pintarPuntos();
   }
   // Un comercio que ya está: se pone solo su dirección y su punto.
   $('f-pedido').elements.comercio.addEventListener('change', function () {
@@ -310,7 +323,7 @@
   function leer(e, k) { var n = numero(e[k].value); if (Number.isNaN(n)) throw new Error('Revisa los números: escribe solo cifras.'); return n; }
   alGuardar('f-pedido', async function (e) {
     var c = { marca: marca, de_punto: puntos.de, para_punto: puntos.para, paquetes: Number(e.paquetes.value) };
-    ['precio', 'cobrar', 'peso', 'valor'].forEach(function (k) { c[k] = leer(e, k); });
+    ['cobrar', 'peso', 'valor'].forEach(function (k) { c[k] = leer(e, k); });
     ['comercio', 'de_dir', 'de_nota', 'de_contacto', 'de_tel', 'de_horario', 'para', 'telefono', 'para_dir', 'nota', 'para_horario'].forEach(function (k) { c[k] = e[k].value; });
     if (editando) c.id = editando.id;
     var r = await pedir('pedido', c); $('d-pedido').close(); elegido = r.id; detalle = null;

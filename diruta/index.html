@@ -87,7 +87,7 @@
     <label>Horario<select name="para_horario"><option value="manana">Mañana (8:00 a 12:00)</option><option value="tarde">Tarde (12:00 a 17:00)</option></select></label>
   </fieldset>
   <fieldset><legend>3. Paquetes</legend><div class="tres"><label>Cantidad<input class="campo" name="paquetes" type="number" min="1" max="999" value="1" required></label><label>Peso, en kg<input class="campo" name="peso" inputmode="decimal" autocomplete="off"></label><label>Valor, en USD<input class="campo" name="valor" inputmode="decimal" autocomplete="off"></label></div></fieldset>
-  <fieldset><legend>4. Pago</legend><div class="dos"><label id="p-precio">Costo del envío, en USD<input class="campo" name="precio" inputmode="decimal" autocomplete="off"></label><label>Cobrar al entregar, en USD<input class="campo" name="cobrar" inputmode="decimal" autocomplete="off"></label></div></fieldset>
+  <fieldset><legend>4. Pago</legend><div class="dos"><div id="p-precio" role="status"><span>Costo del envío</span><b></b><small class="suave"></small></div><label>Cobrar al entregar, en USD<input class="campo" name="cobrar" inputmode="decimal" autocomplete="off"></label></div></fieldset>
   <p class="error" role="alert"></p>
   <div class="acciones"><button class="pri">Guardar pedido</button><button type="button" data-cerrar>Cancelar</button></div>
 </form></dialog>
