@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="DI RUTA">
+<link rel="apple-touch-icon" href="icono.png">
 <title>DI RUTA</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
@@ -13,9 +17,10 @@
 <main>
   <header class="arriba papel"><img src="logo.svg" alt="Di Ruta" width="121" height="22"><b id="quien" hidden></b><nav id="menu" aria-label="DI RUTA"></nav></header>
   <p id="falla" class="papel vacio" role="alert" hidden></p>
+  <section id="activar" class="papel activar" aria-label="Avisos" hidden></section>
   <div class="cab" id="cab" hidden><div><h1 id="titulo"></h1><p id="bajada" class="suave"></p></div><button id="nuevo" class="pri"></button></div>
 
-  <section id="solicitudes" class="papel" aria-labelledby="sol-titulo" hidden><div class="linea"><h2 id="sol-titulo"></h2><button type="button" id="sol-avisos" hidden>Avisarme en esta pantalla</button></div><div id="sol-lista"></div></section>
+  <section id="solicitudes" class="papel" aria-labelledby="sol-titulo" hidden><div class="linea"><h2 id="sol-titulo"></h2></div><div id="sol-lista"></div></section>
 
   <div id="v-pedidos" hidden>
     <div class="filtros papel">
@@ -61,6 +66,7 @@
   </div>
   <div id="v-cobros" class="cuentas" hidden></div>
   <div id="v-avance" class="papel" hidden><ol id="partes" class="partes"></ol></div>
+  <button type="button" id="sin-avisos" class="plano" hidden></button>
 </main>
 
 <dialog id="d-pedido" aria-labelledby="p-titulo"><form id="f-pedido">

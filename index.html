@@ -937,7 +937,7 @@
 
   // Se tocó un aviso con Somos Aurita ya abierto.
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.addEventListener('message', function (ev) { var d = ev.data || {}; if (d.chat && hayCrm && IDS.some(tiene)) window.hubChat(d.marca, d.chat); });
+    navigator.serviceWorker.addEventListener('message', function (ev) { var d = ev.data || {}; if (d.chat && hayCrm && IDS.some(tiene)) window.hubChat(d.marca, d.chat); if (d.diruta && veDiruta() && actual !== 'diruta') abrirDiruta(); });
     navigator.serviceWorker.startMessages();
   }
 
@@ -946,8 +946,8 @@
     // Kelwin y Gabriela solo tienen Conciliación.
     if (!con.length) return abrirConc();
     // Quien toca un aviso del teléfono va directo al CRM. Al recargar se vuelve a donde se estaba.
-    var aviso = /^\?crm(?:=(aura|italiana)\.(\d+))?$/.exec(location.search), antes = aviso ? 'crm' : sessionStorage.getItem(AQUI);
-    if (aviso) history.replaceState(null, '', location.pathname);
+    var aviso = /^\?crm(?:=(aura|italiana)\.(\d+))?$/.exec(location.search), ruta = location.search === '?diruta', antes = aviso ? 'crm' : ruta ? 'diruta' : sessionStorage.getItem(AQUI);
+    if (aviso || ruta) history.replaceState(null, '', location.pathname);
     if (aviso && aviso[2] && hayCrm) return window.hubChat(aviso[1], Number(aviso[2]));
     if (con.indexOf(antes) >= 0) return abrirPanel(antes);
     if (antes === 'crm' && hayCrm) return abrirCrm();

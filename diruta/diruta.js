@@ -37,7 +37,7 @@
   }
 
   /* ---------- traer ---------- */
-  var turno = 0;
+  var turno = 0, conAvisos = false;
   async function traer() {
     var t = ++turno, f = new URLSearchParams();
     if ($('desde').value) f.set('desde', $('desde').value); if ($('hasta').value && $('hasta').__puesta) f.set('hasta', $('hasta').value);
@@ -55,6 +55,7 @@
       if (vista !== 'crm' && !D.pedidos.some(function (p) { return p.id === elegido; })) { elegido = 0; document.body.classList.remove('abierta'); }
       if (!elegido && l.length && !chica()) elegido = (l.filter(function (p) { return p.estado === 'en_camino'; })[0] || l[0]).id;
       pintar(); await traerDetalle();
+      if (!conAvisos) { conAvisos = true; R.avisos(api, $('activar'), $('sin-avisos'), TIENDA ? 'Activa los avisos y entérate de quién lleva tu pedido, cuándo sale y cuándo llega, aunque tengas esto cerrado.' : 'Activa los avisos y te suena cada solicitud de una tienda, aunque tengas esto cerrado.'); }
     } catch (e) {
       if (t !== turno) return;
       if (D) return e.red ? null : avisar(e.message);
@@ -115,7 +116,6 @@
     if (!n || !n.length) return;
     var t = n.length === 1 ? n[0].comercio + ' pide un delivery' : n.length + ' solicitudes nuevas', c = n.length === 1 ? 'Para ' + n[0].para + ', ' + n[0].para_dir : 'Elige quién lleva cada una.';
     avisar(t + '. ' + c); sonar();
-    if (window.Notification && Notification.permission === 'granted') try { var a = new Notification(t, { body: c, tag: 'diruta-' + n[0].id }); a.onclick = function () { window.focus(); a.close(); }; } catch (e) { /* algunos teléfonos no lo permiten desde la página */ }
   }
   function detallePedido(p) { var h = R.HORA[p.para_horario]; return junto(h && 'Entrega: ' + h, p.km != null && p.km.toLocaleString('es-VE') + ' km', p.paquetes > 1 && p.paquetes + ' paquetes', p.cobrar && 'cobrar ' + R.dinero(p.cobrar)); }
   function elegir(p) { var s = el('select'); s.setAttribute('aria-label', 'Repartidor para ' + p.para); llenar(s, p); if (!p.repartidor && s.options.length > 1) s.options[0].textContent = 'Elige el delivery'; s.onchange = function () { asignar(s, p.id); }; return s; }
@@ -125,7 +125,6 @@
     b.setAttribute('aria-label', n ? 'Asignar, ' + n + ' sin repartidor' : 'Asignar');
     $('solicitudes').hidden = !l.length || vista !== 'pedidos';
     $('sol-titulo').textContent = l.length === 1 ? '1 solicitud espera delivery' : l.length + ' solicitudes esperan delivery';
-    $('sol-avisos').hidden = !window.Notification || Notification.permission !== 'default';
     cambiar($('sol-lista'), JSON.stringify([l, D.repartidores.map(function (r) { return [r.id, r.nombre, r.activo]; })]), function () {
       return l.map(function (p) {
         var d = el('div', 'asig'), t = el('div'), x = el('div', 'acciones');
@@ -135,7 +134,6 @@
       });
     });
   }
-  $('sol-avisos').onclick = async function () { await Notification.requestPermission(); this.hidden = true; sonar(); };
 
   /* ---------- pedidos ---------- */
   function pintarPedidos() {
@@ -503,10 +501,10 @@
   var codigo = TIENDA && (/#entrar=([0-9a-f]{64})$/.exec(location.hash) || [])[1];
   pintar();
   if (codigo) {
-    history.replaceState(null, '', location.pathname + location.search);
+    var limpia = function () { history.replaceState(null, '', location.pathname + location.search); };
     api.pedir('invitacion', { codigo: codigo }).then(function (r) {
-      var v = vacio('Hola, ' + r.nombre, 'Aquí pides tus envíos y ves por dónde van.', boton('Entrar', 'pri', async function () { var x = await api.pedir('aceptar', { codigo: codigo }); localStorage.setItem(api.LLAVE, x.llave); $('falla').hidden = true; await traer(); }));
+      var v = vacio('Hola, ' + r.nombre, 'Aquí pides tus envíos y ves por dónde van. ' + R.avisoIphone, boton('Entrar', 'pri', async function () { var x = await api.pedir('aceptar', { codigo: codigo }); localStorage.setItem(api.LLAVE, x.llave); limpia(); $('falla').hidden = true; await traer(); }));
       $('falla').replaceChildren.apply($('falla'), v); $('falla').hidden = false;
-    }).catch(function (e) { if (localStorage.getItem(api.LLAVE)) traer(); else { $('falla').textContent = e.message; $('falla').hidden = false; } });
+    }).catch(function (e) { limpia(); if (localStorage.getItem(api.LLAVE)) traer(); else { $('falla').textContent = e.message; $('falla').hidden = false; } });
   } else traer();
 })();

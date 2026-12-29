@@ -48,7 +48,7 @@ export async function aceptar(env, b) {
   const r = await env.DB.prepare('UPDATE personas SET invitacion=NULL, invitacion_vence=NULL, entro=? WHERE id=? AND invitacion=?').bind(Date.now(), p.id, p.invitacion).run();
   exigir(r.meta.changes, 404, 'Este enlace ya se usó o venció. Pide otro.');
   // Un repartidor, un teléfono: el anterior queda afuera. Un comercio puede tener varios.
-  if (p.rol === 'repartidor') await env.DB.prepare('DELETE FROM sesiones WHERE persona=?').bind(p.id).run();
+  if (p.rol === 'repartidor') await env.DB.batch([env.DB.prepare('DELETE FROM sesiones WHERE persona=?').bind(p.id), env.DB.prepare('DELETE FROM equipos WHERE persona=?').bind(p.id)]);
   return abrirSesion(env, p.id);
 }
 

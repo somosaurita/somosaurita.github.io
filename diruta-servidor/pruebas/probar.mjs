@@ -4,13 +4,14 @@
 import { createServer } from 'node:http';
 import { spawn, execSync } from 'node:child_process';
 import { writeFileSync, rmSync } from 'node:fs';
-import { createHmac } from 'node:crypto';
+import { createHmac, createECDH, createPublicKey, createDecipheriv, hkdfSync, randomBytes, verify } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const aqui = fileURLToPath(new URL('..', import.meta.url)), dejar = process.argv.includes('--dejar');
 const S = 'http://127.0.0.1:8799', W = process.env.WRANGLER || 'npx --yes wrangler@4.176.0', JP = 'a'.repeat(64), OTRO = 'b'.repeat(64);
 let fallas = 0, hechas = 0, mapaCaido = false;
 const ok = (c, t) => { hechas++; if (!c) fallas++; console.log((c ? 'bien  ' : 'FALLA ') + t); };
+const avisos = [];
 // WhatsApp de mentira: guarda lo que se le manda y no sale nada de aquí.
 const wa = { sesiones: {}, enviados: [], sinWhatsapp: '584140000009' };
 const falsoWa = async (q, pon, r) => {
@@ -26,13 +27,14 @@ const falsoWa = async (q, pon, r) => {
 const falso = createServer((q, r) => {
   const pon = (e, x) => { r.writeHead(e, { 'content-type': 'application/json', 'access-control-allow-origin': '*' }); r.end(JSON.stringify(x)); };
   if (q.url.startsWith('/conc')) { const n = { [JP]: 'Juan Pablo', [OTRO]: 'Miller' }[(q.headers.authorization || '').slice(7)]; return n ? pon(200, { yo: { nombre: n } }) : pon(401, {}); }
+  if (q.url.startsWith('/aviso/')) { const t = []; return q.on('data', (x) => t.push(x)).on('end', () => { avisos.push({ a: q.url.slice(7), h: q.headers, c: Buffer.concat(t) }); r.writeHead(q.url.endsWith('muerto') ? 410 : 201); r.end(); }); }
   if (q.url.startsWith('/wa/')) return falsoWa(q, pon, r);
   if (mapaCaido) return pon(500, {});
   if (q.url.includes('geojson')) { const c = q.url.split('/driving/')[1].split('?')[0].split(';').map((x) => x.split(',').map(Number)); return pon(200, { code: 'Ok', routes: [{ distance: 3000, legs: [{ distance: 1000 }, { distance: 2000 }], geometry: { coordinates: c } }] }); }
   pon(200, { code: 'Ok', routes: [{ distance: 6230 }] });
 }).listen(8800);
 rmSync(aqui + '.wrangler', { recursive: true, force: true });
-writeFileSync(aqui + '.dev.vars', `ORIGEN=${process.env.ORIGEN || 'http://127.0.0.1:8766'}\nCONC_URL=http://127.0.0.1:8800/conc\nCALLES=http://127.0.0.1:8800\nWA_URL=http://127.0.0.1:8800/wa\n`);
+writeFileSync(aqui + '.dev.vars', `ORIGEN=${process.env.ORIGEN || 'http://127.0.0.1:8766'}\nCONC_URL=http://127.0.0.1:8800/conc\nCALLES=http://127.0.0.1:8800\nWA_URL=http://127.0.0.1:8800/wa\nAVISOS_PRUEBA=http://127.0.0.1:8800/aviso/\n`);
 execSync(`${W} d1 migrations apply aurita-diruta --local`, { cwd: aqui, stdio: 'ignore', env: { ...process.env, CI: '1' } });
 const srv = spawn(`${W} dev --port 8799 --ip 127.0.0.1 --test-scheduled`, { cwd: aqui, shell: true, stdio: 'ignore' });
 const fin = (c) => { falso.close(); if (process.platform === 'win32') { try { execSync(`taskkill /pid ${srv.pid} /t /f`, { stdio: 'ignore' }); } catch {} } else srv.kill(); rmSync(aqui + '.dev.vars', { force: true }); process.exit(c); };
@@ -227,6 +229,33 @@ try {
   ok(sg.donde && (p2.lat !== p1.lat || p2.lng !== p1.lng) && (await api('pedido?id=' + pp.id, jp)).rastro.length > 0, 'se mueve, deja su rastro y el cliente lo ve en el mapa');
   adelanta(200); await new Promise((z) => setTimeout(z, 1200)); await api('datos', jp); d = await api('datos', jp);
   ok(esP(d).estado === 'entregado' && esP(d).cobrado === 35 && d.repartidores.find((z) => z.prueba).compartiendo === 0, 'lo entrega, cobra y se detiene');
+
+  // Avisos al teléfono: se abren como los abre un navegador, para saber que llegan bien cifrados.
+  {
+  const eq = createECDH('prime256v1'); eq.generateKeys(); const sec = randomBytes(16), A = 'http://127.0.0.1:8800/aviso/', AP = { llave: eq.getPublicKey('base64url'), auth: sec.toString('base64url') };
+  const abre = (x) => {
+    const sal = x.c.subarray(0, 16), suya = x.c.subarray(21, 86), h = (s, k, i, l) => Buffer.from(hkdfSync('sha256', k, s, i, l));
+    const base = h(sec, eq.computeSecret(suya), Buffer.concat([Buffer.from('WebPush: info\0'), eq.getPublicKey(), suya]), 32), f = x.c.subarray(86);
+    const z = createDecipheriv('aes-128-gcm', h(sal, base, 'Content-Encoding: aes128gcm\0', 16), h(sal, base, 'Content-Encoding: nonce\0', 12)); z.setAuthTag(f.subarray(-16));
+    return JSON.parse(Buffer.concat([z.update(f.subarray(0, -16)), z.final()]).subarray(0, -1));
+  };
+  const llega = async (a, t) => { let y; await espera(() => (y = avisos.filter((x) => x.a === a).map(abre).find((x) => x.t === t))); return y; };
+  const pub = (await api('avisos', jp)).llave;
+  ok(pub.length === 87 && (await api('avisos', ru)).llave === pub && (await api('avisos')).e === 401 && (await api('avisos', jp, { punto: 'https://ejemplo.com/x' })).e === 400, 'los avisos solo van a las direcciones de los navegadores');
+  for (const [k9, a] of [[jp, 'jefe'], [jp, 'muerto'], [ru, 'moto'], [co, 'tienda']]) await api('avisos', k9, { punto: A + a, ...AP });
+  const pv = await api('pedido', co, nuevo({ cobrar: null })), s1 = await llega('jefe', 'Café Inventado pide un delivery'), av = avisos.find((x) => x.a === 'jefe'), [, jwt, vk] = /^vapid t=(.+), k=(.+)$/.exec(av.h.authorization), [j1, j2, j3] = jwt.split('.'), vb = Buffer.from(vk, 'base64url');
+  ok(s1?.rol === 'jefe' && s1.pedido === pv.id && !JSON.stringify(s1).includes('Inventado,') && !JSON.stringify(s1).includes('Altamira'), 'a DI RUTA le suena la solicitud, sin datos del cliente');
+  ok(vk === pub && verify('sha256', Buffer.from(j1 + '.' + j2), { key: createPublicKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256', x: vb.subarray(1, 33).toString('base64url'), y: vb.subarray(33).toString('base64url') } }), dsaEncoding: 'ieee-p1363' }, Buffer.from(j3, 'base64url')), 'los avisos van firmados');
+  await api('asignar', jp, { pedido: pv.id, repartidor: uno });
+  ok((await llega('moto', 'Tienes un pedido nuevo'))?.rol === 'repartidor' && (await llega('tienda', 'Repartidor Uno lleva tu pedido'))?.rol === 'comercio', 'al asignarlo le suena al repartidor y a la tienda');
+  await api('pedir-ubicacion', jp, { repartidor: uno }); ok(await llega('moto', 'Enciende tu ubicación'), 'le suena cuando le piden la ubicación');
+  for (const paso of ['voy', 'recogido', 'entregado']) await api('paso', ru, { pedido: pv.id, paso });
+  ok(await llega('tienda', 'Van a recoger tu pedido') && await llega('tienda', 'Tu pedido va en camino') && await llega('tienda', 'Tu pedido ya fue entregado') && await llega('jefe', 'Pedido entregado'), 'la tienda se entera de cada paso');
+  ok(avisos.filter((x) => x.a === 'muerto').length === 1 && !avisos.filter((x) => x.a === 'moto').map(abre).some((x) => /entregado/i.test(x.t)), 'olvida el equipo que ya no existe y no le avisa a quien tocó el botón');
+  await api('quitar-avisos', co, { punto: A + 'tienda' }); const nT = avisos.filter((x) => x.a === 'tienda').length, p10 = await api('pedido', co, nuevo({ cobrar: null }));
+  await api('cancelar', jp, { pedido: p10.id }); await api('cancelar', co, { pedido: (await api('pedido', co, nuevo({ cobrar: null }))).id });
+  ok(await llega('jefe', 'Café Inventado canceló su solicitud') && avisos.filter((x) => x.a === 'tienda').length === nT, 'quien los quita ya no recibe avisos');
+  }
 
   await api('quitar', jp, { id: uno });
   ok((await api('mis', ru)).e === 401 && (await api('asignar', jp, { pedido: sin.id, repartidor: uno })).e === 404, 'al quitarlo queda fuera al momento');

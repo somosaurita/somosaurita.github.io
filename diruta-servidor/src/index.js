@@ -1,5 +1,6 @@
 // Servidor de DI RUTA. Sistema propio: no lee ni escribe nada de AURA ni de Italiana.
 import * as acceso from './acceso.js';
+import * as avisos from './avisos.js';
 import * as crm from './crm.js';
 import * as prueba from './prueba.js';
 import { aleatoria } from './cripto.js';
@@ -41,7 +42,7 @@ async function mover(env, u, p, b) {
   if (paso === 'voy') {
     const r = await env.DB.prepare("UPDATE pedidos SET voy=? WHERE id=? AND estado='por_recoger' AND voy IS NULL AND repartidor IS ?").bind(Date.now(), p.id, p.repartidor).run();
     exigir(r.meta.changes || p.voy, 409, 'Ese pedido cambió. Míralo de nuevo.');
-    if (r.meta.changes) { await anotar(env, p.id, 'repartidor en camino a recoger', u).run(); u.despues(crm.solos(env, p.id, 'voy')); }
+    if (r.meta.changes) { await anotar(env, p.id, 'repartidor en camino a recoger', u).run(); u.despues(crm.solos(env, p.id, 'voy')); u.despues(avisos.avisar(env, u, [[p.comercio_id, 'Van a recoger tu pedido', `Pedido ${p.id}. Tenlo listo.`, p.id]])); }
     return { ok: true };
   }
   const de = { recogido: 'por_recoger', entregado: 'en_camino' }[paso], a = { recogido: 'en_camino', entregado: 'entregado' }[paso];
@@ -63,6 +64,8 @@ async function mover(env, u, p, b) {
   await anotar(env, p.id, paso, u, cerca ? u.lat : null, cerca ? u.lng : null).run();
   if (p.repartidor && !await llevando(env, p.repartidor)) await apagar(env, p.repartidor);
   u.despues(crm.solos(env, p.id, a));
+  u.despues(avisos.avisar(env, u, a === 'en_camino' ? [[p.comercio_id, 'Tu pedido va en camino', `Pedido ${p.id}. Tócalo para verlo en el mapa.`, p.id]]
+    : [[p.comercio_id, 'Tu pedido ya fue entregado', `Pedido ${p.id}.`, p.id], ['jefe', 'Pedido entregado', `El ${p.id}, de ${p.comercio}.`, p.id]]));
   return { ok: true };
 }
 
@@ -140,7 +143,7 @@ const JEFE = {
     const marca = texto(b.marca, 64); exigir(marca.length >= 16, 400, 'Falta la marca del pedido.');
     const r = await env.DB.prepare('INSERT INTO pedidos (marca, codigo, creado, dia, comercio_id, comercio, de_dir, de_lat, de_lng, para, telefono, para_dir, para_lat, para_lng, nota, precio, cobrar, km, km_aprox, de_nota, de_contacto, de_tel, de_horario, para_horario, paquetes, peso, valor, solicitud) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (marca) DO NOTHING').bind(marca, aleatoria(16), Date.now(), hoy(), ...v, suyo ? 1 : 0).run();
     const { id } = await env.DB.prepare('SELECT id FROM pedidos WHERE marca=?').bind(marca).first();
-    if (r.meta.changes) { await anotar(env, id, 'creado', u).run(); u.despues(crm.solos(env, id, 'creado')); }
+    if (r.meta.changes) { await anotar(env, id, 'creado', u).run(); u.despues(crm.solos(env, id, 'creado')); if (suyo) u.despues(avisos.avisar(env, u, [['jefe', u.nombre + ' pide un delivery', 'Tócalo para elegir quién va.', id]])); }
     return { id };
   },
   'POST asignar': async (env, u, q, b) => {
@@ -153,6 +156,7 @@ const JEFE = {
     const x = await env.DB.prepare("UPDATE pedidos SET repartidor=?, estado=?, recogido=NULL, voy=NULL WHERE id=? AND estado NOT IN ('entregado','cancelado')").bind(id, id ? 'por_recoger' : 'sin_asignar', p.id).run();
     exigir(x.meta.changes, 409, 'Ese pedido ya está cerrado.');
     await anotar(env, p.id, r ? 'asignado a ' + r.nombre : 'quitado al repartidor', u).run();
+    u.despues(avisos.avisar(env, u, [[id, 'Tienes un pedido nuevo', 'Recoge en ' + p.comercio + '. Tócalo para verlo.', p.id], [p.repartidor, 'Ya no llevas un pedido', 'El de ' + p.comercio + ' pasó a otra persona.', p.id], [r && p.comercio_id, r?.nombre + ' lleva tu pedido', `Pedido ${p.id}. Tócalo para verlo.`, p.id]]));
     if (p.repartidor && !await llevando(env, p.repartidor)) await apagar(env, p.repartidor);
     return { ok: true };
   },
@@ -162,6 +166,7 @@ const JEFE = {
     const r = await env.DB.prepare(`UPDATE pedidos SET estado='cancelado', cerrado=? WHERE id=? AND ${suyo ? "estado='sin_asignar'" : ABIERTO}`).bind(Date.now(), p.id).run();
     exigir(r.meta.changes, 409, suyo ? 'Ya tiene repartidor. Pide el cambio a DI RUTA.' : 'Ese pedido ya está cerrado.');
     await anotar(env, p.id, 'cancelado', u).run();
+    u.despues(avisos.avisar(env, u, [[p.repartidor, 'Pedido cancelado', 'Ya no tienes que llevar el de ' + p.comercio + '.', p.id], suyo ? ['jefe', u.nombre + ' canceló su solicitud', `Era el pedido ${p.id}.`, p.id] : [p.comercio_id, 'Pedido cancelado', `DI RUTA canceló el pedido ${p.id}.`, p.id]]));
     if (p.repartidor && !await llevando(env, p.repartidor)) await apagar(env, p.repartidor);
     return { ok: true };
   },
@@ -169,6 +174,7 @@ const JEFE = {
   'POST pedir-ubicacion': async (env, u, q, b) => {
     const r = await env.DB.prepare("UPDATE personas SET pedida=? WHERE id=? AND rol='repartidor' AND activo=1").bind(Date.now(), Number(b.repartidor) || 0).run();
     exigir(r.meta.changes, 404, 'Ese repartidor ya no está.');
+    u.despues(avisos.avisar(env, u, [[Number(b.repartidor), 'Enciende tu ubicación', 'DI RUTA necesita ver por dónde vas. Tócalo para encenderla.', 0]]));
     return { ok: true };
   },
   'POST repartidor': async (env, u, q, b) => {
@@ -240,7 +246,7 @@ const JEFE = {
     exigir(!x.debe, 409, 'Todavía tiene cuentas pendientes. Ciérralas en Cobros primero.');
     const r = await env.DB.prepare("UPDATE personas SET activo=0, compartiendo=0, invitacion=NULL, lat=NULL, lng=NULL WHERE id=? AND rol<>'jefe' AND activo=1").bind(id).run();
     exigir(r.meta.changes, 404, 'Esa persona ya no está.');
-    await env.DB.prepare('DELETE FROM sesiones WHERE persona=?').bind(id).run();
+    await env.DB.batch([env.DB.prepare('DELETE FROM sesiones WHERE persona=?').bind(id), env.DB.prepare('DELETE FROM equipos WHERE persona=?').bind(id)]);
     return { ok: true };
   },
 };
@@ -289,6 +295,7 @@ async function atender(req, env, ctx) {
   const u = await acceso.quien(env, req);
   u.despues = despues;
   if (clave === 'GET datos') await dePrueba(env, despues);
+  if (Object.hasOwn(avisos.RUTAS, clave)) return avisos.RUTAS[clave](env, u, url.searchParams, cuerpo);
   const suyas = { jefe: JEFE, comercio: COMERCIO, repartidor: REPARTIDOR }[u.rol];
   exigir(Object.hasOwn(suyas, clave), Object.hasOwn(JEFE, clave) ? 403 : 404, 'Eso no lo puedes hacer.');
   return suyas[clave](env, u, url.searchParams, cuerpo);

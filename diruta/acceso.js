@@ -71,7 +71,42 @@ window.DiRuta = (function () {
     [['caja', 'Recibido'], ['persona', 'Asignado'], ['tienda', 'Recogiendo'], ['camion', 'En camino'], ['listo', 'Entregado']].forEach(function (x, k) { var l = el('li', k < n ? 'ya' : ''), i = el('i'); i.append(icono(x[0])); l.append(i, el('span', '', x[1])); if (k === n - 1) l.setAttribute('aria-current', 'step'); o.append(l); });
     return o;
   }
+  /* ---------- avisos al teléfono, aunque DI RUTA esté cerrada ---------- */
+  var IPHONE = /iPhone|iPad/.test(navigator.userAgent), SUELTA = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  var PUEDE = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  /** Pone en «caja» la invitación a activarlos y en «pie» el botón para quitarlos. «para» dice de qué se entera esa persona. */
+  function avisos(api, caja, pie, para) {
+    var NO = api.LLAVE + '_sin_avisos', activos = false, nota = '';
+    function registro() { return navigator.serviceWorker.register(base + 'sw.js').then(function (r) { return r.active ? r : new Promise(function (ok) { var w = r.installing || r.waiting; w.addEventListener('statechange', function () { if (w.state === 'activated') ok(r); }); }); }); }
+    async function suscribir() {
+      var x = await api.pedir('avisos'), r = await registro(), s = await r.pushManager.getSubscription();
+      if (!s) s = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(atob(x.llave.replace(/-/g, '+').replace(/_/g, '/')), function (c) { return c.charCodeAt(0); }) });
+      var k = s.toJSON().keys || {};
+      await api.pedir('avisos', { punto: s.endpoint, llave: k.p256dh, auth: k.auth });
+      localStorage.removeItem(NO); activos = true;
+    }
+    async function activar(b) {
+      b.disabled = true; nota = '';
+      try { if (await Notification.requestPermission() === 'granted') await suscribir(); } catch (e) { nota = e.message && e.estado ? e.message : 'No se pudieron activar. Revisa el internet y prueba otra vez.'; }
+      pintar();
+    }
+    async function quitar() {
+      try { var r = await registro(), s = await r.pushManager.getSubscription(); if (s) await api.pedir('quitar-avisos', { punto: s.endpoint }); localStorage.setItem(NO, '1'); activos = false; } catch (e) { nota = e.message; }
+      pintar();
+    }
+    function pintar() {
+      var t = !PUEDE ? (IPHONE && !SUELTA ? 'En el iPhone, los avisos llegan solo desde el ícono. En Safari toca Compartir, «Agregar a inicio» y abre DI RUTA desde ahí. Si te pide acceso, pide un enlace nuevo y ábrelo antes de agregarlo.' : 'Este navegador no puede recibir avisos. Abre DI RUTA en Chrome.')
+        : Notification.permission === 'denied' ? 'Los avisos están bloqueados en este equipo. Toca el icono que está al lado de la dirección, entra en Permisos y permite las notificaciones.' : para;
+      caja.hidden = activos; caja.replaceChildren(el('p', '', nota || t));
+      if (PUEDE && Notification.permission !== 'denied') { var b = el('button', 'pri', 'Activar avisos'); b.type = 'button'; b.onclick = function () { activar(b); }; caja.append(b); }
+      pie.hidden = !activos; pie.onclick = quitar; pie.textContent = 'Quitar los avisos de este equipo';
+    }
+    // Si ya dio permiso y no los quitó, vuelven solos.
+    if (PUEDE && Notification.permission === 'granted' && !localStorage.getItem(NO)) suscribir().catch(function (e) { console.warn(e); }).then(pintar); else pintar();
+  }
+
   return {
+    avisos: avisos, avisoIphone: IPHONE && !SUELTA ? 'Para recibir avisos en el iPhone, antes de entrar toca Compartir y «Agregar a inicio». Entra desde ese ícono.' : '',
     cliente: cliente, icono: icono, entrega: entrega, estado: estado, pasos: pasos, servidor: servidor,
     HORA: { manana: 'Mañana (8:00 a 12:00)', tarde: 'Tarde (12:00 a 17:00)' },
     // Dónde ve el cliente su pedido.

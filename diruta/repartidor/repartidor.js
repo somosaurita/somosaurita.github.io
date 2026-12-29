@@ -73,11 +73,12 @@
     // Ya la había encendido antes en este teléfono: con pedidos nuevos vuelve sola.
     if (D.pedidos.length && vigila === null && localStorage.getItem(QUIERE) === '1' && estado !== 'negada') encender();
     pintar();
+    if (!conAvisos) { conAvisos = true; R.avisos(api, $('activar'), $('sin-avisos'), 'Activa los avisos y te suena cuando te asignen un pedido, aunque tengas esto cerrado.'); }
   }
   setInterval(function () { if (!document.hidden && localStorage.getItem(api.LLAVE) && D) traer(); }, 12000);
   function afuera() { detener(); D = null; localStorage.removeItem(api.LLAVE); saludo('DI RUTA', 'Este teléfono no tiene acceso. Pide tu enlace a quien te asigna los pedidos.'); }
 
-  var firma = '';
+  var firma = '', conAvisos = false;
   function pintar() {
     if (!D) return;
     $('hola').hidden = true; $('todo').hidden = false;
@@ -136,7 +137,7 @@
   var codigo = (/#entrar=([0-9a-f]{64})$/.exec(location.hash) || [])[1];
   if (codigo) {
     pedir('invitacion', { codigo: codigo }).then(function (r) {
-      saludo('Hola, ' + r.nombre, 'Este teléfono quedará para tus pedidos de DI RUTA. Al llevar uno te vamos a pedir que enciendas tu ubicación.', async function () {
+      saludo('Hola, ' + r.nombre, 'Este teléfono quedará para tus pedidos de DI RUTA. Al llevar uno te vamos a pedir que enciendas tu ubicación. ' + R.avisoIphone, async function () {
         this.disabled = true;
         try { var x = await pedir('aceptar', { codigo: codigo }); localStorage.setItem(api.LLAVE, x.llave); history.replaceState(null, '', location.pathname); await traer(); } catch (e) { avisar(e.message); }
         $('h-boton').disabled = false;
