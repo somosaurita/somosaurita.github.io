@@ -98,6 +98,17 @@
     .general:has(.diruta) .mes .linea p{text-align:right}
   }
   .mes .hueso{background:#3a342d}
+  /* Te toca hoy: lo pendiente de todos los módulos, arriba de los negocios. */
+  .general:has(.toca):not(:has(.diruta)){grid-auto-flow:row;grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
+  .toca{grid-column:1/-1;order:-1;min-width:0;padding:16px 18px 6px;border-radius:20px;background:#fffdf9}
+  .toca h2{margin:0 0 6px;font-size:18px;font-weight:700;letter-spacing:-.02em}
+  #taller .toca button{display:grid;grid-template-columns:22px minmax(0,1fr) auto 128px;align-items:center;gap:14px;width:100%;min-height:58px;padding:8px 0;border-top:1px solid #ece4d7;text-align:left}
+  .toca svg{width:22px;height:22px}
+  .toca button b{display:block;font-size:15px;font-weight:600}.toca button small{font-size:13px;color:#5f564b}
+  .toca button strong{font-size:20px;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+  .toca button em{padding:10px 12px;border-radius:12px;background:#f0e8da;font-size:13px;font-style:normal;font-weight:600;text-align:center;transition:background-color .2s}
+  .toca button:hover em{background:#e5dac3}.toca h2+button em{background:#f3cdb4}.toca h2+button:hover em{background:#ecbb9c}
+  .toca p{margin:0;padding:10px 0;color:#5f564b}.toca .hueso{width:min(320px,70%)}
 
   #viendo{display:flex;flex:none;align-items:center;justify-content:center;gap:6px 16px;padding:7px 14px;background:#d98f68;color:#1c1a18;font-size:14px;font-weight:600;text-align:center}
   #viendo[hidden]{display:none}
@@ -199,6 +210,7 @@
     .pieza .sello img{max-width:44px;max-height:34px}
     .general,.general:has(.diruta){display:block;padding:0 10px 12px}
     .negocio{gap:10px}.negocio+.negocio{margin-top:26px}
+    .toca{margin-bottom:14px;padding:14px 16px 4px}#taller .toca button{grid-template-columns:22px minmax(0,1fr) auto;gap:12px}.toca button em{display:none}
     #taller .ficha{height:112px;gap:12px;padding-right:12px}.ficha .vista{flex-basis:36%}.ficha .sello{width:56px;height:48px}.mes .linea p{text-align:right}
     #lado>button{letter-spacing:-.045em;padding-inline:0}.ficha b{font-size:17px}
     .cifra{padding:14px 16px}.cifra strong{font-size:22px}.mes .linea strong{font-size:28px}
@@ -372,7 +384,7 @@
     if (p) sessionStorage.setItem(COMO, JSON.stringify(p)); else sessionStorage.removeItem(COMO);
     sessionStorage.removeItem(AQUI);
     $('marcos').textContent = '';
-    actual = ''; firmaLado = '';
+    actual = ''; firmaLado = ''; porCrm = null; toca = {};
     hayCrm = !como && !!localStorage.getItem(TOCA);
     pintarViendo();
     dentro();
@@ -422,7 +434,7 @@
     sessionStorage.removeItem(COMO);
     como = null;
     pintarViendo();
-    hayCrm = false; urgente = 0;
+    hayCrm = false; urgente = 0; porCrm = null; toca = {};
     // Otra persona puede entrar en este equipo: los avisos de quien sale no se quedan.
     if (localStorage.getItem('aurita_crm_avisos')) {
       localStorage.removeItem('aurita_crm_avisos');
@@ -847,6 +859,7 @@
   function pintarGeneral() {
     var g = $('marco-general'), pendientes = faltan();
     if (!g) return;
+    pintarToca(g);
     var dr = g.querySelector('.diruta');
     if (veDiruta() && !dr) g.appendChild(fichaDiruta()); else if (dr && !veDiruta()) dr.remove();
     IDS.forEach(function (id) {
@@ -862,6 +875,85 @@
       n.dataset.abre = tiene(id);
       if (ya) ya.replaceWith(n); else g.insertBefore(n, g.querySelector('.diruta'));
     });
+  }
+  // ---------- te toca hoy ----------
+  // Cada número lo da su módulo, con los permisos de siempre: quien no lo usa, no lo ve. Aquí solo se lee.
+  var toca = {};
+  function hoyCaracas() { return new Date(Date.now() - 4 * 36e5).toISOString().slice(0, 10); }
+  function revisarToca() {
+    var quien = como ? como.u : localStorage.getItem(YO);
+    if (toca.quien !== quien) toca = { quien: quien, desde: Date.now(), cuando: 0, listo: {}, n: {}, falla: {} };
+    if (document.hidden || Date.now() - toca.cuando < 180000) return;
+    toca.cuando = Date.now();
+    var mio = toca, casa = !como && Conc.deCasa(localStorage.getItem(YO) || '');
+    function una(k, va, abrir, contar) {
+      if (!va) { mio.listo[k] = true; delete mio.n[k]; delete mio.falla[k]; return; }
+      abrir().then(contar).then(function (n) { if (n !== undefined) mio.n[k] = n; mio.falla[k] = false; }, function () { mio.falla[k] = true; }).then(function () { mio.listo[k] = true; });
+    }
+    una('rutas', puedeRutas(), function () { return Rutas.abierta() ? Promise.resolve() : Rutas.conConciliacion(); }, function () {
+      return Rutas.pedir('datos?fecha=' + hoyCaracas()).then(function (r) { return (r.atrasados || []).length; });
+    });
+    una('conc', puedeConc(), function () { return Conc.abierta() || !casa ? Promise.resolve() : Conc.sola(); }, function () {
+      return Conc.pedir('datos?mes=' + hoyCaracas().slice(0, 7) + (mio.v ? '&v=' + mio.v : '')).then(function (r) {
+        mio.v = r.v;
+        // Un pago repartido en varios recibos cuenta una vez, igual que adentro.
+        return r.igual ? undefined : r.pos.filter(function (p) { return p.cuenta === 1 && p.pendiente; }).length;
+      });
+    });
+  }
+  function logistica(id) {
+    var w = tiene(id) && panel(id), a = w && w.document.querySelector('#sxnav a[href="#/logistica"]');
+    if (!a || a.hidden || a.style.display === 'none' || a.classList.contains('oculto')) return null;
+    var g = a.querySelector('.lgb,.hx-nb');
+    return g && g.style.display !== 'none' && !g.hidden ? parseInt(g.textContent, 10) || 0 : 0;
+  }
+  function pintarToca(g) {
+    revisarToca();
+    var filas = [], usa = false, faltan2 = [];
+    function pon(k, n, uno, varios, donde, hacer, dibujo, ir) {
+      usa = true;
+      if (n > 0) filas.push([n, n === 1 ? uno : varios, donde, hacer, dibujo, ir]);
+    }
+    if (puedeRutas()) pon('rutas', toca.n.rutas, 'Entrega atrasada', 'Entregas atrasadas', 'Rutas', 'Revisar', 'ruta', abrirRutas);
+    if (hayCrm) {
+      pon('crm', porCrm && porCrm.esperan, 'Chat por responder', 'Chats por responder', 'CRM', 'Responder', 'chat', abrirCrm);
+      pon('crm', porCrm && porCrm.tareas, 'Tarea con un cliente', 'Tareas con clientes', 'CRM', 'Ver tareas', 'Ventas', abrirCrm);
+    }
+    IDS.forEach(function (id) {
+      var n = logistica(id);
+      if (n !== null) pon('log', n, 'Pedido por despachar', 'Pedidos por despachar', 'Logística de ' + MARCAS[id].corto, 'Ver pedidos', 'camion', function () { abrirPanel(id); saltar(panel(id), '#/logistica'); });
+    });
+    if (puedeConc()) pon('conc', toca.n.conc, 'Pago sin dueño', 'Pagos sin dueño', 'Conciliación', 'Buscar dueño', 'recibo', function () { abrirConc('pendiente'); });
+    if (toca.falla.rutas) faltan2.push('Rutas');
+    if (toca.falla.conc) faltan2.push('Conciliación');
+    var tarde = Date.now() - toca.desde > 12000;
+    if (hayCrm && !porCrm && tarde) faltan2.push('CRM');
+    // Sale completa de una vez, para que las filas no salten mientras cargan.
+    if (!toca.visto) toca.visto = tarde || (toca.listo.rutas && toca.listo.conc && (!hayCrm || !!porCrm) && IDS.filter(tiene).every(function (id) { return panelListo(id) && leer(id); }));
+    var ya = g.querySelector('.toca'), firma = toca.visto ? JSON.stringify([filas.map(function (f) { return f.slice(0, 3); }), faltan2]) : 'espera';
+    if (!usa) { if (ya) ya.remove(); return; }
+    if (ya && ya.__firma === firma) return;
+    var s = nodo('section', 'toca'), foco = ya && ya.contains(document.activeElement) ? Array.prototype.indexOf.call(ya.querySelectorAll('button'), document.activeElement) : -1;
+    s.__firma = firma;
+    s.setAttribute('aria-label', 'Te toca hoy');
+    s.setAttribute('aria-busy', !toca.visto);
+    s.appendChild(nodo('h2', '', 'Te toca hoy'));
+    if (!toca.visto) { var p = nodo('p'); p.appendChild(nodo('span', 'hueso')); s.appendChild(p); }
+    else {
+      filas.forEach(function (f) {
+        var b = nodo('button'), t = nodo('span');
+        b.type = 'button';
+        b.innerHTML = trazo(DIBUJO[f[4]]);
+        t.append(nodo('b', '', f[1]), nodo('small', '', f[2]));
+        b.append(t, nodo('strong', '', f[0].toLocaleString('es-VE')), nodo('em', '', f[3]));
+        b.addEventListener('click', f[5]);
+        s.appendChild(b);
+      });
+      if (!filas.length && !faltan2.length) s.appendChild(nodo('p', '', 'Estás al día. No tienes nada pendiente.'));
+      if (faltan2.length) s.appendChild(nodo('p', '', 'No se pudo revisar ' + faltan2.join(' ni ') + '. Se intenta de nuevo en unos minutos.'));
+    }
+    if (ya) ya.replaceWith(s); else g.prepend(s);
+    if (foco >= 0 && s.querySelectorAll('button')[foco]) s.querySelectorAll('button')[foco].focus();
   }
   function abrirGeneral() {
     if (!$('marco-general')) { var g = nodo('div', 'general'); g.id = 'marco-general'; $('marcos').appendChild(g); }
@@ -936,7 +1028,12 @@
   // A Juan Pablo y a Miller el botón les sale siempre. La entrada la cuida el servidor.
   function puedeConc() { return (!como || Conc.es(como.u)) && (Conc.abierta() || Conc.deCasa(localStorage.getItem(YO) || '')); }
   function veConc() { return hayConc && puedeConc(); }
-  function abrirConc() { mostrarMarco('conciliacion', 'Conciliación', 'conciliacion/?v=' + Date.now()); }
+  function abrirConc(tarea) {
+    var ya = $('marco-conciliacion');
+    tarea = typeof tarea === 'string' ? tarea : '';
+    mostrarMarco('conciliacion', 'Conciliación', 'conciliacion/?' + (tarea ? 'hacer=' + tarea + '&' : '') + 'v=' + Date.now());
+    if (ya && tarea && ya.contentWindow.verTarea) ya.contentWindow.verTarea(tarea);
+  }
 
   // En prueba: solo lo ve Juan Pablo y quien tenga un enlace suyo. La entrada la cuida el servidor.
   function puedeRutas() { return (!como || Rutas.es(como.u)) && (Rutas.abierta() || Rutas.es(localStorage.getItem(YO) || '')); }
@@ -1067,7 +1164,7 @@
 
   // El CRM solo le aparece a quien administra o tiene un número, chats o tarjetas a su cargo; lo dice su servidor.
   // Se recuerda la última respuesta para que el botón salga de una vez, y se vuelve a preguntar al regresar a la página.
-  var CRM = window.AccesoCrm, preguntado = 0;
+  var CRM = window.AccesoCrm, preguntado = 0, porCrm = null;
   function ponerCrm(si) {
     if (!como) localStorage.setItem(TOCA, si ? '1' : '');
     if (si === hayCrm) return;
@@ -1089,7 +1186,7 @@
         return fetch(s + '/api/toca' + (visto ? '?como=' + encodeURIComponent(visto.u) : ''), { headers: { authorization: 'Bearer ' + localStorage.getItem(CRM.LLAVE) } });
       }).then(function (r) {
         if (r.status === 401 && tenia && !repetida) { localStorage.removeItem(CRM.LLAVE); return preguntarCrm(true); }
-        return r.ok && r.json().then(function (j) { if (localStorage.getItem(YO) === yo && como === visto) { urgente = (j.esperan || 0) + (j.tareas || 0); ponerCrm(j.toca === true); } });
+        return r.ok && r.json().then(function (j) { if (localStorage.getItem(YO) === yo && como === visto) { urgente = (j.esperan || 0) + (j.tareas || 0); porCrm = { esperan: j.esperan || 0, tareas: j.tareas || 0 }; ponerCrm(j.toca === true); } });
       });
     }).catch(function (e) { if (/incorrectos/.test(e.message)) ponerCrm(false); }); // sin conexión queda como estaba
   }

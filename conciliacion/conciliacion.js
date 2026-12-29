@@ -1103,6 +1103,13 @@
     await traer(true);
   }
   var alAbrir = /[?&]cuadrar=/.test(location.search) ? esperar : null;
+  // «Te toca hoy», en la portada, abre directo en una de las cosas por hacer.
+  window.verTarea = function (k) {
+    if (!datos || !TAREAS[k]) return;
+    tarea = k; vista = 'todo'; $('tipo').value = $('caja').value = $('concepto').value = $('buscar').value = ''; cuantas = PAGINA; listar(); $('movimientos').scrollIntoView();
+  };
+  var pide = (/[?&]hacer=(\w+)/.exec(location.search) || [])[1];
+  if (pide && !alAbrir) alAbrir = function () { window.verTarea(pide); };
   $('favorito').addEventListener('click', function (ev) { ev.preventDefault(); $('n-favorito').textContent = 'Aquí no se toca: arrástralo hasta la barra de favoritos.'; });
 
   /* ---------- ajustes ---------- */
