@@ -767,7 +767,7 @@
     f.type = 'button';
     f.innerHTML = '<span class="vista camino"><img src="diruta/logo.svg" alt="" width="1456" height="264"></span><span class="texto"><b>DI RUTA</b><span>Entrar' + trazo('M5 12h14M13 6l6 6-6 6') + '</span></span>';
     f.addEventListener('click', abrirDiruta);
-    var c = cifra(['En construcción', ya + ' de ' + P.length, 'partes listas'], 'mes'), linea = nodo('div', 'linea'), riel = nodo('div', 'riel'), i = nodo('i');
+    var c = cifra([ya === P.length ? 'Plataforma' : 'En construcción', ya + ' de ' + P.length, 'partes listas'], 'mes'), linea = nodo('div', 'linea'), riel = nodo('div', 'riel'), i = nodo('i');
     linea.append(c.children[1], c.children[2]);
     i.style.width = (P.length ? ya / P.length * 100 : 0) + '%';
     riel.appendChild(i);
