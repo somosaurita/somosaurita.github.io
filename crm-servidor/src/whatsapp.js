@@ -22,20 +22,23 @@ async function waha(env, ruta, metodo = 'GET', cuerpo) {
   return j;
 }
 
+/** Abre la conexión de un número: la primera vez, o la de uno que se había quitado y vuelve con sus chats. */
+export const abrir = async (env, sesion, origen) => waha(env, '/api/sessions', 'POST', {
+  name: sesion,
+  start: true,
+  config: {
+    webhooks: [{
+      url: origen + '/entrada/whatsapp',
+      events: ['message.any', 'session.status'],
+      hmac: { key: await firma(env) },
+      retries: { policy: 'linear', delaySeconds: 2, attempts: 15 },
+    }],
+  },
+});
+
 export async function agregar(env, marca, nombre, origen) {
   const sesion = marca + '_' + aleatoria().slice(0, 10);
-  await waha(env, '/api/sessions', 'POST', {
-    name: sesion,
-    start: true,
-    config: {
-      webhooks: [{
-        url: origen + '/entrada/whatsapp',
-        events: ['message.any', 'session.status'],
-        hmac: { key: await firma(env) },
-        retries: { policy: 'linear', delaySeconds: 2, attempts: 15 },
-      }],
-    },
-  });
+  await abrir(env, sesion, origen);
   await guardarCanal(env, marca, 'whatsapp', nombre, sesion, await cifrar(env.CRM_SECRETO, { sesion }));
   return { sesion };
 }

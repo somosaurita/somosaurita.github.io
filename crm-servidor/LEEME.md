@@ -58,3 +58,10 @@ WhatsApp por QR no es una conexión oficial y WhatsApp puede bloquear un número
 - `POST despedidos`: quita juntos los chats donde el cliente solo dio las gracias. Un «ok» o un 👍 no cuentan: pueden ser un «sí».
 - `GET atrasos` y `POST recordar`: solo administradores. El recordatorio le llega a la persona del equipo, nunca a un cliente.
 - Archivos que se mandan (`salida` en `src/archivos.js`): WhatsApp hasta 8 MB, audios, video MP4 y documentos; Facebook 1,3 MB, audios y documentos; Instagram 1,3 MB, solo audios; TikTok solo fotos. Las notas de voz de Chrome salen en WebM y `crm/audio.js` las pasa a Ogg. Si cambia `/api/sendArchivo`, publicar whatsapp-nube primero.
+
+## Recuperar los chats de un WhatsApp quitado
+«Quitar» no borra: esconde la cuenta con sus chats. Solo administradores:
+- `GET /api/quitados`: qué cuentas quitadas guardan chats.
+- `POST /api/recuperar {de, a, probar:true}`: cuántos clientes y mensajes coinciden, sin mover nada. Si no coincide ninguno, puede ser otro número.
+- `POST /api/recuperar {de, a}`: pasa los chats a la cuenta nueva del mismo número y une a los clientes repetidos.
+- `POST /api/recuperar {de}`: vuelve la misma cuenta; «Ver estado» prepara su código.

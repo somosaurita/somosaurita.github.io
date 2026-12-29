@@ -20,6 +20,7 @@ import * as meta from './meta.js';
 import * as whatsapp from './whatsapp.js';
 import * as tiktok from './tiktok.js';
 import * as zernio from './zernio.js';
+import * as recuperar from './recuperar.js';
 
 const MARCAS = ['aura', 'italiana'];
 const { ETAPAS } = oportunidades;
@@ -335,10 +336,15 @@ const RUTAS = {
     return r;
   },
 
-  'GET whatsapp': async (env, u, p) => {
+  'GET whatsapp': async (env, u, p, b, origen) => {
     const c = p.get('sesion') ? await buscarCanal(env, u, 'ext_id', p.get('sesion')) : await buscarCanal(env, u, 'id', Number(p.get('id')));
     exigir(c.tipo === 'whatsapp', 404, 'No encontré ese número.');
-    return whatsapp.estado(env, c.ext_id);
+    return whatsapp.estado(env, c.ext_id).catch(async (e) => {
+      // Una cuenta recuperada vuelve sin conexión: se le prepara su código, con la misma sesión, para que siga en sus chats.
+      if (!/404|ya no está/.test(e.message)) throw e;
+      await whatsapp.abrir(env, c.ext_id, origen);
+      return whatsapp.estado(env, c.ext_id);
+    });
   },
 
   'POST quitar-canal': async (env, u, p, b) => {
@@ -350,6 +356,10 @@ const RUTAS = {
 };
 
 const ADMIN = {
+  // Los chats de un WhatsApp quitado siguen guardados: se devuelven con su cuenta o pasan a la nueva del mismo número.
+  'GET quitados': (env, u) => recuperar.quitados(env, u),
+  'POST recuperar': (env, u, p, b) => recuperar.recuperar(env, u, b),
+
   // Quién tiene clientes esperando, y el recordatorio que se le manda a esa persona.
   'GET atrasos': avisos.atrasos,
   'POST recordar': avisos.recordar,

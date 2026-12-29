@@ -108,8 +108,10 @@ const falso = createServer((q, r) => {
     if (p.endsWith('/subscribed_apps')) return di({ success: true });
     if (p === '/meta/me/messages' || p === '/meta/IG_A/messages') return c.recipient.id === 'ig-vencido' ? di({ error: { message: 'ventana vencida' } }, 400) : di({ message_id: 'salida-' + ++n });
     if (p.startsWith('/meta/')) return di({ username: 'cliente_ig', first_name: 'Ana', last_name: 'Prueba' });
+    if (p === '/waha/api/sessions' && q.method === 'POST') delete estados[c.name];
     if (p === '/waha/api/sessions' && q.method === 'POST') return di({ name: c.name, status: 'STARTING' }, 201);
     if (p.endsWith('/auth/qr')) return di({ mimetype: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' });
+    if (p.startsWith('/waha/api/sessions/') && q.method === 'GET' && estados[p.split('/').pop()] === 'NO') return di({ error: 'Ese número ya no está. Quítalo y agrégalo otra vez.' }, 404);
     if (p.startsWith('/waha/api/sessions/')) return di({ status: estados[p.split('/').pop()] || 'SCAN_QR_CODE' });
     if (p === '/waha/api/sendArchivo') return di({ id: 'SA' + ++n, archivo: 'wa:' + JSON.stringify({ t: c.archivo.clase, m: c.archivo.mime, p: 10, n: c.archivo.nombre }) }, 201);
     if (p === '/waha/api/sendText' || p === '/waha/api/sendImage') return di({ id: 'true_' + c.chatId + '_S' + ++n }, 201);
@@ -277,6 +279,46 @@ try {
   ok(chatsPedidos.some((x) => x.id === 'P1' && x.mio === false) && cuentaR.vistos === 4 && cuentaR.faltaban + cuentaR.viejos === 1 && (await delPerdido())[1].length === 2, 'compara con el teléfono y trae solo lo que faltaba');
 
   await api(A, 'POST', 'quitar-canal', { id: canalV });
+
+  /* un WhatsApp quitado devuelve sus chats: a la cuenta nueva del mismo número, o a la misma cuenta */
+  {
+    const alta2 = async (nombre) => { const sesion = (await api(A, 'POST', 'conectar-whatsapp', { marca: 'aura', nombre })).j.sesion; return { sesion, id: (await api(A, 'GET', 'yo')).j.canales.find((c) => c.nombre === nombre).id }; };
+    const manda = (sesion, mensajes) => { const t = JSON.stringify({ event: 'history', session: sesion, payload: { mensajes } }); return entra('whatsapp', t, { 'x-webhook-hmac': firmar(alta.hmac.key, t, 'sha512') }); };
+    const de = (canal, k = A) => api(k, 'GET', 'conversaciones?canal=' + canal).then((r) => r.j);
+    const X = '584147000001@s.whatsapp.net', Y = '584147000002@s.whatsapp.net', Z = '584147000003@s.whatsapp.net';
+    const v1 = await alta2('Traspaso viejo');
+    await manda(v1.sesion, [viejo('t1', X, 1, 5, 'Pregunta de antes'), viejo('t2', X, 0, 4, 'Respuesta de antes'), viejo('t3', Y, 1, 3, 'Solo en la vieja')]);
+    const xV = (await de(v1.id)).find((c) => c.telefono === '+584147000001');
+    await api(A, 'POST', 'nota', { id: xV.id, texto: 'nota vieja' });
+    await api(A, 'POST', 'quitar-canal', { id: v1.id });
+    const v2 = await alta2('Traspaso nuevo');
+    await api(A, 'POST', 'canal', { id: v2.id, atiende: ['vendeaura'] });
+    await manda(v2.sesion, [viejo('t2', X, 0, 4, 'Respuesta de antes'), viejo('t4', X, 1, 0, 'Hola otra vez'), viejo('t5', Z, 1, 0, 'Soy nuevo')]);
+    const xN = (await de(v2.id)).find((c) => c.telefono === '+584147000001');
+    await api(A, 'POST', 'nota', { id: xN.id, texto: 'nota nueva' });
+    await api(A, 'POST', 'tarea', { id: xN.id, texto: 'llamar', minutos: 1440 });
+    const lq = (await api(A, 'GET', 'quitados')).j, fila = lq.find((c) => c.id === v1.id);
+    ok(fila?.chats === 2 && fila.mensajes === 3 && !lq.some((c) => c.id === v2.id), 'dice qué WhatsApp quitados guardan chats');
+    ok((await api(deAura, 'GET', 'quitados')).e === 403 && (await api(deAura, 'POST', 'recuperar', { de: v1.id, a: v2.id })).e === 403, 'y solo un administrador los devuelve');
+    const ita = (await api(A, 'GET', 'yo')).j.canales.find((c) => c.nombre === 'Mayor').id;
+    ok((await api(A, 'POST', 'recuperar', { de: v1.id, a: ita })).e === 400 && (await api(A, 'POST', 'recuperar', { de: v2.id, a: v1.id })).e === 404, 'no cruza marcas ni toca una cuenta conectada');
+    const mira = (await api(A, 'POST', 'recuperar', { de: v1.id, a: v2.id, probar: true })).j;
+    ok(mira.repetidos === 1 && mira.mismosMensajes === 1 && (await de(v2.id)).length === 2, 'primero se puede mirar si es el mismo número, sin mover nada');
+    const hecho = await api(A, 'POST', 'recuperar', { de: v1.id, a: v2.id }), l = await de(v2.id), x = l.find((c) => c.telefono === '+584147000001'), chat = (await api(A, 'GET', 'conversacion?id=' + x.id)).j;
+    ok(hecho.j.unidos === 1 && l.length === 3 && x.id === xV.id && chat.mensajes.map((m) => m.texto).join('|') === 'Pregunta de antes|Respuesta de antes|Hola otra vez', 'pasa los chats a la cuenta nueva y une al cliente repetido sin duplicar mensajes');
+    ok(x.ultimo_texto === 'Hola otra vez' && x.espera > 0 && ['nota vieja', 'nota nueva'].every((n) => chat.notas.some((y) => y.texto === n)) && chat.tareas.length === 1, 'con sus notas, sus tareas y lo que está por responder');
+    ok((await de(v2.id, deAura)).length === 3 && (await api(deAura, 'GET', 'conversaciones?canal=' + v2.id)).j.every((c) => c.asignado === 'vendeaura'), 'los ve quien atiende la cuenta nueva');
+    await manda(v2.sesion, [viejo('t6', X, 1, 0, 'Sigo aquí')]);
+    ok((await de(v2.id)).length === 3 && (await api(A, 'POST', 'recuperar', { de: v1.id, a: v2.id })).j.unidos === 0, 'lo que llegue después sigue en el mismo chat, y repetir no cambia nada');
+    await api(A, 'POST', 'quitar-canal', { id: v2.id });
+    // Sin cuenta nueva: vuelve la misma, con sus chats y esperando su código.
+    estados[v2.sesion] = 'NO';
+    ok((await api(A, 'POST', 'recuperar', { de: v2.id })).j.ok && (await de(v2.id, deAura)).length === 3 && (await api(A, 'GET', 'yo')).j.canales.find((c) => c.id === v2.id).falla.includes('escanea'), 'una cuenta quitada vuelve con sus chats y avisa que falta escanear');
+    ok((await api(A, 'GET', 'whatsapp?id=' + v2.id)).j.qr?.startsWith('data:image') && pedidos.filter((y) => y.p === '/waha/api/sessions').at(-1).c.name === v2.sesion, '«Ver estado» le prepara un código con su misma sesión');
+    await manda(v2.sesion, [viejo('t7', Y, 1, 0, 'Al volver')]);
+    ok((await de(v2.id)).length === 3 && (await de(v2.id))[0].ultimo_texto.length > 0, 'y al conectarse sigue en los mismos chats');
+    await api(A, 'POST', 'quitar-canal', { id: v2.id });
+  }
 
   const avisaWa = (status) => { const t = JSON.stringify({ event: 'session.status', session: numeros[1], payload: { status } }); return entra('whatsapp', t, { 'x-webhook-hmac': firmar(alta.hmac.key, t, 'sha512') }); };
   const fallaWa = async () => (await api(A, 'GET', 'yo')).j.canales.find((c) => c.nombre === 'Ventas 2').falla;
