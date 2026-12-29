@@ -1,6 +1,7 @@
 // Servidor de DI RUTA. Sistema propio: no lee ni escribe nada de AURA ni de Italiana.
 import * as acceso from './acceso.js';
 import * as crm from './crm.js';
+import * as prueba from './prueba.js';
 import { aleatoria } from './cripto.js';
 import { Falla, exigir } from './falla.js';
 
@@ -68,6 +69,9 @@ async function mover(env, u, p, b) {
 /** A los que van en camino, el mensaje para el cliente ya escrito. */
 const conAviso = (env, l) => Promise.all(l.map(async (p) => (p.estado === 'en_camino' ? { ...p, aviso: (await crm.textoPara(env, p.id, 'cliente')).texto } : p)));
 
+// Si falla, la pantalla sigue: solo se queda quieto el de prueba.
+const dePrueba = (env, despues) => prueba.avanzar(env, despues, mover, recta).catch((e) => console.error('prueba', e.stack));
+
 const REPARTIDOR = {
   'GET mis': async (env, u) => ({
     nombre: u.nombre, pedida: u.pedida,
@@ -98,7 +102,7 @@ const JEFE = {
     // Hoy también salen los de días anteriores que no se han cerrado.
     const [p, r, c] = await env.DB.batch([
       env.DB.prepare(`SELECT * FROM pedidos WHERE dia BETWEEN ?1 AND ?2 ${hasta >= hoy() ? 'OR ' + ABIERTO : ''} ORDER BY id DESC LIMIT 1000`).bind(desde, hasta),
-      env.DB.prepare(`SELECT id, nombre, telefono, vehiculo, activo, entro, lat, lng, precision, cuando, compartiendo, pedida,
+      env.DB.prepare(`SELECT id, nombre, telefono, vehiculo, activo, entro, lat, lng, precision, cuando, compartiendo, pedida, prueba,
         (SELECT COUNT(*) FROM pedidos x WHERE x.repartidor=personas.id AND x.estado='entregado' AND x.cerrado>=?) entregados,
         (SELECT ROUND(COALESCE(SUM(cobrado),0),2) FROM pedidos x WHERE x.repartidor=personas.id AND x.estado='entregado' AND x.pago='efectivo' AND x.rendicion IS NULL) efectivo
         FROM personas WHERE rol='repartidor' ORDER BY activo DESC, nombre`).bind(Date.parse(hoy() + 'T04:00:00Z')),
@@ -144,6 +148,7 @@ const JEFE = {
     const r = id && await env.DB.prepare("SELECT id, nombre FROM personas WHERE id=? AND rol='repartidor' AND activo=1").bind(id).first();
     exigir(!id || r, 404, 'Ese repartidor ya no está.');
     if (p.repartidor === id) return { ok: true };
+    await env.DB.prepare('DELETE FROM recorridos WHERE pedido=?').bind(p.id).run();
     // Si ya va en camino, quien lo recibe tiene que recogerlo otra vez.
     const x = await env.DB.prepare("UPDATE pedidos SET repartidor=?, estado=?, recogido=NULL, voy=NULL WHERE id=? AND estado NOT IN ('entregado','cancelado')").bind(id, id ? 'por_recoger' : 'sin_asignar', p.id).run();
     exigir(x.meta.changes, 409, 'Ese pedido ya está cerrado.');
@@ -261,7 +266,8 @@ async function deComercio(env, nombre, dir, [lat, lng]) {
 }
 
 /** Lo que ve el cliente con su enlace: su pedido y, solo cuando va en camino, la moto. Nada de otros pedidos. */
-async function seguir(env, b) {
+async function seguir(env, b, despues) {
+  await dePrueba(env, despues);
   const p = await env.DB.prepare('SELECT * FROM pedidos WHERE codigo=?').bind(String(b.codigo || '')).first(), ahora = Date.now();
   exigir(p && (!p.cerrado || ahora - p.cerrado < 2 * 86400000), 404, 'Este seguimiento ya terminó.');
   const r = p.repartidor && await env.DB.prepare('SELECT nombre, lat, lng, cuando, compartiendo FROM personas WHERE id=?').bind(p.repartidor).first();
@@ -277,10 +283,12 @@ const ABIERTAS = { 'POST seguir': seguir, 'POST entrar': acceso.entrar, 'POST in
 async function atender(req, env, ctx) {
   const url = new URL(req.url), clave = req.method + ' ' + url.pathname.replace(/^\/api\//, '');
   const cuerpo = req.method === 'POST' ? await req.json().catch(() => null) || {} : {};
-  if (Object.hasOwn(ABIERTAS, clave)) return ABIERTAS[clave](env, cuerpo);
-  const u = await acceso.quien(env, req);
   // Lo que se hace sin hacer esperar a quien tocó el botón.
-  u.despues = (p) => ctx.waitUntil(p.catch((e) => console.error('después', e.stack)));
+  const despues = (p) => ctx.waitUntil(p.catch((e) => console.error('después', e.stack)));
+  if (Object.hasOwn(ABIERTAS, clave)) return ABIERTAS[clave](env, cuerpo, despues);
+  const u = await acceso.quien(env, req);
+  u.despues = despues;
+  if (clave === 'GET datos') await dePrueba(env, despues);
   const suyas = { jefe: JEFE, comercio: COMERCIO, repartidor: REPARTIDOR }[u.rol];
   exigir(Object.hasOwn(suyas, clave), Object.hasOwn(JEFE, clave) ? 403 : 404, 'Eso no lo puedes hacer.');
   return suyas[clave](env, u, url.searchParams, cuerpo);

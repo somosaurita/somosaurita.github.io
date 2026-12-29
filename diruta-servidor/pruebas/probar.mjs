@@ -28,6 +28,7 @@ const falso = createServer((q, r) => {
   if (q.url.startsWith('/conc')) { const n = { [JP]: 'Juan Pablo', [OTRO]: 'Miller' }[(q.headers.authorization || '').slice(7)]; return n ? pon(200, { yo: { nombre: n } }) : pon(401, {}); }
   if (q.url.startsWith('/wa/')) return falsoWa(q, pon, r);
   if (mapaCaido) return pon(500, {});
+  if (q.url.includes('geojson')) { const c = q.url.split('/driving/')[1].split('?')[0].split(';').map((x) => x.split(',').map(Number)); return pon(200, { code: 'Ok', routes: [{ distance: 3000, legs: [{ distance: 1000 }, { distance: 2000 }], geometry: { coordinates: c } }] }); }
   pon(200, { code: 'Ok', routes: [{ distance: 6230 }] });
 }).listen(8800);
 rmSync(aqui + '.wrangler', { recursive: true, force: true });
@@ -212,6 +213,19 @@ try {
     await entra(ses, 'session.status', { status: 'FAILED' }); ok((await api('chats', jp)).numero === 'caido' && (await api('mensaje', jp, { chat: ch.id, texto: 'x' })).e === 409, 'si WhatsApp se desconecta, lo dice y no envía');
     await api('whatsapp', jp, { accion: 'quitar' }); k = await api('chats', jp); ok(k.numero === 'sin_numero' && k.chats.length > 0 && !Object.keys(wa.sesiones).length, 'al desconectarlo se conservan los chats');
   }
+
+  // Repartidor de prueba. El reloj se adelanta en su base para no esperar tres minutos.
+  const adelanta = (s) => execSync(`${W} d1 execute aurita-diruta --local --command "UPDATE recorridos SET inicio=inicio-${s * 1000}"`, { cwd: aqui, stdio: 'ignore', env: { ...process.env, CI: '1' } });
+  const rp = (await api('datos', jp)).repartidores.find((z) => z.prueba), pp = await api('pedido', jp, nuevo({ para: 'Pedido Prueba' })), esP = (z) => z.pedidos.find((y) => y.id === pp.id);
+  ok(rp && (await api('enlace', jp, { id: rp.id })).e === 409, 'el repartidor de prueba está listo y no usa teléfono');
+  await api('asignar', jp, { pedido: pp.id, repartidor: rp.id }); await api('datos', jp); await new Promise((z) => setTimeout(z, 1200)); adelanta(20);
+  d = await api('datos', jp); d = await api('datos', jp); const p1 = d.repartidores.find((z) => z.prueba);
+  ok(p1.compartiendo === 1 && p1.lat != null && esP(d).voy && esP(d).estado === 'por_recoger', 'al asignarle un pedido sale solo a recoger');
+  adelanta(45); await new Promise((z) => setTimeout(z, 1200)); await api('datos', jp); d = await api('datos', jp); ok(esP(d).estado === 'en_camino', 'lo recoge');
+  await new Promise((z) => setTimeout(z, 1200)); const sg = await api('seguir', '', { codigo: esP(d).codigo }), p2 = (await api('datos', jp)).repartidores.find((z) => z.prueba);
+  ok(sg.donde && (p2.lat !== p1.lat || p2.lng !== p1.lng) && (await api('pedido?id=' + pp.id, jp)).rastro.length > 0, 'se mueve, deja su rastro y el cliente lo ve en el mapa');
+  adelanta(200); await new Promise((z) => setTimeout(z, 1200)); await api('datos', jp); d = await api('datos', jp);
+  ok(esP(d).estado === 'entregado' && esP(d).cobrado === 35 && d.repartidores.find((z) => z.prueba).compartiendo === 0, 'lo entrega, cobra y se detiene');
 
   await api('quitar', jp, { id: uno });
   ok((await api('mis', ru)).e === 401 && (await api('asignar', jp, { pedido: sin.id, repartidor: uno })).e === 404, 'al quitarlo queda fuera al momento');

@@ -30,6 +30,7 @@ export async function entrar(env, b) {
 }
 
 export async function invitar(env, id) {
+  exigir(!await env.DB.prepare('SELECT 1 FROM personas WHERE id=? AND prueba=1').bind(id).first(), 409, 'El repartidor de prueba no usa teléfono: se mueve solo.');
   const codigo = aleatoria();
   const r = await env.DB.prepare("UPDATE personas SET invitacion=?, invitacion_vence=? WHERE id=? AND rol IN ('repartidor','comercio') AND activo=1 RETURNING rol").bind(await sha256(codigo), Date.now() + 2 * DIA, id).first();
   exigir(r, 404, 'Esa persona ya no está.');

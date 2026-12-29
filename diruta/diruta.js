@@ -121,6 +121,7 @@
   function vivo(r) { return !!r && !!r.compartiendo && r.cuando != null && Date.now() + desfase - r.cuando < 60000; }
   function ubicacion(r) {
     if (!r) return ['Sin repartidor todavía', ''];
+    if (r.prueba && !vivo(r)) return ['El de prueba se mueve solo cuando el pedido tiene los dos puntos marcados en el mapa', ''];
     if (!r.entro) return [r.nombre + ' aún no abrió su enlace', 'Enviarle su enlace'];
     if (vivo(r)) return ['En vivo, ' + hace(r.cuando), ''];
     if (r.compartiendo && r.cuando) return ['Sin señal. Última vez ' + hace(r.cuando), 'Pedirle que la encienda'];
@@ -328,9 +329,10 @@
       if (!l.length) { var c = el('div', 'papel'); c.append(vacio('Agrega a tu primer repartidor', 'Le envías su enlace, lo abre en su teléfono y ya puede recibir pedidos.')[0]); return [c]; }
       return l.map(function (r) {
         var a = el('article', 'papel' + (vivo(r) ? ' vivo' : '')), n = D.pedidos.filter(function (p) { return p.repartidor === r.id && abiertoP(p); }).length, t = el('p', 'suave'), c = el('div', 'acciones');
-        t.append(el('span', 'punto'), r.entro && !n && !vivo(r) ? 'Libre ahora' : ubicacion(r)[0]);
+        t.append(el('span', 'punto'), r.prueba && !vivo(r) ? 'Asígnale un pedido y hace la ruta solo' : r.entro && !n && !vivo(r) ? 'Libre ahora' : ubicacion(r)[0]);
         a.append(el('h3', '', r.nombre), el('p', 'suave', junto(r.telefono || 'Sin teléfono', r.vehiculo)), t, par('Lleva ahora', n === 1 ? '1 pedido' : n + ' pedidos'), par('Entregados hoy', r.entregados), par('Efectivo por entregar', R.dinero(r.efectivo)), c);
-        c.append(boton(r.entro ? 'Cambiar de teléfono' : 'Enviarle su enlace', r.entro ? '' : 'pri', function () { return enlace(r); }), boton('Corregir', '', async function () { abrirRep(r); }), quitar(r, 'Su teléfono queda afuera al momento.'));
+        if (!r.prueba) c.append(boton(r.entro ? 'Cambiar de teléfono' : 'Enviarle su enlace', r.entro ? '' : 'pri', function () { return enlace(r); }));
+        c.append(boton('Corregir', '', async function () { abrirRep(r); }), quitar(r, r.prueba ? 'Ya no podrás usarlo para probar.' : 'Su teléfono queda afuera al momento.'));
         return a;
       });
     });
