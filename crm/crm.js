@@ -18,7 +18,7 @@
   var CORTAS = { aura: 'AURA', italiana: 'Italiana' };
   var EMBUDOS = { ventas: 'Ventas', pagos: 'Cruce de pagos', logistica: 'Logística' };
   var ESTADOS = { abierto: 'Abierto', ganado: 'Ganado', perdido: 'Perdido', abandonado: 'Abandonado' };
-  var VISTAS = [['', 'Todo'], ['sinleer', 'No leído'], ['espera', 'Por responder'], ['mias', 'Míos'], ['auto', 'Solo respuesta automática']];
+  var VISTAS = [['', 'Por urgencia'], ['todo', 'Por fecha'], ['sinleer', 'No leído'], ['espera', 'Por responder'], ['mias', 'Míos'], ['auto', 'Solo respuesta automática']];
   var ORDENES = [['', 'Más recientes'], ['viejos', 'Más viejos'], ['espera', 'Más espera']];
   var TIEMPOS = [['', 'Sin responder'], ['menos15', 'Menos de 15 min'], ['de15a60', '15 min a 1 hora'], ['de1a24h', '1 a 24 horas'], ['de1a7d', '1 a 7 días'], ['mas7d', 'Más de 7 días']];
   var PRIORIDADES = [['', 'Prioridad'], ['alta', 'Prioridad alta'], ['media', 'Prioridad media'], ['baja', 'Prioridad baja']];
@@ -417,11 +417,20 @@
     var mio = ++turno, q = { marca: marca, buscar: $('buscar').value.trim(), antes: antes || '' };
     FILTROS.forEach(function (f) { q[f] = $('f-' + f).value; });
     $('f-quitar').hidden = !vista && !q.buscar && !FILTROS.some(function (f) { return q[f]; });
-    // En el celular los desplegables se guardan detrás de un botón que dice cuántos hay puestos.
-    var puestos = FILTROS.filter(function (f) { return q[f] && $('f-' + f).selectedIndex > 0; }).length;
+    // Los desplegables se guardan detrás de un botón que dice cuántos hay puestos.
+    var puestos = FILTROS.filter(function (f) { return q[f] && $('f-' + f).selectedIndex > 0; }).length + (vista ? 1 : 0);
     $('b-filtros').textContent = puestos ? 'Filtros (' + puestos + ')' : 'Filtros';
     $('n-auto').hidden = vista !== 'auto';
-    if (vista === 'mias') q.asignado = yo.usuario; else if (vista) q[vista] = 1;
+    if (vista === 'mias') q.asignado = yo.usuario; else if (vista && vista !== 'todo') q[vista] = 1;
+    // Sin filtros, la lista sale por urgencia: aparte se traen todos los que esperan, aunque hayan escrito hace días.
+    var porUrgencia = !vista && !q.buscar && !puestos;
+    if (porUrgencia && !antes) return Promise.all([pedir('GET', 'conversaciones?' + new URLSearchParams({ marca: marca, espera: 1, muchas: 1 })), pedir('GET', 'conversaciones?' + new URLSearchParams(q))]).then(function (r) {
+      if (mio !== turno) return;
+      esperan = r[0]; lista = r[1];
+      $('mas').hidden = lista.length < 50;
+      pintarLista();
+    });
+    if (!porUrgencia) esperan = null;
     return pedir('GET', 'conversaciones?' + new URLSearchParams(q)).then(function (r) {
       if (mio !== turno) return;
       lista = antes ? lista.concat(r) : r;
@@ -432,16 +441,43 @@
   function pintarLista() {
     var caja = $('conversaciones'), hay = yo.canales.some(function (c) { return c.marca === marca; });
     caja.textContent = '';
+    if (esperan && (lista.length || esperan.length)) return pintarGrupos(caja);
     if (!lista.length) caja.appendChild(crear('p', 'suave', hay ? 'No hay conversaciones aquí.' : 'Conecta la primera cuenta en «Configuración».'));
-    lista.forEach(function (c) {
+    lista.forEach(function (c) { caja.appendChild(renglonChat(c)); });
+  }
+  /* Por urgencia: primero quien está por comprar, después los de hoy por orden de llegada y luego los de antes, del más nuevo al más viejo. */
+  var esperan = null, enteros = {}, POR_COMPRAR = ['Cotización entregada', 'Datos de envío y orden', 'Pendiente de pago', 'Pago reportado'];
+  function porComprar(c) { return c.estado === 'abierto' && POR_COMPRAR.indexOf(c.etapa) >= 0; }
+  function pintarGrupos(caja) {
+    var dia = Date.now() - 86400000;
+    var l = esperan.slice().sort(function (a, b) {
+      var va = a.espera < dia, vb = b.espera < dia;
+      return porComprar(b) - porComprar(a) || va - vb || (va ? b.espera - a.espera : a.espera - b.espera);
+    });
+    grupo(caja, 'ya', 'Responde ya', l.filter(function (c) { return c.prioridad === 'alta'; }), 15);
+    grupo(caja, 'luego', 'También esperan', l.filter(function (c) { return c.prioridad !== 'alta'; }), 5);
+    grupo(caja, 'listos', 'Ya respondidos', lista.filter(function (c) { return !c.espera; }), 0);
+  }
+  function grupo(caja, clave, titulo, l, tope) {
+    if (!l.length) return;
+    // El servidor da hasta 300 de una vez: con más, el número sería mentira.
+    var h = crear('h2', 'grupo ' + clave, titulo), ver = tope && !enteros[clave] ? l.slice(0, tope) : l;
+    if (tope) h.appendChild(crear('span', '', l.length + (esperan.length >= 300 ? '+' : '')));
+    caja.appendChild(h);
+    ver.forEach(function (c) { caja.appendChild(renglonChat(c, true)); });
+    if (ver.length === l.length && !enteros[clave]) return;
+    var b = crear('button', 'plano otros', enteros[clave] ? 'Ver menos' : 'Ver los otros ' + (l.length - ver.length));
+    b.onclick = function () { enteros[clave] = !enteros[clave]; pintarLista(); };
+    caja.appendChild(b);
+  }
+  function renglonChat(c, agrupado) {
       var b = crear('button', 'conv' + (c.sin_leer ? ' nueva' : '')), nombre = c.nombre || 'Cliente sin nombre';
       con(b, cara(nombre), crear('b', '', nombre), reloj(c.espera) || crear('time', '', hora(c.ultimo)),
         crear('span', 'ultimo', c.ultimo_texto), c.sin_leer ? crear('span', 'globo', c.sin_leer) : crear('span'),
-        crear('span', 'canal', [c.prioridad === 'alta' && 'Prioridad alta', origen(c), c.etapa, c.asignado ? nombreDe(c.asignado) : 'Sin asignar'].filter(Boolean).join(' · ')), etiquetas(c.etiquetas));
+        crear('span', 'canal', [agrupado ? c.espera && porComprar(c) && 'Está por comprar' : c.prioridad === 'alta' && 'Prioridad alta', origen(c), c.etapa, c.asignado ? nombreDe(c.asignado) : 'Sin asignar'].filter(Boolean).join(' · ')), etiquetas(c.etiquetas));
       b.setAttribute('aria-current', !!abierta && abierta.id === c.id);
       b.onclick = function () { abrir(c.id); };
-      caja.appendChild(b);
-    });
+      return b;
   }
   /* Lo que se deja a medio escribir en cada chat sigue ahí al volver. */
   var borradores = {};
@@ -1066,10 +1102,11 @@
   opciones($('f-tiempo'), TIEMPOS);
   opciones($('f-prioridad'), PRIORIDADES);
   FILTROS.forEach(function (f) { $('f-' + f).onchange = function () { $('conversaciones').scrollTop = 0; cargarLista().catch(avisar); }; });
-  $('b-filtros').onclick = function () { this.setAttribute('aria-expanded', this.parentNode.classList.toggle('con-filtros')); };
+  $('b-filtros').onclick = function () { this.setAttribute('aria-expanded', $('lista').querySelector('header').classList.toggle('con-filtros')); };
   $('f-quitar').onclick = function () {
     FILTROS.forEach(function (f) { $('f-' + f).value = ''; });
     $('buscar').value = vista = '';
+    $('b-filtros').setAttribute('aria-expanded', false); $('lista').querySelector('header').classList.remove('con-filtros');
     pintarFiltros();
     cargarLista().catch(avisar);
   };

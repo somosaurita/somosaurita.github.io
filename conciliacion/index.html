@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <title>Conciliación · Somos Aurita</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="conciliacion.css?v=2950">
+<link rel="stylesheet" href="conciliacion.css?v=2960">
 </head>
 <body>
 
@@ -33,19 +33,19 @@
     <button id="b-mes" class="plano" hidden></button>
     <button id="b-rastro" hidden>Trazabilidad</button>
     <button id="b-ajustes">Ajustes</button>
-    <button id="b-cuadre" class="plano">Contar cajas</button>
     <button id="b-anotar" class="principal">Anotar movimiento</button>
   </header>
 
-  <section id="saldos" aria-label="Saldos">
-    <ul id="cajas"></ul>
+  <section id="dia" aria-labelledby="t-hacer">
+    <h2 id="t-hacer">Tu día en Conciliación</h2>
+    <p id="n-hacer" class="suave"></p>
+    <ol id="hacer"></ol>
   </section>
 
   <div id="avisos"></div>
 
-  <section aria-labelledby="t-hacer">
-    <h2 id="t-hacer">Por hacer</h2>
-    <div id="hacer" role="group" aria-labelledby="t-hacer"></div>
+  <section id="saldos" aria-label="Saldos">
+    <ul id="cajas"></ul>
   </section>
 
   <section id="movimientos" aria-labelledby="t-mov">
@@ -239,6 +239,6 @@
 <script src="acceso.js?v=2112"></script>
 <script src="cuadrar.js?v=2124" data-posgold="https://comercializadoracc.goldpos.com.co"></script>
 <script src="pegar.js?v=2131"></script>
-<script src="conciliacion.js?v=2135"></script>
+<script src="conciliacion.js?v=2960"></script>
 </body>
 </html>

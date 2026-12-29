@@ -211,7 +211,7 @@
         + (resta && !c.bolivares ? ' Mientras tanto, los bolívares son un estimado: ya les restamos ' + bs(resta) + '.' : ''));
       a.onclick = function () { anotar({ tipo: 'TRC', destino: c.id }); };
       d.append(p, a); return d;
-    }).concat(sinCuadrar() || []));
+    }));
     botonMes();
     var s = $('caja'), antes = s.value;
     s.replaceChildren.apply(s, [new Option('Todas las cajas', '')].concat(EFECTIVO.every(function (x) { return datos.cajas.some(function (c) { return c.id === x; }); }) ? new Option('Efectivo: USD + Maracaibo', 'efectivo') : [], datos.cajas.map(function (c) { return new Option(corto(c.nombre), c.id); })));
@@ -221,15 +221,41 @@
 
   // Los traslados no entran solos: si hubo movimientos y nadie ha cuadrado, los saldos pueden estar mal.
   function sinCuadrar() {
-    if (!('cuadrada' in datos)) return null;
-    var c = datos.cuadrada, cuando = c && diaDe(c.cuando), horas = c ? (Date.now() + desfase - c.cuando) / 36e5 : 0, d = el('div', null, 'aviso'), p = el('p'), b = el('button', 'Cómo se cuadra', 'plano'), dice;
+    var c = datos.cuadrada, cuando = c && diaDe(c.cuando), horas = c ? (Date.now() + desfase - c.cuando) / 36e5 : 0, dice;
     if (!c) dice = ['Falta cuadrar las cajas con POS Gold.', ' Los traslados no entran solos.'];
     else if (c.mal) dice = [(c.mal === 1 ? 'Una caja no dio' : c.mal + ' cajas no dieron') + ' igual que POS Gold.', ' Fue el ' + sinPunto(c.cuando) + '. Vuelve a cuadrar.'];
     else if (cuando < datos.ultimo) dice = ['Hoy no se han cuadrado las cajas.', ' La última vez fue el ' + momento(c.cuando) + ', ' + c.por + '. Si hubo traslados, faltan.'];
     else if (cuando === hoy() && horas >= 3) dice = ['Hace ' + Math.floor(horas) + ' horas que no se cuadran las cajas.', ' Si hubo traslados desde entonces, faltan.'];
     else return null;
-    p.append(el('b', dice[0]), dice[1] + ' Abre POS Gold y toca «Cuadrar cajas».');
-    b.type = 'button'; b.onclick = ajustes; d.append(p, b); return d;
+    return dice.join('') + ' Abre POS Gold y toca «Cuadrar cajas».';
+  }
+  /* El día en orden: primero que los saldos estén bien, después los pagos y al final contar lo que hay. */
+  function pasos() {
+    var l = [];
+    if ('cuadrada' in datos) { var q = sinCuadrar(); l.push({ nombre: 'Cuadrar cajas', dice: q || datos.cuadrada.por + ' las cuadró el ' + sinPunto(datos.cuadrada.cuando) + '.', falta: !!q, boton: 'Cómo se cuadra', hacer: ajustes }); }
+    Object.keys(TAREAS).forEach(function (k) {
+      var t = TAREAS[k], n = filas.filter(function (f) { return f.cuenta === 1 && t[2](f); }).length;
+      if (!n && k === 'falta' && tarea !== k) return;
+      l.push({ nombre: t[0], dice: n ? t[1] + '.' : 'No queda ninguno este mes.', falta: !!n, n: n, puesto: tarea === k, boton: tarea === k ? 'Ver todo' : 'Ver ' + n, hacer: function () {
+        tarea = tarea === k ? '' : k; vista = 'todo'; $('tipo').value = ''; cuantas = PAGINA; listar();
+        if (tarea) $('movimientos').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+      } });
+    });
+    var u = datos.cuadres.reduce(function (a, b) { return !a || b.fecha > a.fecha ? b : a; }, null), ya = !!u && u.fecha === hoy();
+    l.push({ nombre: 'Contar cajas', dice: (u ? u.por + ' las contó el ' + dia(u.fecha) + '.' : 'Nadie las ha contado todavía.') + (ya ? '' : ' Compara lo que hay con lo que dice el sistema.'), falta: !ya, boton: ya ? 'Contar otra vez' : 'Contar', hacer: contarCajas });
+    return l;
+  }
+  function pintarPasos() {
+    var l = pasos(), faltan = l.filter(function (x) { return x.falta; }), primero = faltan[0];
+    $('n-hacer').textContent = faltan.length ? (faltan.length === 1 ? 'Queda 1 cosa.' : 'Quedan ' + faltan.length + ' cosas.') + ' Empieza por la primera.' : 'Todo está al día.';
+    $('hacer').replaceChildren.apply($('hacer'), l.map(function (x) {
+      var li = el('li', null, x.falta ? '' : 'hecho'), d = el('div'), b = el('button', x.boton, x === primero ? 'principal' : ''); b.type = 'button';
+      d.append(el('b', x.nombre), el('small', x.dice)); li.append(d);
+      if (x.puesto != null) b.setAttribute('aria-pressed', x.puesto);
+      b.setAttribute('aria-label', x.boton + ': ' + x.nombre); b.onclick = x.hacer;
+      if (x.falta || x.puesto || x.hacer === contarCajas) li.append(b); else li.append(el('span', 'Al día'));
+      return li;
+    }));
   }
   function sinPunto(ms) { return momento(ms).replace(/\.$/, ''); }
   function diaDe(ms) { return new Date(ms - 4 * 36e5).toISOString().slice(0, 10); }
@@ -344,14 +370,7 @@
     // «IT 6884» o «RCBN-3841» es un número completo: no se busca «it» por un lado y «6884» por otro.
     if (num && num[1]) q = num[1] + num[2]; else num = null;
     var base = filas.filter(function (f) { return (!cuales || cuales.indexOf(f.caja) >= 0 || cuales.indexOf(f.destino) >= 0) && (!de || f.concepto === de) && (!q || (num ? f.codigos.some(function (x) { return x.indexOf(q) === 0; }) : q.split(/\s+/).every(function (x) { return f.texto.indexOf(x) >= 0; }))); });
-    $('hacer').replaceChildren.apply($('hacer'), Object.keys(TAREAS).map(function (k) {
-      var t = TAREAS[k], n = filas.filter(function (f) { return f.cuenta === 1 && t[2](f); }).length;
-      if (!n && k === 'falta' && tarea !== k) return null;
-      var b = el('button', null, n ? '' : 'hecho'); b.type = 'button'; b.setAttribute('aria-pressed', tarea === k); b.disabled = !n && tarea !== k;
-      b.append(el('b', n || 'Al día'), el('span', t[0]), el('small', t[1]));
-      b.onclick = function () { tarea = tarea === k ? '' : k; vista = 'todo'; $('tipo').value = ''; cuantas = PAGINA; listar(); if (tarea) $('movimientos').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); };
-      return b;
-    }).filter(Boolean));
+    pintarPasos();
     $('tipos').replaceChildren.apply($('tipos'), Object.keys(VISTAS).map(function (k) {
       var b = el('button', VISTAS[k]); b.type = 'button'; b.setAttribute('aria-pressed', !tarea && vista === k);
       b.onclick = function () { vista = k; tarea = ''; cuantas = PAGINA; listar(); };
@@ -1033,7 +1052,7 @@
     var vale = Math.round(b.saldo_bs / t), dif = vale - b.saldo;
     $('t-cambiaria').textContent = bs(b.saldo_bs) + ' son ' + usd(vale) + ' y POS Gold tiene ' + usd(b.saldo) + '. ' + (dif ? 'Diferencia cambiaria por registrar allá: ' + usd(Math.abs(dif)) + (dif < 0 ? ' de salida.' : ' de entrada.') : 'No hay diferencia cambiaria.');
   }
-  $('b-cuadre').addEventListener('click', function () {
+  function contarCajas() {
     $('f-cuadre').reset(); $('e-cuadre').textContent = '';
     $('t-cajas').replaceChildren.apply($('t-cajas'), datos.cajas.filter(function (c) { return c.bolivares || Math.abs(c.saldo) >= 100; }).map(function (c) {
       var tr = el('tr'), n = el('td', corto(c.nombre)), td = el('td', null, 'num'), i = el('input'), u = datos.cuadres.find(function (x) { return x.caja === c.id; });
@@ -1043,7 +1062,7 @@
       return tr;
     }));
     diferencias(); $('d-cuadre').showModal();
-  });
+  }
   $('f-cuadre').addEventListener('input', diferencias);
   enviar('f-cuadre', 'e-cuadre', function () {
     var l = Array.from($('t-cajas').querySelectorAll('input')).filter(function (i) { return /\d/.test(i.value); }).map(function (i) { return { caja: Number(i.dataset.caja), contado: leer(i.value) }; });
