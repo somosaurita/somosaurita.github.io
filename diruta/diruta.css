@@ -106,7 +106,7 @@ label.b{position:relative;display:inline-flex;align-items:center;min-height:44px
   .volver{display:inline-flex;justify-self:start}#mapa{height:40vh}
   #v-crm .cuerpo{display:block}#k-lista{max-height:none}#k-panel{display:none;position:fixed;inset:0;z-index:1000;overflow:auto;gap:10px;background:var(--fondo);align-content:start}.abierta #k-panel{display:grid}
   #k-chat{height:100dvh;min-height:0;border:0;border-radius:0}#k-chat header{padding:8px 10px}#k-volver{display:inline-flex}#k-datos{margin:0 10px 20px}#k-forma{padding:10px}#k-forma .acciones>*{padding:0 12px}
-  .asig{grid-template-columns:1fr}.tres{grid-template-columns:1fr 1fr}dialog form{padding:20px 16px}
+  .asig{grid-template-columns:1fr}.tres{grid-template-columns:1fr 1fr}dialog form{padding:20px 16px;grid-template-columns:minmax(0,1fr)}#l-lista,#t-lista{margin-inline:-16px}#l-lista .fila,#t-lista .asig{padding-inline:16px}#t-lista .suave{overflow-wrap:anywhere}
   h1{font-size:24px}#ficha>section{padding:16px}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
