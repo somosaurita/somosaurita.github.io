@@ -71,8 +71,14 @@ const PUENTE = '<script>(' + function (base, crm) {
     if (h.split(viejo).length !== 2) { console.warn('vendido hoy: el panel cambió, se queda el texto de antes'); return h; }
     return h.split(viejo).join(nuevo);
   }
+  // Las notas viejas NE y FIT de Italiana llegan con su código en «p»: se muestran con él y no abren la nota IT del mismo número (29-dic-2026).
+  function codigoPropio(h) {
+    var a = "SX.pref+'-'+n.n", b = 'docN(SX.pref,n.n)', c = "class=\"sx-ecn sx-ech\" data-verfx=\"'+n.n+'\"";
+    if ([a, b, c].some(function (x) { return h.indexOf(x) < 0; })) { console.warn('estado de cuenta: el panel cambió, NE y FIT salen con el código de siempre'); return h; }
+    return h.split(a).join("(n.p||SX.pref)+'-'+n.n").split(b).join('docN(n.p||SX.pref,n.n)').split(c).join("class=\"sx-ecn sx-ech\" '+(n.p?'disabled':'data-verfx=\"'+n.n+'\"')+'");
+  }
   window.__asis = function (h) {
-    h = devueltoAparte(notasConFactura(h));
+    h = codigoPropio(devueltoAparte(notasConFactura(h)));
     var hechos = function (q, R) {
       var l = [], v = {}, mete = function (t) { if (t && !v[t]) { v[t] = 1; l.push('- ' + t); } };
             ['cuanto vendi hoy', 'cuanto vendi ayer', 'cuanto vendi esta semana', 'cuanto vendi este mes', 'cuanto falta para la meta', 'a quien le escribo hoy', 'quien debe mas'].forEach(function (x) { try { var r = local(x); mete(r && r.t); } catch (e) {} });

@@ -37,7 +37,7 @@ globalThis.fetch = async (u, o) => { u = String(u); pedidos.push([o.method, u.re
   if (u.includes('FacturaApi/GetIndexData')) { const f = [{ Numero: 9, Fecha: '2026-12-20T00:00:00', Vendedor: u.includes('=112') ? 'LY' : 'RM', Tercero: 'CLIENTE INVENTADO', Total: 100, Terceroid: 5, estado: true }]; return Response.json({ Status: true, DatosFacturas: f, Facturas: f }); }
   if (u.includes('GetProduct_V6')) return Response.json({ Status: true, Total: 1, TotalRegistros: 1, total: 1, Datos: [{ Codigo: 'P1', Descripcion: 'INVENTADO', Categoria: 'DEAR BODY', Disponible: 5, Precio: 10, CategoriaId: 60 }] });
   if (u.includes('GetFormatoFactura?')) return Response.json({ Status: true, Base64: 'UERG' });
-  return Response.json({ Status: true, Datos: [], Data: [], edades: [{ terceroid: 5, Tercero: 'INVENTADO', saldo: 10 }], DatosFacturas: [], Facturas: [], DatosPedidos: [], Pedidos: [], Devoluciones: [], DatosDevolucion: [], Msj: '' }); };
+  return Response.json({ Status: true, Datos: [], Data: [], edades: [{ terceroid: 5, Tercero: 'INVENTADO', saldo: 10 }], DatosFacturas: [], Facturas: [], Cruces: [], DatosPedidos: [], Pedidos: [], Devoluciones: [], DatosDevolucion: [], Msj: '' }); };
 for (const [m, crear, llaves] of [['aura', aura, { HH_PANEL: 'clave2', HH_EQUIPO: 'clave1' }], ['italiana', italiana, { HH: 'clave2' }]]) {
   const G = google(base(), { secretos: { POSGOLD_TOKEN_USER: 'u', POSGOLD_TOKEN_PASS: 'p' } }), x = crear({ ...G, GBX: Object.fromEntries(Object.keys(GBX).map((k) => [k, async (...a) => GBX[k](...a)])) });
   for (const k in llaves) G.PropertiesService.getScriptProperties().setProperty(k, sha(llaves[k]));
@@ -78,6 +78,32 @@ for (const [m, crear, llaves] of [['aura', aura, { HH_PANEL: 'clave2', HH_EQUIPO
   const w = []; const cw = console.warn, ce = console.error; console.warn = console.error = (...a) => w.push(a.join(' '));
   for (const [t] of x.tareas.filter((t) => t[0] !== 'concLeer')) await x[t](); console.warn = cw; console.error = ce;
   ok(!w.some((z) => /TypeError|ReferenceError|is not/.test(z)), m + ': las tareas automáticas corren' + (w.length ? ' · ' + w.join(' / ').slice(0, 300) : ''));
+}
+// Cartera de Italiana con notas viejas NE y FIT: una de cada tipo, con el mismo número que una IT, y un cliente que solo debe una FIT.
+{
+  const comun = globalThis.fetch, cruce = (t, n, s, o) => ({ crucetipo: t, crucenumero: n, saldo: s, valor_origen: s + 20, abonos: 20, fecha: '2025-10-10T00:00:00', fechav: '2025-10-17T00:00:00', dias_v: -400, dias_doc: 407, tercero_desc: 'UNO INVENTADO', tercero_nit: '111', vendedor_descrip: 'X', ...o });
+  let cruces = 0, cae = false, extra = 0;
+  globalThis.fetch = async (u, o) => { const q = String(u), p = new URL(q).searchParams;
+    if (q.includes('GetFacturaSaldo')) return Response.json({ Facturas: p.get('tipodocumentoid') === '112' ? [{ Numero: 7, Fecha: '2026-12-01T00:00:00', Saldo: 100, Total: 100, Tercero: 'UNO INVENTADO', TerceroNit: '111', Ciudad: 'CARACAS' }].filter(() => p.get('terceroid') !== '52') : [{ Numero: 7, Fecha: '2026-12-01T00:00:00', Saldo: 40, Tercero: 'TRES INVENTADO', TerceroNit: '333', Ciudad: '' }] });
+    if (q.includes('EdadesApi/GetData?')) return Response.json({ edades: p.get('conceptoid') === '72' && p.get('vendedorid') === '25' ? [{ terceroid: 51, tercero_nit: '111', saldo: 175 + extra, vencido: 75 }, { terceroid: 52, tercero_nit: '222', saldo: 300, vencido: 300 }, { terceroid: 53, tercero_nit: '333', saldo: 40, vencido: 0 }] : [] });
+    if (q.includes('GetDataTerceroCruce')) { cruces++; if (cae) return new Response('mal', { status: 500 }); return Response.json({ Cruces: p.get('terceroid') === '51' ? [cruce('IT', 7, 100, { fecha: '2026-12-01T00:00:00' }), cruce('NE', 7, 75 + extra), cruce('GV', 1, 9)] : [cruce('FIT', 8, 300, { tercero_desc: 'DOS INVENTADO', tercero_nit: '222' })] }); }
+    if (q.includes('FacturaApi/GetIndexData')) return Response.json({ DatosFacturas: [{ Numero: 7, Fecha: '2026-12-01T00:00:00', Vendedor: 'LC', Tercero: 'UNO INVENTADO', Total: 100, Terceroid: 51, Estado: true }] });
+    return comun(u, o); };
+  const G = google(base(), { secretos: { POSGOLD_TOKEN_USER: 'u', POSGOLD_TOKEN_PASS: 'p' } }), x = italiana({ ...G, GBX: Object.fromEntries(Object.keys(GBX).map((k) => [k, async (...a) => GBX[k](...a)])) });
+  G.PropertiesService.getScriptProperties().setProperty('HH', sha('clave2'));
+  const C = G.CacheService.getScriptCache(), pide = (a, o) => { x.reiniciar(); return x.manejar({ t: 'clave2', a, ...o }); };
+  const otra = async () => { for (const k of ['t', 'd_n', 'datos_f']) C.remove(k); return (await pide('datos')).panel?.cartera; }, de = (c, nit) => (c || []).find((q) => q.nit === nit) || {};
+  const c1 = (await pide('datos')).panel.cartera;
+  ok(c1.length === 2 && de(c1, '111').s === 175 && de(c1, '222').s === 300 && de(c1, '222').ven === 'LC' && !de(c1, '333').s, 'cartera de Italiana: suma las notas NE y FIT, y no toca al cliente que solo debe a AURA');
+  ok(de(c1, '111').v === 75 && de(c1, '111').r[4] === 75, 'cartera de Italiana: lo vencido cae primero en la nota vieja');
+  const n1 = cruces, c2 = await otra(); ok(n1 === 2 && cruces === 2 && de(c2, '111').s === 175, 'NE y FIT: mientras el saldo no cambie no se vuelve a preguntar');
+  extra = -25; const c3 = await otra(); ok(cruces === 3 && de(c3, '111').s === 150, 'NE y FIT: si abonan, baja el saldo');
+  extra = -50; cae = true; const w = console.warn; console.warn = () => {}; const c4 = await otra(); console.warn = w; cae = false;
+  ok(de(c4, '111').s === 150 && de(c4, '222').s === 300, 'NE y FIT: si POS Gold falla quedan las de antes, nunca una cartera sin ellas');
+  extra = 0; const e = await pide('estado', { tid: 51 }), h = await pide('estado', { tid: 51, h: 1 });
+  ok(e.ok && e.tot.s === 175 && e.notas.map((q) => (q.p || 'IT') + q.n).join() === 'NE7,IT7' && !e.notas.some((q) => q.n === 1), 'estado de cuenta: sale la NE con su código junto a la IT del mismo número' + (e.error || ''));
+  ok(h.hist.some((q) => q.p === 'NE' && q.s === 75 && q.ab === 20), 'historial: también trae la NE' + (h.error || ''));
+  globalThis.fetch = comun;
 }
 ok(pedidos.some((q) => q[0] === 'POST' && q[1] === 'LoginJWTToken') && pedidos.every((q) => q[0] === 'GET' || q[1] === 'LoginJWTToken'), 'solo consulta: nada se crea ni se cambia en POS Gold');
 console.log(n - mal + ' de ' + n + ' bien'); process.exit(mal ? 1 : 0);
