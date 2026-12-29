@@ -145,6 +145,7 @@ try {
   ok(d.pedidos.length === 0 && d.repartidores.length === 0 && d.yo.nombre === 'Café Inventado', 'el comercio nuevo no ve nada de los demás');
   const pc = await api('pedido', co, nuevo({ comercio: 'Farmacia Muestra', precio: 0.01, cobrar: 20 }));
   p = (await api('datos', jp)).pedidos.find((z) => z.id === pc.id);
+  ok(p.solicitud === 1 && (await api('datos', jp)).pedidos.find((x) => x.id === a.id)?.solicitud !== 1, 'lo que pide un comercio le llega a DI RUTA como solicitud');
   ok(p.comercio === 'Café Inventado' && p.precio === null, 'lo que pide sale a su nombre y sin ponerse precio');
   ok((await api('pedido?id=' + a.id, co)).e === 404 && (await api('foto?id=' + a.id, co)).e === 404 && (await api('cancelar', co, { pedido: sin.id })).e === 404 && (await api('pedido', co, nuevo({ id: sin.id }))).e === 404 && (await api('cuentas', co)).pedidos.length === 0, 'no toca pedidos de otro comercio');
   ok((await api('asignar', co, { pedido: pc.id, repartidor: dos })).e === 403 && (await api('precio', co, { pedido: pc.id, precio: 0 })).e === 403 && (await api('cuenta', co, {})).e === 403, 'ni asigna, ni pone precios, ni cierra cuentas');

@@ -50,6 +50,7 @@
       if (TIENDA) { $('quien').hidden = false; $('quien').textContent = d.yo.nombre; }
       if (vista === 'cobros') { var q = await pedir('cuentas'); if (t !== turno) return; Q = q; }
       if (vista === 'crm') { await crm.traer(); if (t !== turno) return; }
+      if (!TIENDA) nuevas();
       var l = vistos();
       if (vista !== 'crm' && !D.pedidos.some(function (p) { return p.id === elegido; })) { elegido = 0; document.body.classList.remove('abierta'); }
       if (!elegido && l.length && !chica()) elegido = (l.filter(function (p) { return p.estado === 'en_camino'; })[0] || l[0]).id;
@@ -69,6 +70,8 @@
   }
   // El mapa se mueve solo: pregunta cada 5 segundos con la pantalla a la vista.
   setInterval(function () { if (!document.hidden && document.documentElement.clientWidth && vista !== 'avance' && D) traer(); }, 5000);
+  // Con la pantalla tapada, a DI RUTA le siguen llegando las solicitudes: pregunta cada 30 segundos.
+  if (!TIENDA) setInterval(function () { if (D && (document.hidden || !document.documentElement.clientWidth)) traer(); }, 30000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden && D) traer(); });
 
   /* ---------- menú y filtros ---------- */
@@ -89,11 +92,50 @@
     ['pedidos', 'asignar', 'gente', 'comercios', 'crm', 'cobros', 'avance'].forEach(function (v) { $('v-' + v).hidden = v !== vista || (v !== 'avance' && !D); });
     document.querySelectorAll('[data-ver]').forEach(function (b) { b.setAttribute('aria-current', b.dataset.ver === vista); });
     $('cab').hidden = !D && vista !== 'avance'; $('titulo').textContent = V[0]; $('bajada').textContent = V[1]; $('nuevo').hidden = !V[2]; $('nuevo').textContent = V[2] || '';
+    if (!TIENDA && D) pintarSolicitudes();
     if (vista === 'avance') return pintarAvance();
     if (!D) return;
     ({ pedidos: pintarPedidos, asignar: pintarAsignar, gente: pintarGente, comercios: pintarComercios, crm: function () { crm.pintar(); }, cobros: pintarCobros })[vista]();
   }
   $('nuevo').onclick = function () { if (D) ({ pedidos: abrirPedido, gente: abrirRep, comercios: abrirCom, crm: function () { crm.nuevo(); } })[vista](); };
+
+  /* ---------- solicitudes: lo que piden los comercios y espera repartidor ---------- */
+  var sabidas = null, audio;
+  function sinRep() { return D.pedidos.filter(function (p) { return p.estado === 'sin_asignar'; }); }
+  function solicitudes() { return sinRep().filter(function (p) { return p.solicitud; }).sort(function (a, b) { return a.id - b.id; }); }
+  function sonar() {
+    try {
+      audio = audio || new AudioContext(); audio.resume();
+      [0, .22].forEach(function (t, i) { var o = audio.createOscillator(), g = audio.createGain(), s = audio.currentTime + t; o.frequency.value = i ? 1175 : 880; g.gain.setValueAtTime(.0001, s); g.gain.exponentialRampToValueAtTime(.25, s + .02); g.gain.exponentialRampToValueAtTime(.0001, s + .2); o.connect(g).connect(audio.destination); o.start(s); o.stop(s + .21); });
+    } catch (e) { /* sin sonido, el aviso igual se ve */ }
+  }
+  function nuevas() {
+    var l = solicitudes(), n = sabidas && l.filter(function (p) { return !sabidas.has(p.id); });
+    sabidas = new Set(l.map(function (p) { return p.id; }).concat(sabidas ? Array.from(sabidas) : []));
+    if (!n || !n.length) return;
+    var t = n.length === 1 ? n[0].comercio + ' pide un delivery' : n.length + ' solicitudes nuevas', c = n.length === 1 ? 'Para ' + n[0].para + ', ' + n[0].para_dir : 'Elige quién lleva cada una.';
+    avisar(t + '. ' + c); sonar();
+    if (window.Notification && Notification.permission === 'granted') try { var a = new Notification(t, { body: c, tag: 'diruta-' + n[0].id }); a.onclick = function () { window.focus(); a.close(); }; } catch (e) { /* algunos teléfonos no lo permiten desde la página */ }
+  }
+  function detallePedido(p) { var h = R.HORA[p.para_horario]; return junto(h && 'Entrega: ' + h, p.km != null && p.km.toLocaleString('es-VE') + ' km', p.paquetes > 1 && p.paquetes + ' paquetes', p.cobrar && 'cobrar ' + R.dinero(p.cobrar)); }
+  function elegir(p) { var s = el('select'); s.setAttribute('aria-label', 'Repartidor para ' + p.para); llenar(s, p); if (!p.repartidor && s.options.length > 1) s.options[0].textContent = 'Elige el delivery'; s.onchange = function () { asignar(s, p.id); }; return s; }
+  function pintarSolicitudes() {
+    var l = solicitudes(), n = sinRep().length, b = document.querySelector('[data-ver=asignar]');
+    cambiar(b, 'n' + n, function () { return n ? ['Asignar', el('span', 'n', n)] : ['Asignar']; });
+    b.setAttribute('aria-label', n ? 'Asignar, ' + n + ' sin repartidor' : 'Asignar');
+    $('solicitudes').hidden = !l.length || vista !== 'pedidos';
+    $('sol-titulo').textContent = l.length === 1 ? '1 solicitud espera delivery' : l.length + ' solicitudes esperan delivery';
+    $('sol-avisos').hidden = !window.Notification || Notification.permission !== 'default';
+    cambiar($('sol-lista'), JSON.stringify([l, D.repartidores.map(function (r) { return [r.id, r.nombre, r.activo]; })]), function () {
+      return l.map(function (p) {
+        var d = el('div', 'asig'), t = el('div'), x = el('div', 'acciones');
+        x.append(boton('Ver pedido', 'plano', async function () { elegido = p.id; detalle = null; document.body.classList.add('abierta'); pintar(); await traerDetalle(); }));
+        t.append(el('b', '', p.comercio + ' pide un delivery'), el('p', 'suave', 'Para ' + p.para + ', ' + p.para_dir), el('p', 'suave', junto(detallePedido(p), 'pedido a las ' + R.hora(p.creado))), x);
+        d.append(t, elegir(p)); return d;
+      });
+    });
+  }
+  $('sol-avisos').onclick = async function () { await Notification.requestPermission(); this.hidden = true; sonar(); };
 
   /* ---------- pedidos ---------- */
   function pintarPedidos() {
@@ -221,10 +263,9 @@
     cambiar($('v-asignar'), JSON.stringify([l, D.repartidores.map(function (r) { return [r.id, r.nombre, r.activo]; })]), function () {
       if (!l.length) return vacio('No hay pedidos por asignar', 'Cuando entre uno nuevo, sale aquí.');
       return l.map(function (p) {
-        var d = el('div', 'asig'), t = el('div'), s = el('select'), h = R.HORA[p.para_horario];
-        t.append(el('b', '', p.para), el('p', 'suave', p.comercio + ' → ' + p.para_dir), el('p', 'suave', junto(h && 'Entrega: ' + h, p.km != null && p.km.toLocaleString('es-VE') + ' km', p.paquetes > 1 && p.paquetes + ' paquetes')));
-        s.setAttribute('aria-label', 'Repartidor para ' + p.para); llenar(s, p); s.onchange = function () { asignar(s, p.id); };
-        d.append(t, s); return d;
+        var d = el('div', 'asig'), t = el('div'), t2 = detallePedido(p);
+        t.append(el('b', '', p.para), el('p', 'suave', p.comercio + ' → ' + p.para_dir), el('p', 'suave', t2));
+        d.append(t, elegir(p)); return d;
       });
     });
   }
@@ -273,7 +314,7 @@
     if (editando) c.id = editando.id;
     var r = await pedir('pedido', c); $('d-pedido').close(); elegido = r.id; detalle = null;
     if (!editando) { ['q-estado', 'q-rep', 'q-hora'].forEach(function (k) { $(k).value = ''; }); $('desde').value = ''; $('hasta').__puesta = false; }
-    avisar(editando ? 'Pedido corregido.' : TIENDA ? 'Pedido creado. DI RUTA le asigna un repartidor.' : 'Pedido creado. Ahora elige el repartidor.');
+    avisar(editando ? 'Pedido corregido.' : TIENDA ? 'Solicitud enviada. DI RUTA elige el delivery y aquí ves quién va.' : 'Pedido creado. Ahora elige el repartidor.');
     if (chica()) document.body.classList.add('abierta');
     await traer();
   });

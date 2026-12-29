@@ -138,7 +138,7 @@ const JEFE = {
     }
     // «marca» la pone la pantalla: si el envío se repite por mala señal, no se crea dos veces.
     const marca = texto(b.marca, 64); exigir(marca.length >= 16, 400, 'Falta la marca del pedido.');
-    const r = await env.DB.prepare('INSERT INTO pedidos (marca, codigo, creado, dia, comercio_id, comercio, de_dir, de_lat, de_lng, para, telefono, para_dir, para_lat, para_lng, nota, precio, cobrar, km, km_aprox, de_nota, de_contacto, de_tel, de_horario, para_horario, paquetes, peso, valor) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (marca) DO NOTHING').bind(marca, aleatoria(16), Date.now(), hoy(), ...v).run();
+    const r = await env.DB.prepare('INSERT INTO pedidos (marca, codigo, creado, dia, comercio_id, comercio, de_dir, de_lat, de_lng, para, telefono, para_dir, para_lat, para_lng, nota, precio, cobrar, km, km_aprox, de_nota, de_contacto, de_tel, de_horario, para_horario, paquetes, peso, valor, solicitud) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (marca) DO NOTHING').bind(marca, aleatoria(16), Date.now(), hoy(), ...v, suyo ? 1 : 0).run();
     const { id } = await env.DB.prepare('SELECT id FROM pedidos WHERE marca=?').bind(marca).first();
     if (r.meta.changes) { await anotar(env, id, 'creado', u).run(); u.despues(crm.solos(env, id, 'creado')); }
     return { id };

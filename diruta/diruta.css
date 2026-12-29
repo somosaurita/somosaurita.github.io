@@ -72,6 +72,7 @@ main{max-width:1360px;margin:0 auto;padding:0 16px 32px}
 .gente{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:12px}
 .gente article{display:grid;gap:4px;align-content:start;padding:18px}.gente .acciones{margin-top:12px}
 .asig{display:grid;grid-template-columns:minmax(0,1fr) 240px;gap:14px;align-items:center;padding:14px 18px;border-top:1px solid var(--linea)}.asig:first-child{border-top:0}
+#solicitudes{margin-bottom:16px;overflow:hidden;border-color:var(--azul)}#solicitudes>.linea{padding:14px 18px;background:var(--celeste)}#solicitudes h2{margin:0;font-size:18px}#sol-lista .acciones{margin-top:8px}.arriba nav .n{margin-left:6px;padding:1px 7px;border-radius:99px;background:#c8102e;color:#fff;font-size:12px;font-weight:700}
 .cuentas h2{margin:26px 0 10px}.cuentas details{margin-top:8px}.cuentas summary{min-height:36px;cursor:pointer;color:var(--azul);font-weight:600;align-content:center}.cuentas details .linea{padding:7px 0;border-top:1px solid var(--linea);font-size:14px}.cuentas details button{min-height:36px}
 .monto{font-size:25px;font-weight:700;letter-spacing:-.02em}
 .partes{list-style:none;padding:6px 22px}.partes li{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:66px;padding:10px 0;border-top:1px solid var(--linea)}.partes li:first-child{border-top:0}.partes span:not(.e){display:block;color:var(--suave);font-size:14px}
