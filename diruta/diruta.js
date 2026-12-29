@@ -86,7 +86,7 @@
 
   function pintar() {
     var V = VISTAS[vista];
-    ['pedidos', 'asignar', 'gente', 'comercios', 'cobros', 'avance'].forEach(function (v) { $('v-' + v).hidden = v !== vista || (v !== 'avance' && !D) || (v === 'cobros' && !Q); });
+    ['pedidos', 'asignar', 'gente', 'comercios', 'cobros', 'avance'].forEach(function (v) { $('v-' + v).hidden = v !== vista || (v !== 'avance' && !D); });
     document.querySelectorAll('[data-ver]').forEach(function (b) { b.setAttribute('aria-current', b.dataset.ver === vista); });
     $('cab').hidden = !D && vista !== 'avance'; $('titulo').textContent = V[0]; $('bajada').textContent = V[1]; $('nuevo').hidden = !V[2]; $('nuevo').textContent = V[2] || '';
     if (vista === 'avance') return pintarAvance();
@@ -396,7 +396,7 @@
   function cerrar(tipo, id, l, monto, pregunta, si) { return boton(si, 'pri', async function () { if (!await seguro(pregunta, 'Sí, anotarlo')) return; try { await pedir('cuenta', { tipo: tipo, persona: id, pedidos: l.map(function (p) { return p.id; }), monto: monto }); avisar('Quedó anotado.'); } finally { await traer(); } }); }
   function detalleDe(l, linea) { var d = el('details'), s = el('summary', '', l.length === 1 ? 'Ver el pedido' : 'Ver los ' + l.length + ' pedidos'); d.append(s); l.forEach(function (p) { var f = el('div', 'linea'), t = el('span', '', p.para + ', ' + fecha(p.cerrado)); f.append(t, linea(p)); d.append(f); }); return d; }
   function pintarCobros() {
-    if (!Q) return; // la primera vez, todavía vienen en camino
+    if (!Q) return cambiar($('v-cobros'), '', function () { return [el('p', 'suave', 'Buscando las cuentas…')]; });
     cambiar($('v-cobros'), JSON.stringify(Q), function () {
       var salida = [], caja = Q.pedidos.filter(function (p) { return p.pago === 'efectivo' && !p.rendicion; }), debe = Q.pedidos.filter(function (p) { return !p.liquidacion && p.comercio_id; });
       function bloque(t, l) { var g = el('div', 'gente'); if (l.length) g.append.apply(g, l); salida.push(el('h2', '', t), l.length ? g : el('p', 'suave', 'Nada pendiente.')); }
