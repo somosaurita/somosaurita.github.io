@@ -14,7 +14,13 @@ window.DiRuta = (function () {
       if (!r.ok) throw Object.assign(new Error(d.error || 'Algo falló. Intenta de nuevo.'), { estado: r.status });
       return d;
     }
-    return { LLAVE: LLAVE, pedir: pedir };
+    // Un archivo de un chat: viene como tal, no como datos.
+    async function bajar(ruta) {
+      var r = await fetch(await servidor + '/api/' + ruta, { headers: { authorization: 'Bearer ' + localStorage.getItem(LLAVE) } });
+      if (!r.ok) throw new Error((await r.json().catch(function () { return {}; })).error || 'No se pudo abrir el archivo.');
+      return r.blob();
+    }
+    return { LLAVE: LLAVE, pedir: pedir, bajar: bajar };
   }
   function el(t, clase, texto) { var n = document.createElement(t); if (clase) n.className = clase; if (texto != null) n.textContent = texto; return n; }
   // Iconos de trazo, los mismos que usa el panel de DI RUTA (Lucide).
@@ -70,7 +76,9 @@ window.DiRuta = (function () {
     HORA: { manana: 'Mañana (8:00 a 12:00)', tarde: 'Tarde (12:00 a 17:00)' },
     // Dónde ve el cliente su pedido.
     enlace: function (p) { return base + 'seguir/#' + p.codigo; },
+    // El predeterminado que manda el servidor; si no viene, uno básico.
     aviso: function (p) {
+      if (p.aviso) return p.aviso;
       var t = { en_camino: 'Tu pedido de ' + p.comercio + ' va en camino.', entregado: 'Tu pedido de ' + p.comercio + ' ya fue entregado. ¡Gracias!' }[p.estado] || 'Tu pedido de ' + p.comercio + ' ya está en manos de DI RUTA.';
       return 'Hola, ' + p.para.split(' ')[0] + '. ' + t + (p.estado === 'entregado' ? '' : ' Míralo aquí: ' + base + 'seguir/#' + p.codigo);
     },

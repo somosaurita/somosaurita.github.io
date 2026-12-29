@@ -1,5 +1,6 @@
 // Servidor de DI RUTA. Sistema propio: no lee ni escribe nada de AURA ni de Italiana.
 import * as acceso from './acceso.js';
+import * as crm from './crm.js';
 import { aleatoria } from './cripto.js';
 import { Falla, exigir } from './falla.js';
 
@@ -39,7 +40,7 @@ async function mover(env, u, p, b) {
   if (paso === 'voy') {
     const r = await env.DB.prepare("UPDATE pedidos SET voy=? WHERE id=? AND estado='por_recoger' AND voy IS NULL AND repartidor IS ?").bind(Date.now(), p.id, p.repartidor).run();
     exigir(r.meta.changes || p.voy, 409, 'Ese pedido cambió. Míralo de nuevo.');
-    if (r.meta.changes) await anotar(env, p.id, 'repartidor en camino a recoger', u).run();
+    if (r.meta.changes) { await anotar(env, p.id, 'repartidor en camino a recoger', u).run(); u.despues(crm.solos(env, p.id, 'voy')); }
     return { ok: true };
   }
   const de = { recogido: 'por_recoger', entregado: 'en_camino' }[paso], a = { recogido: 'en_camino', entregado: 'entregado' }[paso];
@@ -60,13 +61,17 @@ async function mover(env, u, p, b) {
   const cerca = u.rol === 'repartidor' && u.compartiendo && ahora - u.cuando < 120000;
   await anotar(env, p.id, paso, u, cerca ? u.lat : null, cerca ? u.lng : null).run();
   if (p.repartidor && !await llevando(env, p.repartidor)) await apagar(env, p.repartidor);
+  u.despues(crm.solos(env, p.id, a));
   return { ok: true };
 }
+
+/** A los que van en camino, el mensaje para el cliente ya escrito. */
+const conAviso = (env, l) => Promise.all(l.map(async (p) => (p.estado === 'en_camino' ? { ...p, aviso: (await crm.textoPara(env, p.id, 'cliente')).texto } : p)));
 
 const REPARTIDOR = {
   'GET mis': async (env, u) => ({
     nombre: u.nombre, pedida: u.pedida,
-    pedidos: (await env.DB.prepare("SELECT id, estado, comercio, de_dir, de_lat, de_lng, para, telefono, para_dir, para_lat, para_lng, nota, cobrar, km, codigo, voy, de_nota, de_contacto, de_tel, de_horario, para_horario, paquetes, peso FROM pedidos WHERE repartidor=? AND estado IN ('por_recoger','en_camino') ORDER BY estado, id").bind(u.id).all()).results,
+    pedidos: await conAviso(env, (await env.DB.prepare("SELECT id, estado, comercio, de_dir, de_lat, de_lng, para, telefono, para_dir, para_lat, para_lng, nota, cobrar, km, codigo, voy, de_nota, de_contacto, de_tel, de_horario, para_horario, paquetes, peso FROM pedidos WHERE repartidor=? AND estado IN ('por_recoger','en_camino') ORDER BY estado, id").bind(u.id).all()).results),
     entregados: (await env.DB.prepare("SELECT COUNT(*) n FROM pedidos WHERE repartidor=? AND estado='entregado' AND cerrado>=?").bind(u.id, Date.parse(hoy() + 'T04:00:00Z')).first()).n,
   }),
   // Solo se guarda mientras lleva pedidos. Sin pedidos se le dice al teléfono que pare.
@@ -131,7 +136,7 @@ const JEFE = {
     const marca = texto(b.marca, 64); exigir(marca.length >= 16, 400, 'Falta la marca del pedido.');
     const r = await env.DB.prepare('INSERT INTO pedidos (marca, codigo, creado, dia, comercio_id, comercio, de_dir, de_lat, de_lng, para, telefono, para_dir, para_lat, para_lng, nota, precio, cobrar, km, km_aprox, de_nota, de_contacto, de_tel, de_horario, para_horario, paquetes, peso, valor) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (marca) DO NOTHING').bind(marca, aleatoria(16), Date.now(), hoy(), ...v).run();
     const { id } = await env.DB.prepare('SELECT id FROM pedidos WHERE marca=?').bind(marca).first();
-    if (r.meta.changes) await anotar(env, id, 'creado', u).run();
+    if (r.meta.changes) { await anotar(env, id, 'creado', u).run(); u.despues(crm.solos(env, id, 'creado')); }
     return { id };
   },
   'POST asignar': async (env, u, q, b) => {
@@ -220,6 +225,8 @@ const JEFE = {
     exigir(r.meta.changes, 404, 'Esa cuenta ya no está.');
     return { ok: true };
   },
+  ...crm.RUTAS,
+  'POST avisar': async (env, u, q, b) => crm.avisar(env, u, await buscar(env, b.pedido, u), b),
   'POST enlace': async (env, u, q, b) => acceso.invitar(env, Number(b.id) || 0),
   'POST quitar': async (env, u, q, b) => {
     const id = Number(b.id) || 0;
@@ -244,7 +251,7 @@ const COMERCIO = {
     ]);
     return { ahora: Date.now(), hoy: hoy(), desde, hasta, pedidos: p.results, repartidores: r.results, comercios: [], yo: { nombre: u.nombre, dir: u.dir, lat: u.dir_lat, lng: u.dir_lng } };
   },
-  ...Object.fromEntries(['GET pedido', 'POST pedido', 'POST cancelar', 'GET foto', 'GET cuentas'].map((k) => [k, JEFE[k]])),
+  ...Object.fromEntries(['GET pedido', 'POST pedido', 'POST cancelar', 'GET foto', 'GET cuentas', 'POST avisar'].map((k) => [k, JEFE[k]])),
 };
 
 /** El comercio de un pedido. Si es la primera vez que se escribe ese nombre, queda creado con esa dirección. */
@@ -267,11 +274,14 @@ async function seguir(env, b) {
 }
 const ABIERTAS = { 'POST seguir': seguir, 'POST entrar': acceso.entrar, 'POST invitacion': acceso.verInvitacion, 'POST aceptar': acceso.aceptar };
 
-async function atender(req, env) {
+async function atender(req, env, ctx) {
   const url = new URL(req.url), clave = req.method + ' ' + url.pathname.replace(/^\/api\//, '');
   const cuerpo = req.method === 'POST' ? await req.json().catch(() => null) || {} : {};
   if (Object.hasOwn(ABIERTAS, clave)) return ABIERTAS[clave](env, cuerpo);
-  const u = await acceso.quien(env, req), suyas = { jefe: JEFE, comercio: COMERCIO, repartidor: REPARTIDOR }[u.rol];
+  const u = await acceso.quien(env, req);
+  // Lo que se hace sin hacer esperar a quien tocó el botón.
+  u.despues = (p) => ctx.waitUntil(p.catch((e) => console.error('después', e.stack)));
+  const suyas = { jefe: JEFE, comercio: COMERCIO, repartidor: REPARTIDOR }[u.rol];
   exigir(Object.hasOwn(suyas, clave), Object.hasOwn(JEFE, clave) ? 403 : 404, 'Eso no lo puedes hacer.');
   return suyas[clave](env, u, url.searchParams, cuerpo);
 }
@@ -285,13 +295,17 @@ export default {
       env.DB.prepare('UPDATE personas SET lat=NULL, lng=NULL, precision=NULL, compartiendo=0 WHERE cuando<?').bind(Date.now() - 86400000),
     ]);
   },
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
+    if (req.method === 'POST' && new URL(req.url).pathname === '/entrada/whatsapp') return crm.recibir(env, req).catch((e) => { console.error(e.stack); return new Response('falla', { status: 500 }); });
     const headers = {
       'access-control-allow-origin': env.ORIGEN, 'access-control-allow-headers': 'authorization,content-type',
       'access-control-allow-methods': 'GET,POST', 'access-control-max-age': '86400', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
     };
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
-    try { return Response.json(await atender(req, env), { headers }); } catch (e) {
+    try {
+      const r = await atender(req, env, ctx);
+      return r instanceof Response ? new Response(r.body, { headers: { ...headers, 'content-type': r.headers.get('content-type') } }) : Response.json(r, { headers });
+    } catch (e) {
       if (!(e instanceof Falla)) console.error(e.stack);
       return Response.json({ error: e instanceof Falla ? e.message : 'Algo falló. Intenta de nuevo.' }, { status: e.estado || 500, headers });
     }

@@ -7,7 +7,7 @@
   var VISTAS = TIENDA ? { pedidos: ['Pedidos', 'Tus pedidos con DI RUTA', '+ Crear pedido'], cobros: ['Cobros', 'Lo que DI RUTA cobró por ti y todavía no te ha pagado'] } : {
     pedidos: ['Pedidos', 'Todos los pedidos de DI RUTA', '+ Crear pedido'], asignar: ['Asignar', 'Elige un repartidor para cada pedido. Le sale al momento en su teléfono.'],
     gente: ['Repartidores', 'Cada repartidor entra con su propio enlace, en su teléfono', '+ Repartidor'], comercios: ['Comercios', 'Cada comercio entra con su enlace y ve solo lo suyo', '+ Comercio'],
-    cobros: ['Cobros', 'El efectivo que tienen los repartidores y lo que se le debe a cada comercio'], avance: ['Avance', '']
+    crm: ['CRM', 'Los chats de tu WhatsApp y en qué va cada contacto', '+ Escribir'], cobros: ['Cobros', 'El efectivo que tienen los repartidores y lo que se le debe a cada comercio'], avance: ['Avance', '']
   };
   var D = null, Q = null, elegido = 0, detalle = null, vista = 'pedidos', desfase = 0;
 
@@ -31,7 +31,6 @@
   function avisar(t) { $('aviso').textContent = t; $('aviso').hidden = false; clearTimeout(relojAviso); relojAviso = setTimeout(function () { $('aviso').hidden = true; }, 4500); }
   async function con(b, hacer) { b.disabled = true; try { await hacer(); } catch (e) { avisar(e.message); } b.disabled = false; }
   function boton(t, clase, al) { var b = el('button', clase, t); b.type = 'button'; b.onclick = function () { con(b, al); }; return b; }
-  function wa(t, tel, texto, clase) { var a = el('a', 'b ' + (clase || ''), t); a.href = 'https://wa.me/' + R.whatsapp(tel) + '?text=' + encodeURIComponent(texto); a.target = '_blank'; a.rel = 'noopener'; return a; }
   function seguro(texto, si) {
     var d = $('d-seguro'); $('s-texto').textContent = texto; d.querySelector('.pri').textContent = si; d.returnValue = ''; d.showModal();
     return new Promise(function (ok) { d.addEventListener('close', function () { ok(d.returnValue === 'si'); }, { once: true }); });
@@ -50,8 +49,9 @@
       $('desde').max = $('hasta').max = d.hoy;
       if (TIENDA) { $('quien').hidden = false; $('quien').textContent = d.yo.nombre; }
       if (vista === 'cobros') { var q = await pedir('cuentas'); if (t !== turno) return; Q = q; }
+      if (vista === 'crm') { await crm.traer(); if (t !== turno) return; }
       var l = vistos();
-      if (!D.pedidos.some(function (p) { return p.id === elegido; })) { elegido = 0; document.body.classList.remove('abierta'); }
+      if (vista !== 'crm' && !D.pedidos.some(function (p) { return p.id === elegido; })) { elegido = 0; document.body.classList.remove('abierta'); }
       if (!elegido && l.length && !chica()) elegido = (l.filter(function (p) { return p.estado === 'en_camino'; })[0] || l[0]).id;
       pintar(); await traerDetalle();
     } catch (e) {
@@ -86,14 +86,14 @@
 
   function pintar() {
     var V = VISTAS[vista];
-    ['pedidos', 'asignar', 'gente', 'comercios', 'cobros', 'avance'].forEach(function (v) { $('v-' + v).hidden = v !== vista || (v !== 'avance' && !D); });
+    ['pedidos', 'asignar', 'gente', 'comercios', 'crm', 'cobros', 'avance'].forEach(function (v) { $('v-' + v).hidden = v !== vista || (v !== 'avance' && !D); });
     document.querySelectorAll('[data-ver]').forEach(function (b) { b.setAttribute('aria-current', b.dataset.ver === vista); });
     $('cab').hidden = !D && vista !== 'avance'; $('titulo').textContent = V[0]; $('bajada').textContent = V[1]; $('nuevo').hidden = !V[2]; $('nuevo').textContent = V[2] || '';
     if (vista === 'avance') return pintarAvance();
     if (!D) return;
-    ({ pedidos: pintarPedidos, asignar: pintarAsignar, gente: pintarGente, comercios: pintarComercios, cobros: pintarCobros })[vista]();
+    ({ pedidos: pintarPedidos, asignar: pintarAsignar, gente: pintarGente, comercios: pintarComercios, crm: function () { crm.pintar(); }, cobros: pintarCobros })[vista]();
   }
-  $('nuevo').onclick = function () { if (D) ({ pedidos: abrirPedido, gente: abrirRep, comercios: abrirCom })[vista](); };
+  $('nuevo').onclick = function () { if (D) ({ pedidos: abrirPedido, gente: abrirRep, comercios: abrirCom, crm: function () { crm.nuevo(); } })[vista](); };
 
   /* ---------- pedidos ---------- */
   function pintarPedidos() {
@@ -164,7 +164,8 @@
     if (!TIENDA) llenar($('f-rep'), p);
     cambiar($('f-acciones'), [p.id, e, p.telefono, p.foto].join(), function () {
       var l = [];
-      if (p.telefono && p.estado !== 'cancelado') l.push(wa('Avisar al cliente', p.telefono, R.aviso(p), 'pri'));
+      if (p.telefono && p.estado !== 'cancelado') l.push(boton('Avisar al cliente', 'pri', function () { return abrirAviso(p, 'cliente'); }));
+      if (!TIENDA && p.estado !== 'cancelado' && (p.de_tel || D.comercios.some(function (c) { return c.id === p.comercio_id && c.telefono; }))) l.push(boton('Avisar al comercio', '', function () { return abrirAviso(p, 'comercio'); }));
       if (abierto) l.push(boton('Copiar enlace del cliente', '', function () { return copiar(R.enlace(p)); }));
       if (p.foto) l.push(boton('Ver foto', '', async function () { var x = await pedir('foto?id=' + p.id); $('foto').src = 'data:image/jpeg;base64,' + x.jpg; $('d-foto').showModal(); }));
       if (!TIENDA && p.estado === 'por_recoger') l.push(boton('Marcar recogido', '', async function () { await pedir('paso', { pedido: p.id, paso: 'recogido' }); await traer(); }));
@@ -233,7 +234,7 @@
     document.querySelectorAll('[data-punto]').forEach(function (s) { s.textContent = puntos[s.dataset.punto] ? 'Marcado en el mapa' : 'Sin marcar: no saldrá en el mapa'; });
     document.querySelectorAll('[data-ubicar]').forEach(function (b) { b.textContent = puntos[b.dataset.ubicar] ? 'Cambiar punto' : 'Marcar en el mapa'; });
   }
-  function abrirPedido(p) {
+  function abrirPedido(p, con) {
     var f = $('f-pedido'), e = f.elements, t = Number(new Date().toLocaleString('en-US', { hour: 'numeric', hour12: false, timeZone: 'America/Caracas' })) % 24;
     f.reset(); f.querySelector('.error').textContent = '';
     editando = p || null; marca = crypto.randomUUID();
@@ -243,6 +244,7 @@
     e.de_horario.value = e.para_horario.value = t >= 11 && t < 17 ? 'tarde' : 'manana';
     if (TIENDA) { e.comercio.value = D.yo.nombre; if (!p) { e.de_dir.value = D.yo.dir; if (D.yo.lat != null) puntos.de = { lat: D.yo.lat, lng: D.yo.lng }; } }
     if (p) ['comercio', 'de_dir', 'de_nota', 'de_contacto', 'de_tel', 'de_horario', 'para', 'telefono', 'para_dir', 'nota', 'para_horario', 'paquetes', 'peso', 'valor', 'precio', 'cobrar'].forEach(function (k) { if (/horario/.test(k) && !p[k]) return; e[k].value = p[k] == null ? '' : typeof p[k] === 'number' ? String(p[k]).replace('.', ',') : p[k]; });
+    if (con) Object.keys(con).forEach(function (k) { e[k].value = con[k] || ''; if (k === 'comercio') e[k].dispatchEvent(new Event('change')); });
     $('comercios').replaceChildren.apply($('comercios'), D.comercios.filter(function (c) { return c.activo; }).map(function (c) { return new Option(c.nombre, c.nombre); }));
     pintarPuntos(); $('d-pedido').showModal();
   }
@@ -369,17 +371,39 @@
     });
   }
   var editaCom = null;
-  function abrirCom(c) {
+  function abrirCom(c, con) {
     var f = $('f-com'); editaCom = c || null; f.reset(); f.querySelector('.error').textContent = '';
     puntos.com = c && c.dir_lat != null ? { lat: c.dir_lat, lng: c.dir_lng } : null; pintarPuntos();
     $('c-titulo').textContent = c ? 'Corregir ' + c.nombre : 'Nuevo comercio';
     if (c) ['nombre', 'telefono', 'dir'].forEach(function (k) { f.elements[k].value = c[k]; });
+    if (con) Object.keys(con).forEach(function (k) { f.elements[k].value = con[k] || ''; });
     $('d-com').showModal();
   }
   alGuardar('f-com', async function (e) {
     var v = { nombre: e.nombre.value.trim(), telefono: e.telefono.value.trim(), dir: e.dir.value.trim(), punto: puntos.com }, nuevo = !editaCom;
     if (editaCom) v.id = editaCom.id;
     var r = await pedir('comercio', v); $('d-com').close(); await traer(); if (nuevo) await enlace(Object.assign(v, { id: r.id }), true);
+  });
+
+  /* ---------- avisar por un pedido ---------- */
+  // Con el WhatsApp conectado sale desde DI RUTA. Si no, se abre WhatsApp con el mensaje escrito.
+  var porAvisar = null;
+  async function abrirAviso(p, para) {
+    var x = await pedir('avisar', { pedido: p.id, para: para }), f = $('f-avisar'), t = f.elements.texto, a = $('v-wa');
+    if (!x.telefono) throw new Error('Falta su teléfono.');
+    porAvisar = { pedido: p.id, para: para }; f.querySelector('.error').textContent = ''; t.value = x.texto;
+    $('v-titulo').textContent = 'Avisar a ' + (para === 'comercio' ? p.comercio : p.para); $('v-enviar').hidden = !x.conectado; a.hidden = x.conectado;
+    t.oninput = function () { a.href = 'https://wa.me/' + R.whatsapp(x.telefono) + '?text=' + encodeURIComponent(t.value); }; t.oninput();
+    $('d-avisar').showModal();
+  }
+  $('v-wa').onclick = function () { $('d-avisar').close(); };
+  alGuardar('f-avisar', async function (e) { await pedir('avisar', Object.assign({ texto: e.texto.value }, porAvisar)); $('d-avisar').close(); avisar('Aviso enviado.'); await traer(); });
+
+  /* ---------- CRM ---------- */
+  var crm = TIENDA ? null : window.DiRutaCRM({
+    $: $, pedir: pedir, bajar: api.bajar, boton: boton, con: con, cambiar: cambiar, avisar: avisar, seguro: seguro, vacio: vacio, junto: junto, chica: chica, alGuardar: alGuardar, NOMBRE: NOMBRE,
+    abrirPedido: function (x) { abrirPedido(null, x); }, abrirCom: abrirCom,
+    verPedido: function (p) { var d = new Date(p.creado - 4 * 3600000).toISOString().slice(0, 10); if (d < $('desde').value) $('desde').value = d; ['q-estado', 'q-rep', 'q-hora'].forEach(function (k) { $(k).value = ''; }); elegido = p.id; detalle = null; ir('pedidos'); document.body.classList.add('abierta'); }
   });
 
   /* ---------- cobros ---------- */

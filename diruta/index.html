@@ -42,6 +42,21 @@
   <div id="v-asignar" class="papel" hidden></div>
   <div id="v-gente" hidden><div id="g-mapa" role="region" aria-label="Dónde están los repartidores"></div><div id="gente" class="gente"></div></div>
   <div id="v-comercios" class="gente" hidden></div>
+  <div id="v-crm" hidden>
+    <div class="barra papel"><span id="k-numero" class="e"></span><button id="k-conectar"></button><button id="k-mensajes-listos">Mensajes predeterminados</button><input class="campo" id="k-buscar" type="search" aria-label="Buscar un chat" placeholder="Buscar nombre o teléfono"><select id="k-etapa" aria-label="Etapa"></select></div>
+    <div class="cuerpo">
+      <div id="k-lista" class="papel"></div>
+      <div id="k-panel">
+      <section id="k-chat" class="papel" hidden>
+        <header><button id="k-volver" class="plano">Volver</button><div><h2 id="k-nombre"></h2><p id="k-tel" class="suave"></p></div></header>
+        <div id="k-mensajes" tabindex="0" role="log" aria-label="Mensajes"></div>
+        <form id="k-forma"><div id="k-foto"></div><textarea class="campo" id="k-texto" rows="2" maxlength="4000" aria-label="Mensaje"></textarea>
+          <div class="acciones"><button type="button" id="k-listos">Mensajes listos</button><label class="b">Foto<input id="k-archivo" type="file" accept="image/*"></label><button class="pri" id="k-enviar">Enviar</button></div></form>
+      </section>
+      <aside id="k-datos" class="papel" aria-label="Datos del contacto" hidden></aside>
+      </div>
+    </div>
+  </div>
   <div id="v-cobros" class="cuentas" hidden></div>
   <div id="v-avance" class="papel" hidden><ol id="partes" class="partes"></ol></div>
 </main>
@@ -105,6 +120,27 @@
   <input class="campo" id="e-enlace" readonly aria-label="Enlace">
   <div class="acciones"><a class="b pri" id="e-wa" target="_blank" rel="noopener">Enviar por WhatsApp</a><button type="button" id="e-copiar">Copiar</button><button>Cerrar</button></div>
 </form></dialog>
+<dialog id="d-avisar" aria-labelledby="v-titulo"><form id="f-avisar">
+  <h2 id="v-titulo"></h2><label>Mensaje<textarea class="campo" name="texto" rows="6" maxlength="4000" required></textarea></label>
+  <p class="error" role="alert"></p><div class="acciones"><button class="pri" id="v-enviar">Enviar por WhatsApp</button><a class="b pri" id="v-wa" target="_blank" rel="noopener">Abrir en WhatsApp</a><button type="button" data-cerrar>Cancelar</button></div>
+</form></dialog>
+<dialog id="d-whatsapp" aria-labelledby="w-titulo"><form method="dialog"><h2 id="w-titulo">WhatsApp de DI RUTA</h2><div id="w-caja"></div><div class="acciones"><button>Cerrar</button></div></form></dialog>
+<dialog id="d-listos" aria-labelledby="l-titulo"><form method="dialog"><h2 id="l-titulo">Elige un mensaje</h2><p class="suave">Se escribe en el chat para que lo revises. No se envía solo.</p><div id="l-lista"></div><div class="acciones"><button>Cerrar</button></div></form></dialog>
+<dialog id="d-plantillas" aria-labelledby="t-cab"><form method="dialog"><div class="linea"><h2 id="t-cab">Mensajes predeterminados</h2><button type="button" id="t-nuevo">+ Mensaje</button></div><div id="t-lista"></div><div class="acciones"><button>Cerrar</button></div></form></dialog>
+<dialog id="d-listo" aria-labelledby="t-titulo"><form id="f-listo">
+  <h2 id="t-titulo"></h2><label>Nombre del mensaje<input class="campo" name="titulo" maxlength="60" required autocomplete="off"></label>
+  <label>Mensaje<textarea class="campo" name="texto" rows="6" maxlength="1000" required></textarea></label>
+  <div><p class="suave">Toca un dato para ponerlo en el mensaje. Se llena solo con cada pedido.</p><div class="acciones" id="t-datos"></div></div>
+  <label class="marca" id="t-solo"><input type="checkbox" name="solo"><span id="t-cuando"></span></label>
+  <p class="error" role="alert"></p><div class="acciones"><button class="pri">Guardar</button><button type="button" data-cerrar>Cancelar</button><button type="button" class="plano" id="t-borrar">Borrar</button></div>
+</form></dialog>
+<dialog id="d-nombre" aria-labelledby="n-titulo"><form id="f-nombre"><h2 id="n-titulo">Cambiar nombre</h2><label>Nombre<input class="campo" name="nombre" maxlength="80" autocomplete="off"></label><p class="error" role="alert"></p><div class="acciones"><button class="pri">Guardar</button><button type="button" data-cerrar>Cancelar</button></div></form></dialog>
+<dialog id="d-escribir" aria-labelledby="z-titulo"><form id="f-escribir">
+  <h2 id="z-titulo">Escribirle a alguien</h2>
+  <div class="dos"><label>Teléfono<input class="campo" name="telefono" type="tel" maxlength="20" required autocomplete="off"></label><label>Nombre<input class="campo" name="nombre" maxlength="80" autocomplete="off"></label></div>
+  <label>Mensaje<textarea class="campo" name="texto" rows="5" maxlength="4000" required></textarea></label>
+  <p class="error" role="alert"></p><div class="acciones"><button class="pri">Enviar</button><button type="button" data-cerrar>Cancelar</button></div>
+</form></dialog>
 <dialog id="d-foto" aria-label="Foto de la entrega"><img id="foto" alt="Foto de la entrega"><form method="dialog"><button>Cerrar</button></form></dialog>
 <dialog id="d-seguro"><form method="dialog"><h2 id="s-texto"></h2><div class="acciones"><button class="pri" value="si"></button><button value="no">No, dejarlo así</button></div></form></dialog>
 <div id="aviso" role="status" hidden></div>
@@ -113,6 +149,7 @@
 <script src="../conciliacion/acceso.js"></script>
 <script src="partes.js"></script>
 <script src="acceso.js"></script>
+<script src="crm.js"></script>
 <script src="diruta.js"></script>
 </body>
 </html>

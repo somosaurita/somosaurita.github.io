@@ -4,20 +4,34 @@
 import { createServer } from 'node:http';
 import { spawn, execSync } from 'node:child_process';
 import { writeFileSync, rmSync } from 'node:fs';
+import { createHmac } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const aqui = fileURLToPath(new URL('..', import.meta.url)), dejar = process.argv.includes('--dejar');
 const S = 'http://127.0.0.1:8799', W = process.env.WRANGLER || 'npx --yes wrangler@4.176.0', JP = 'a'.repeat(64), OTRO = 'b'.repeat(64);
 let fallas = 0, hechas = 0, mapaCaido = false;
 const ok = (c, t) => { hechas++; if (!c) fallas++; console.log((c ? 'bien  ' : 'FALLA ') + t); };
+// WhatsApp de mentira: guarda lo que se le manda y no sale nada de aquí.
+const wa = { sesiones: {}, enviados: [], sinWhatsapp: '584140000009' };
+const falsoWa = async (q, pon, r) => {
+  let c = ''; for await (const x of q) c += x;
+  const u = new URL(q.url.slice(3), 'http://x'), p = u.pathname, b = c && JSON.parse(c), n = p.split('/');
+  if (p === '/api/sessions') { wa.sesiones[b.name] = { clave: b.config.webhooks[0].hmac.key, status: 'SCAN_QR_CODE' }; return pon(201, {}); }
+  if (n[2] === 'sessions') { const s = wa.sesiones[n[3]]; if (!s) return pon(404, { error: 'no' }); if (q.method === 'DELETE') delete wa.sesiones[n[3]]; return pon(200, { status: s.status }); }
+  if (n[4] === 'qr') return pon(200, { mimetype: 'image/svg+xml', data: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><path d="M0 0h3v3H0zM6 0h3v3H6zM0 6h3v3H0zM4 4h2v2H4z"/></svg>').toString('base64') });
+  if (n[2] === 'contacts') return pon(200, { numberExists: u.searchParams.get('phone') !== wa.sinWhatsapp });
+  if (n[2] === 'archivo') { r.writeHead(200, { 'content-type': 'text/html' }); return r.end('<b>contenido</b>'); }
+  wa.enviados.push(b); return pon(201, { id: 'ENVIADO' + wa.enviados.length });
+};
 const falso = createServer((q, r) => {
   const pon = (e, x) => { r.writeHead(e, { 'content-type': 'application/json', 'access-control-allow-origin': '*' }); r.end(JSON.stringify(x)); };
   if (q.url.startsWith('/conc')) { const n = { [JP]: 'Juan Pablo', [OTRO]: 'Miller' }[(q.headers.authorization || '').slice(7)]; return n ? pon(200, { yo: { nombre: n } }) : pon(401, {}); }
+  if (q.url.startsWith('/wa/')) return falsoWa(q, pon, r);
   if (mapaCaido) return pon(500, {});
   pon(200, { code: 'Ok', routes: [{ distance: 6230 }] });
 }).listen(8800);
 rmSync(aqui + '.wrangler', { recursive: true, force: true });
-writeFileSync(aqui + '.dev.vars', `ORIGEN=${process.env.ORIGEN || 'http://127.0.0.1:8766'}\nCONC_URL=http://127.0.0.1:8800/conc\nCALLES=http://127.0.0.1:8800\n`);
+writeFileSync(aqui + '.dev.vars', `ORIGEN=${process.env.ORIGEN || 'http://127.0.0.1:8766'}\nCONC_URL=http://127.0.0.1:8800/conc\nCALLES=http://127.0.0.1:8800\nWA_URL=http://127.0.0.1:8800/wa\n`);
 execSync(`${W} d1 migrations apply aurita-diruta --local`, { cwd: aqui, stdio: 'ignore', env: { ...process.env, CI: '1' } });
 const srv = spawn(`${W} dev --port 8799 --ip 127.0.0.1 --test-scheduled`, { cwd: aqui, shell: true, stdio: 'ignore' });
 const fin = (c) => { falso.close(); if (process.platform === 'win32') { try { execSync(`taskkill /pid ${srv.pid} /t /f`, { stdio: 'ignore' }); } catch {} } else srv.kill(); rmSync(aqui + '.dev.vars', { force: true }); process.exit(c); };
@@ -26,6 +40,9 @@ const api = async (ruta, llave, cuerpo) => {
   const r = await fetch(S + '/api/' + ruta, { method: cuerpo ? 'POST' : 'GET', headers: { ...(llave && { authorization: 'Bearer ' + llave }), 'content-type': 'application/json' }, body: cuerpo && JSON.stringify(cuerpo) });
   return { e: r.status, ...(await r.json()) };
 };
+const entra = async (sesion, evento, payload, clave = wa.sesiones[sesion]?.clave) => { const c = JSON.stringify({ event: evento, session: sesion, payload }); const r = await fetch(S + '/entrada/whatsapp', { method: 'POST', body: c, headers: { 'x-webhook-hmac': createHmac('sha512', clave).update(c).digest('hex') } }); return r.status + ' ' + await r.text(); };
+const escribe = (sesion, id, tel, body, o = {}) => entra(sesion, 'message.any', { id, from: tel + '@s.whatsapp.net', to: 'yo', fromMe: false, timestamp: Math.floor(Date.now() / 1000) - 60, body, _data: { pushName: 'Contacto ' + tel.slice(-2) }, ...o });
+const espera = async (f) => { for (let i = 0; i < 40; i++) { if (await f()) return true; await new Promise((r) => setTimeout(r, 100)); } return false; };
 let n = 0;
 const nuevo = (o) => ({ marca: 'marca-de-prueba-' + ++n, comercio: 'Farmacia Muestra', de_dir: 'Chacao, av. Ejemplo', de_punto: { lat: 10.4955, lng: -66.8536 }, para: 'Cliente Inventado', telefono: '0414-000.00.01', para_dir: 'Altamira, calle Muestra', para_punto: { lat: 10.5037, lng: -66.8486 }, nota: '', precio: 2, cobrar: 35, ...o });
 
@@ -137,6 +154,64 @@ try {
   d = await api('datos', co); c = await api('cuentas', co);
   ok(d.repartidores[0].lat === null && c.pedidos.length === 1 && c.pedidos[0].cobrado === 20 && c.personas.length === 1 && (await api('datos', jp)).repartidores.find((z) => z.id === dos).efectivo === 0, 'el Pago Móvil no queda en manos del repartidor');
   ok((await api('quitar', jp, { id: cafe })).e === 409, 'no deja quitar un comercio al que se le debe');
+
+  // CRM
+  ok((await api('chats', co)).e === 403 && (await api('whatsapp', co)).e === 403 && (await api('mensaje', ru, { telefono: '0414', texto: 'x' })).e === 403 && (await api('chats')).e === 401, 'el CRM no lo ven ni los comercios ni los repartidores');
+  let k = await api('chats', jp);
+  ok(k.numero === 'sin_numero' && k.chats.length === 0 && k.listos.length === 8 && k.listos.every((l) => !l.solo), 'empieza sin número, con ocho mensajes listos y ninguno sale solo');
+  ok((await api('avisar', jp, { pedido: sin.id, para: 'cliente' })).conectado === false && (await api('mensaje', jp, { telefono: '0414-000.00.01', texto: 'x' })).e === 409, 'sin conectar no envía nada');
+  await api('whatsapp', jp, { accion: 'conectar' });
+  let w = await api('whatsapp', jp), ses = Object.keys(wa.sesiones)[0];
+  ok(w.estado === 'esperando' && w.qr.startsWith('data:image/svg+xml;base64,') && ses.startsWith('diruta_') && !('clave' in w), 'muestra el código para vincular el teléfono');
+  await api('whatsapp', jp, { accion: 'otro' }); const vieja = ses; ses = Object.keys(wa.sesiones)[0];
+  ok(ses !== vieja && Object.keys(wa.sesiones).length === 1, 'se puede pedir otro código sin dejar el anterior abierto');
+  ok((await entra(ses, 'message.any', { id: 'X' }, 'otra clave')).startsWith('401') && (await entra('diruta_nada', 'message.any', {}, 'x')).startsWith('401'), 'no acepta avisos sin la firma correcta');
+  wa.sesiones[ses].status = 'WORKING'; await entra(ses, 'session.status', { status: 'WORKING' });
+  ok((await api('chats', jp)).numero === 'conectado' && (await api('whatsapp', jp)).estado === 'conectado', 'al vincularlo queda conectado');
+  ok(await escribe(ses, 'M1', '584140000001', 'Buenas, ¿dónde va mi pedido?') === '200 nuevo' && await escribe(ses, 'M1', '584140000001', 'Buenas') === '200 ok', 'entra un mensaje, y repetido no se duplica');
+  await escribe(ses, 'G1', '584140000001', 'grupo', { from: '123@g.us' }); await entra(ses, 'history', { mensajes: [{ id: 'V', contacto: '584140000008@s.whatsapp.net' }] });
+  k = await api('chats', jp); let ch = k.chats[0];
+  ok(k.chats.length === 1 && ch.sin_leer === 1 && ch.nombre === 'Contacto 01' && ch.cliente && ch.etapa === 'Nuevo', 'no guarda grupos ni chats de antes, y reconoce al cliente por su teléfono');
+  let v = await api('chat?id=' + ch.id, jp);
+  ok(v.mensajes.length === 1 && v.pedidos.length > 0 && v.pedidos.every((z) => !('precio' in z)), 'el chat trae sus pedidos');
+  await api('leido', jp, { chat: ch.id }); await api('chat', jp, { id: ch.id, etapa: 'Activo', nota: 'Prefiere la mañana' });
+  k = await api('chats', jp); ok(k.chats[0].sin_leer === 0 && k.chats[0].etapa === 'Activo' && k.chats[0].nota === 'Prefiere la mañana' && (await api('chat', jp, { id: ch.id, etapa: 'Inventada' })).e === 400, 'guarda la etapa y la nota');
+  const total = wa.enviados.length;
+  ok((await api('mensaje', jp, { chat: ch.id, texto: 'Va en camino' })).id === ch.id && wa.enviados.length === total + 1 && wa.enviados.at(-1).chatId === '584140000001@s.whatsapp.net' && (await api('chat?id=' + ch.id, jp)).mensajes.at(-1).quien === 'Juan Pablo', 'responde y queda en el chat');
+  await escribe(ses, 'ENVIADO' + wa.enviados.length, '', 'Va en camino', { from: '', to: '584140000001@s.whatsapp.net', fromMe: true });
+  ok((await api('chat?id=' + ch.id, jp)).mensajes.length === 2, 'el eco del teléfono no lo duplica');
+  ok((await api('mensaje', jp, { telefono: '0414-000.00.09', texto: 'Hola' })).e === 400 && (await api('mensaje', jp, { telefono: '12', texto: 'Hola' })).e === 400, 'avisa si ese teléfono no tiene WhatsApp');
+  ok((await api('mensaje', jp, { telefono: '0414-000.00.01', texto: 'Hola' })).id === ch.id, 'a quien ya tiene chat le escribe en el mismo');
+  await escribe(ses, 'F1', '584140000001', '', { hasMedia: true, archivo: 'wa:{"t":"file","m":"text/html","p":9,"n":"a.html"}' });
+  const fa = (await api('chat?id=' + ch.id, jp)).mensajes.find((z) => z.adjunto), fr = await fetch(S + '/api/archivo?id=' + fa.id, { headers: { authorization: 'Bearer ' + jp } });
+  ok(fr.ok && fr.headers.get('content-type') === 'application/octet-stream' && (await fetch(S + '/api/archivo?id=' + fa.id)).status === 401, 'un archivo se baja solo con sesión y nunca se abre como página');
+
+  // Mensajes predeterminados
+  const lis = (t) => k.listos.find((z) => z.titulo === t), pa = await api('pedido', jp, nuevo({ para: 'Ana Inventada', telefono: '0414-000.00.07' }));
+  let av = await api('avisar', jp, { pedido: pa.id, para: 'cliente' });
+  ok(av.texto.startsWith('Hola, Ana. DI RUTA recibió tu pedido de Farmacia Muestra.') && av.texto.includes('/diruta/seguir/#') && !av.texto.includes('{') && av.conectado, 'llena el mensaje con los datos del pedido');
+  const antes = wa.enviados.length;
+  await api('asignar', jp, { pedido: pa.id, repartidor: dos }); await api('paso', jp, { pedido: pa.id, paso: 'recogido' }); await new Promise((z) => setTimeout(z, 500));
+  av = await api('avisar', jp, { pedido: pa.id, para: 'cliente' });
+  ok(wa.enviados.length === antes && av.texto.includes('va en camino con Repartidor.') && av.texto.endsWith('Pagas al recibir: USD 35,00.'), 'si no se pide, nada sale solo, y el mensaje cambia con el paso');
+  await api('avisar', jp, { pedido: pa.id, para: 'cliente', texto: av.texto });
+  ok(wa.enviados.at(-1).chatId === '584140000007@s.whatsapp.net' && (await api('pedido?id=' + pa.id, jp)).historia.some((h) => h.que === 'aviso enviado al cliente'), 'el aviso sale por WhatsApp y queda en el historial');
+  ok((await api('avisar', co, { pedido: pa.id, para: 'cliente' })).e === 404 && (await api('avisar', co, { pedido: pc.id, para: 'cliente' })).texto && (await api('avisar', co, { pedido: pc.id, para: 'cliente', texto: 'x' })).e === 403, 'el comercio solo ve el mensaje de lo suyo y no envía por el WhatsApp de DI RUTA');
+  const en2 = lis('Entregado'); await api('listo', jp, { id: en2.id, titulo: en2.titulo, texto: '{nombre}, entregado.', solo: true });
+  const van = wa.enviados.length; await api('paso', jp, { pedido: pa.id, paso: 'entregado', pago: 'no_pago' });
+  ok(await espera(() => wa.enviados.length === van + 1) && wa.enviados.at(-1).text === 'Ana, entregado.', 'el que se marca para salir solo, sale al llegar a ese paso');
+  await api('listo', jp, { id: en2.id, titulo: en2.titulo, texto: en2.texto, solo: false });
+  const mio = await api('listo', jp, { titulo: 'Gracias', texto: 'Gracias, {nombre}.', solo: true });
+  k = await api('chats', jp);
+  ok(lis('Gracias').solo === 0 && (await api('usar?listo=' + mio.id + '&chat=' + ch.id, jp)).texto === 'Gracias, Contacto.' && (await api('borrar-listo', jp, { id: mio.id })).ok && (await api('borrar-listo', jp, { id: en2.id })).e === 409, 'se crean mensajes nuevos, y los de los pasos no se borran');
+  await escribe(ses, 'N1', '584140000006', 'Hola, tengo una tienda'); k = await api('chats', jp); const nu = k.chats.find((z) => z.telefono === '+584140000006');
+  ok((await api('usar?listo=' + lis('Va en camino').id + '&chat=' + nu.id, jp)).e === 409 && !(await api('usar?listo=' + lis('Saludo').id + '&chat=' + nu.id, jp)).texto.includes('{'), 'no manda un aviso de pedido a quien no tiene pedidos');
+  await api('olvidar', jp, { chat: nu.id }); await escribe(ses, 'N2', '584140000006', 'otra vez');
+  ok(!(await api('chats', jp)).chats.some((z) => z.id === nu.id) && (await api('chat?id=' + nu.id, jp)).e === 404, 'el que se quita del CRM no vuelve a entrar');
+  if (dejar) { await escribe(ses, 'D1', '584140000005', 'Buenas tardes, ¿a qué hora recogen?'); await escribe(ses, 'D2', '584140000003', 'Hola, quiero saber cuánto cuesta un envío a Los Palos Grandes'); } else {
+    await entra(ses, 'session.status', { status: 'FAILED' }); ok((await api('chats', jp)).numero === 'caido' && (await api('mensaje', jp, { chat: ch.id, texto: 'x' })).e === 409, 'si WhatsApp se desconecta, lo dice y no envía');
+    await api('whatsapp', jp, { accion: 'quitar' }); k = await api('chats', jp); ok(k.numero === 'sin_numero' && k.chats.length > 0 && !Object.keys(wa.sesiones).length, 'al desconectarlo se conservan los chats');
+  }
 
   await api('quitar', jp, { id: uno });
   ok((await api('mis', ru)).e === 401 && (await api('asignar', jp, { pedido: sin.id, repartidor: uno })).e === 404, 'al quitarlo queda fuera al momento');

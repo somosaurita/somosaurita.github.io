@@ -8,5 +8,6 @@ window.DIRUTA = [
   ['Mapa y seguimiento', 'El cliente ve por dónde va su pedido.', 1],
   ['Prueba de entrega', 'Foto, hora y lugar al entregar.', 1],
   ['Cobros', 'Pago Móvil, efectivo y lo que se le debe a cada comercio.', 1],
+  ['CRM', 'Los chats de WhatsApp, en qué va cada contacto y los mensajes predeterminados.', 1],
   ['Avisos', 'Mensajes al cliente y al comercio en cada paso.', 0]
 ];

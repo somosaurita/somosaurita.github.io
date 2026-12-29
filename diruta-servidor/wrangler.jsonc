@@ -7,7 +7,9 @@
   // Base propia, aparte de AURA e Italiana. El flujo de GitHub la crea la primera vez y pone aquí su número.
   "d1_databases": [{ "binding": "DB", "database_name": "aurita-diruta", "database_id": "PENDIENTE", "migrations_dir": "migraciones" }],
   // Dice de quién es la sesión que ya está abierta en Somos Aurita, para no pedir otra clave.
-  "services": [{ "binding": "CONC", "service": "aurita-conciliacion" }],
+  "services": [{ "binding": "CONC", "service": "aurita-conciliacion" },
+    // Sostiene la conexión con WhatsApp. Es el mismo servicio de los asesores, pero lo de DI RUTA llega solo aquí.
+    { "binding": "WHATSAPP", "service": "aurita-whatsapp", "entrypoint": "ParaElCrm" }],
   "triggers": { "crons": ["15 7 * * *"] },
   "vars": { "ORIGEN": "https://somosaurita.github.io", "CALLES": "https://router.project-osrm.org" }
 }
