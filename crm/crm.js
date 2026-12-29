@@ -68,7 +68,7 @@
     return d.toLocaleString('es-VE', hoy ? { hour: 'numeric', minute: '2-digit' } : { day: 'numeric', month: 'short' });
   }
   function fecha(n) { return new Date(n).toLocaleString('es-VE', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }); }
-  function dinero(n) { return '$' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function dinero(n) { return '$' + Number(n || 0).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function bolivares(n) { return 'Bs ' + Number(n || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function duracion(ms) { var m = Math.round(ms / 60000); return m < 1 ? '< 1 min' : m < 60 ? m + ' min' : m < 1440 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' d'; }
   function iniciales(n) { return (String(n).split(' · ')[0].match(/[\p{L}\p{N}]+/gu) || ['?']).slice(0, 2).map(function (x) { return Array.from(x)[0]; }).join('').toUpperCase(); }
@@ -1101,6 +1101,8 @@
         c.redes.forEach(function (x) { redes.appendChild(crear('div', '', [REDES[x.tipo], x.usuario || x.canal].filter(Boolean).join(' · '))); });
         [GENEROS[c.genero] || '', REDES[c.red] || '', c.estado === 'abierto' ? c.etapa : ESTADOS[c.estado], c.asignado ? nombreDe(c.asignado) : 'Sin asignar', hora(c.creado), hora(c.ultimo)].forEach(function (x) { tr.appendChild(crear('td', '', x)); });
       });
+      // Una columna sin ningún dato solo quita espacio a las demás.
+      if (r.length) Array.from(h.children).forEach(function (x, i) { if (Array.from(b.rows).every(function (f) { return !f.cells[i].textContent.trim(); })) { x.hidden = true; Array.from(b.rows).forEach(function (f) { f.cells[i].hidden = true; }); } });
       if (!r.length) b.appendChild(crear('tr')).appendChild(crear('td', 'suave', 'No hay contactos aquí.')).colSpan = 10;
       else if (r.length < todo.n) b.appendChild(crear('tr')).appendChild(crear('td', 'suave', 'Se ven los ' + r.length + ' más recientes. Busca por nombre, teléfono, correo o usuario para ver otros.')).colSpan = 10;
     });

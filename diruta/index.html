@@ -23,7 +23,8 @@
   <section id="solicitudes" class="papel" aria-labelledby="sol-titulo" hidden><div class="linea"><h2 id="sol-titulo"></h2></div><div id="sol-lista"></div></section>
 
   <div id="v-pedidos" hidden>
-    <div class="filtros papel">
+    <div class="buscar"><input class="campo" id="q-texto" type="search" aria-label="Buscar un pedido" placeholder="Buscar cliente, dirección, comercio o número" autocomplete="off"><button type="button" id="ver-filtros" aria-expanded="false" aria-controls="filtros">Filtros</button></div>
+    <div class="filtros papel" id="filtros">
       <label>Desde<input class="campo" id="desde" type="date"></label><label>Hasta<input class="campo" id="hasta" type="date"></label>
       <label>Estado<select id="q-estado"></select></label><label>Repartidor<select id="q-rep"></select></label><label>Horario de entrega<select id="q-hora"><option value="">Todos</option><option value="manana">Mañana (8:00 a 12:00)</option><option value="tarde">Tarde (12:00 a 17:00)</option></select></label>
     </div>

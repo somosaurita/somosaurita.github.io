@@ -1,5 +1,5 @@
-// Las partes de la plataforma de DI RUTA. Las leen el inicio de Somos Aurita y la pantalla de DI RUTA.
-// Al terminar una se le pone 1 y las dos pantallas cambian solas.
+// Las partes de la plataforma de DI RUTA. Al terminar una se le pone 1.
+// Con todas en 1, «Avance» sale del menú de DI RUTA.
 window.DIRUTA = [
   ['Pedidos', 'Crear un envío, ver en qué va y su historial.', 1],
   ['Comercios', 'Cada comercio entra y ve solo lo suyo.', 1],

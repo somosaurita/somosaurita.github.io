@@ -79,11 +79,15 @@
   document.addEventListener('visibilitychange', function () { if (!document.hidden && D) traer(); });
 
   /* ---------- menú y filtros ---------- */
-  Object.keys(VISTAS).forEach(function (v) { var b = el('button', '', VISTAS[v][0]); b.dataset.ver = v; b.onclick = function () { ir(v); }; b.hidden = v === 'crm'; $('menu').append(b); });
+  Object.keys(VISTAS).forEach(function (v) { var b = el('button', '', VISTAS[v][0]); b.dataset.ver = v; b.onclick = function () { ir(v); }; b.hidden = v === 'crm' || (v === 'avance' && (window.DIRUTA || []).every(function (x) { return x[2]; })); $('menu').append(b); });
   function ir(v) { vista = v; document.body.classList.remove('abierta'); pintar(); scrollTo(0, 0); document.querySelector('[data-ver=' + v + ']').scrollIntoView({ inline: 'center', block: 'nearest' }); if (D) traer(); }
   ['desde', 'hasta'].forEach(function (k) { $(k).addEventListener('change', function () { if (k === 'hasta') this.__puesta = !!this.value; elegido = 0; traer(); }); });
+  $('q-texto').addEventListener('input', function () { pintar(); });
+  // En el teléfono los filtros se guardan, para que los pedidos se vean de una vez.
+  $('ver-filtros').onclick = function () { this.setAttribute('aria-expanded', $('filtros').classList.toggle('ver')); };
   ['q-estado', 'q-rep', 'q-hora'].forEach(function (k) { $(k).addEventListener('change', function () { elegido = 0; var l = vistos(); if (l[0] && !chica()) elegido = l[0].id; detalle = null; pintar(); traerDetalle().catch(function (e) { avisar(e.message); }); }); });
-  function vistos() { var e = $('q-estado').value, r = $('q-rep').value, h = $('q-hora').value; return D.pedidos.filter(function (p) { return (!e || R.estado(p) === e) && (!r || String(p.repartidor || 'no') === r) && (!h || p.para_horario === h); }); }
+  function vistos() { var t = plano($('q-texto').value.trim()), e = $('q-estado').value, r = $('q-rep').value, h = $('q-hora').value; return D.pedidos.filter(function (p) { return (!e || R.estado(p) === e) && (!r || String(p.repartidor || 'no') === r) && (!h || p.para_horario === h) && (!t || plano([p.id, p.para, p.telefono, p.para_dir, p.comercio, p.de_dir].join(' ')).indexOf(t) >= 0); }).sort(function (a, b) { return abiertoP(b) - abiertoP(a); }); }
+  function plano(t) { return String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
   function rep(id) { return D.repartidores.filter(function (r) { return r.id === id; })[0]; }
   function abiertoP(p) { return p.estado !== 'entregado' && p.estado !== 'cancelado'; }
   function fecha(t) { return new Date(t).toLocaleString('es-VE', { day: '2-digit', month: '2-digit', year: '2-digit', hour: 'numeric', minute: '2-digit', timeZone: 'America/Caracas' }); }
@@ -142,18 +146,22 @@
   function pintarPedidos() {
     cambiar($('q-estado'), 'x', function () { return [new Option('Todos', '')].concat(Object.keys(NOMBRE).map(function (k) { return new Option(NOMBRE[k], k); })); });
     cambiar($('q-rep'), JSON.stringify(D.repartidores.map(function (r) { return [r.id, r.nombre]; })), function () { var v = $('q-rep').value; return [new Option('Todos', ''), new Option('Sin asignar', 'no', false, v === 'no')].concat(D.repartidores.map(function (r) { return new Option(r.nombre, r.id, false, v === String(r.id)); })); });
-    var l = vistos();
+    var l = vistos(), puestos = ['q-estado', 'q-rep', 'q-hora'].filter(function (k) { return $(k).value; }).length;
+    $('ver-filtros').textContent = puestos ? 'Filtros (' + puestos + ')' : 'Filtros';
     $('cuantos').textContent = l.length === 1 ? '1 pedido' : l.length + ' pedidos';
     cambiar($('lista'), JSON.stringify([l, elegido]), function () {
-      if (!l.length) return D.pedidos.length ? vacio('No hay pedidos con estos filtros', 'Cambia la fecha, el estado o el repartidor.') : vacio('Todavía no hay pedidos', TIENDA ? 'Crea el primero y DI RUTA le asigna un repartidor.' : 'Crea el primero y asígnaselo a un repartidor para verlo en el mapa.', boton('+ Crear pedido', 'pri', async function () { abrirPedido(); }));
-      return l.map(function (p) {
+      if (!l.length) return D.pedidos.length ? vacio('No hay pedidos así', 'Cambia lo que buscas, la fecha o los filtros.') : vacio('Todavía no hay pedidos', TIENDA ? 'Crea el primero y DI RUTA le asigna un repartidor.' : 'Crea el primero y asígnaselo a un repartidor para verlo en el mapa.', boton('+ Crear pedido', 'pri', async function () { abrirPedido(); }));
+      // Primero lo que está en curso; lo entregado y lo cancelado, debajo.
+      var cortes = l.some(abiertoP) && !l.every(abiertoP), antes;
+      return [].concat.apply([], l.map(function (p) {
         var b = el('button', 'fila'), r = rep(p.repartidor), e = R.estado(p);
         function dir(i, t) { var s = el('span', 'd'); s.append(R.icono(i), t); return s; }
         b.append(el('b', '', p.para), el('span', 'e ' + e, NOMBRE[e]), dir('tienda', TIENDA ? 'Recoger en ' + p.de_dir : p.comercio), el('span', 'r', p.precio != null ? R.dinero(p.precio) : ''), dir('sitio', p.para_dir), el('span', 'r suave', r ? r.nombre : ''));
         b.setAttribute('aria-current', p.id === elegido);
         b.onclick = function () { elegido = p.id; detalle = null; document.body.classList.add('abierta'); pintar(); $('ficha').scrollTop = 0; traerDetalle().catch(function (x) { avisar(x.message); }); };
-        return b;
-      });
+        var a = abiertoP(p), corte = cortes && a !== antes; antes = a;
+        return corte ? [el('p', 'grupo', a ? 'En curso' : 'Terminados'), b] : [b];
+      }));
     });
     pintarFicha();
   }
@@ -327,7 +335,7 @@
     ['comercio', 'de_dir', 'de_nota', 'de_contacto', 'de_tel', 'de_horario', 'para', 'telefono', 'para_dir', 'nota', 'para_horario'].forEach(function (k) { c[k] = e[k].value; });
     if (editando) c.id = editando.id;
     var r = await pedir('pedido', c); $('d-pedido').close(); elegido = r.id; detalle = null;
-    if (!editando) { ['q-estado', 'q-rep', 'q-hora'].forEach(function (k) { $(k).value = ''; }); $('desde').value = ''; $('hasta').__puesta = false; }
+    if (!editando) { ['q-texto', 'q-estado', 'q-rep', 'q-hora'].forEach(function (k) { $(k).value = ''; }); $('desde').value = ''; $('hasta').__puesta = false; }
     avisar(editando ? 'Pedido corregido.' : TIENDA ? 'Solicitud enviada. DI RUTA elige el delivery y aquí ves quién va.' : 'Pedido creado. Ahora elige el repartidor.');
     if (chica()) document.body.classList.add('abierta');
     await traer();
@@ -480,7 +488,7 @@
   var crm = TIENDA ? null : window.DiRutaCRM({
     $: $, pedir: pedir, bajar: api.bajar, boton: boton, con: con, cambiar: cambiar, avisar: avisar, seguro: seguro, vacio: vacio, junto: junto, chica: chica, alGuardar: alGuardar, NOMBRE: NOMBRE,
     abrirPedido: function (x) { abrirPedido(null, x); }, abrirCom: abrirCom,
-    verPedido: function (p) { var d = new Date(p.creado - 4 * 3600000).toISOString().slice(0, 10); if (d < $('desde').value) $('desde').value = d; ['q-estado', 'q-rep', 'q-hora'].forEach(function (k) { $(k).value = ''; }); elegido = p.id; detalle = null; ir('pedidos'); document.body.classList.add('abierta'); }
+    verPedido: function (p) { var d = new Date(p.creado - 4 * 3600000).toISOString().slice(0, 10); if (d < $('desde').value) $('desde').value = d; ['q-texto', 'q-estado', 'q-rep', 'q-hora'].forEach(function (k) { $(k).value = ''; }); elegido = p.id; detalle = null; ir('pedidos'); document.body.classList.add('abierta'); }
   });
 
   /* ---------- cobros ---------- */

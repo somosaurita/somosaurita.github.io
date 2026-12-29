@@ -40,6 +40,7 @@ window.Ceniza = (function () {
     '#logistica .cz-ped{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}' +
     '#logistica .cz-ped>.cz-cli{order:-1;margin:0;opacity:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600;color:' + TINTA + '}' +
     '#logistica .cz-ped>b{font-size:13px!important;font-weight:400!important;color:' + SUAVE + '}' +
+    '#logistica .cz-ped>b[data-edad]::after{content:" · hace " attr(data-edad)}#logistica .cz-ped>b[data-viejo]::after{font-weight:600;color:#9c4a26}' +
     '#logistica .cz-ped>:is(.lgch,small:not(.cz-cli)){display:none!important}' +
     '#logistica .lgm{flex:none;font-size:14px!important;font-weight:600!important;font-variant-numeric:tabular-nums;text-align:right}' +
     '#logistica .lgm[data-estado]::after{content:attr(data-estado);display:block;margin-top:3px;padding:2px 9px;border-radius:99px;background:#f0e8da;color:#3a342d;font-size:12px;font-weight:600;letter-spacing:0}#logistica .lgm[data-fuerte]::after{background:#f3cdb4;color:' + TINTA + '}#logistica .cz-sale .lgm::after{background:#fffdf9}' +
@@ -125,7 +126,7 @@ window.Ceniza = (function () {
     // Dos productos con el mismo nombre se distinguen por su código.
     '#catalogo [data-cod]::after{content:" · Cód. " attr(data-cod)}' +
     // Las barras de avance, del mismo durazno que el resto y sin degradado.
-    '#mimes .barra i,.mc-bar>i{background:'+DURAZNO+'!important}' +
+    '#mimes .barra i,.mc-bar>i{background:'+DURAZNO+'!important}.gb-ba{background:#ece4d7!important}.gb-ba>i{background:#d98f68!important}' +
     '@media(max-width:760px){' +
     // En el teléfono el menú de abajo solo dice el grupo («Ventas»): el título de la sección se ve.
     ':is(#facturas,#fichas,#catalogo,#tareas,#saldos,#cartera,#biblio,#escrutinio,#mimes,#coach)>.in>h2{position:static!important;width:auto!important;height:auto!important;margin:4px 4px 12px!important;overflow:visible!important;clip-path:none;white-space:normal;font-size:22px!important}' +
@@ -442,6 +443,7 @@ window.Ceniza = (function () {
   function logistica(d) {
     var l = d.getElementById('logistica'), q = d.__czBusca;
     if (!l) return;
+    var elegido = l.querySelector('.lgtab [data-lg=fil].on,.lgtab [data-lg=fil][aria-pressed=true]'), enPaso = elegido ? ['rec', 'dsp', 'emp', 'desp'].indexOf(elegido.dataset.k) : -1;
     l.querySelectorAll('article .lgh>div:not(.cz-ped)').forEach(function (x) {
       var ss = x.querySelectorAll(':scope>small');
       if (ss.length < 2) return;
@@ -450,9 +452,16 @@ window.Ceniza = (function () {
       // Estado corto a la derecha: el último que pone el panel, sin contar la nota.
       var chips = Array.prototype.map.call(x.querySelectorAll(':scope>.lgch'), function (c) { return sinDibujo(c.textContent); });
       var estados = chips.filter(function (t) { return !/^EBC/i.test(t); }), m = x.parentElement.querySelector('.lgm'), e = estados[estados.length - 1] || '';
+      // «Terminado», «Despachos» y «Facturado» son palabras de POS Gold: con un paso elegido se dice el de aquí, y el pedido abierto marca en qué va.
+      if (enPaso >= 0) e = PASOS[enPaso];
       x.__cz = { chips: chips, estado: e };
+      // Cuántos días lleva, a la vista sin abrirlo.
+      var edad = /hace (\d+) d\b/.exec(ss[1].textContent), num = x.querySelector(':scope>b');
+      if (num && edad && num.dataset.edad !== edad[1] + ' d') { num.dataset.edad = edad[1] + ' d'; if (+edad[1] > 3) num.dataset.viejo = ''; }
       if (m && e) { m.dataset.estado = e; if (/empacar|despacho$|recibir|problema/i.test(e)) m.dataset.fuerte = ''; }
     });
+    var poco = l.querySelector('.lgk button:last-child small');
+    if (poco && /en LY$/.test(poco.textContent)) poco.textContent = 'Poco stock en La Yaguara';
     var filtros = l.querySelector('.lgtab [data-lg=fil]'), avisar = l.querySelector('p.lgsub a[data-lg=av]'), sub = l.querySelector('p.lgsub');
     if (avisar && sub && avisar.parentElement !== sub) { var viejo = avisar.parentElement; sub.append(' · ', avisar); viejo.remove(); }
     if (!q) {

@@ -39,7 +39,7 @@
   /* Entrada: el formulario en un bloque blanco y las dos marcas al lado, con la foto limpia. */
   .acceso{flex:1;min-height:0;display:grid;grid-template-columns:minmax(360px,5fr) 7fr;gap:12px;padding:14px;overflow:auto}
   .acceso form{display:flex;flex-direction:column;justify-content:center;padding:32px max(28px,calc(50% - 180px));border-radius:22px;background:#fffdf9}
-  .acceso .sub{margin:8px 0 28px;color:#57514a}
+  .acceso .sub{margin:8px 0 28px;color:#57514a}.acceso .ayuda{margin:18px 0 0;color:#57514a;font-size:14px;text-align:center}
   .volver{align-self:center;min-height:44px;margin-top:8px;padding:0 18px;border:0;background:none;color:var(--noche);font-size:15px;font-weight:600;cursor:pointer}
   .volver:hover{text-decoration:underline;text-underline-offset:4px}
   .fotos{display:grid;grid-auto-rows:minmax(0,1fr);gap:12px;min-height:0}
@@ -230,6 +230,7 @@
     <div class="clave"><input id="p" type="password" autocomplete="current-password" autocapitalize="none" required><button type="button" aria-controls="p" aria-label="Ver la clave">Ver</button></div>
     <p id="e" class="error" role="alert"></p>
     <button id="b" class="boton">Entrar</button>
+    <p class="ayuda">¿No puedes entrar? Avísale a Juan Pablo o a Miller.</p>
   </form>
   <div id="portada" class="fotos" aria-hidden="true"></div>
 </section>
@@ -267,7 +268,6 @@
 </div>
 
 <script src="tema.js"></script>
-<script src="diruta/partes.js"></script>
 <script src="conciliacion/acceso.js?v=2112"></script>
 <script src="rutas/acceso.js?v=2112"></script>
 <script src="crm/acceso.js"></script>
@@ -365,16 +365,21 @@
     }).then(function (l) { return l.filter(function (p) { return (p.marcas.length || (Conc.es(p.u) && Conc.deCasa(localStorage.getItem(YO) || ''))) && p.u !== limpio(localStorage.getItem(YO) || ''); }); });
   }
   // Las tiendas y los deliverys de DI RUTA no tienen usuario aquí: su lista la da el servidor de DI RUTA, y solo a Juan Pablo y a Miller.
-  function genteDiruta(otra) {
+  function genteDiruta() {
     if (!Conc.deCasa(localStorage.getItem(YO) || '')) return Promise.resolve([]);
+    return leerDiruta('gente').then(function (l) { return l.gente.map(function (p) { return { u: 'diruta:' + p.id, n: p.nombre, marcas: [], dr: { id: p.id, tienda: p.rol === 'comercio' } }; }); })
+      .catch(function (e) { console.warn('Gente de DI RUTA', e); return []; });
+  }
+  // Una lectura al servidor de DI RUTA, con la sesión de la casa. Nunca cambia nada.
+  function leerDiruta(ruta, otra) {
     var K = 'aurita_diruta_llave';
     return fetch('diruta/config.json').then(function (r) { return r.json(); }).then(function (c) {
       function pedir(ruta, cuerpo) { return fetch(c.servidor + '/api/' + ruta, { method: cuerpo ? 'POST' : 'GET', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + (localStorage.getItem(K) || '') }, body: cuerpo && JSON.stringify(cuerpo) }); }
-      return pedir('gente').then(function (r) {
-        if (r.status === 401 && !otra) return (Conc.abierta() ? Promise.resolve() : Conc.sola()).then(function () { return pedir('entrar', { conciliacion: localStorage.getItem(Conc.LLAVE) || '' }); }).then(function (e) { return e.ok ? e.json().then(function (x) { localStorage.setItem(K, x.llave); return genteDiruta(true); }) : []; });
-        return r.ok ? r.json().then(function (l) { return l.gente.map(function (p) { return { u: 'diruta:' + p.id, n: p.nombre, marcas: [], dr: { id: p.id, tienda: p.rol === 'comercio' } }; }); }) : [];
+      return pedir(ruta).then(function (r) {
+        if (r.status === 401 && !otra) return (Conc.abierta() ? Promise.resolve() : Conc.sola()).then(function () { return pedir('entrar', { conciliacion: localStorage.getItem(Conc.LLAVE) || '' }); }).then(function (e) { return e.ok ? e.json().then(function (x) { localStorage.setItem(K, x.llave); return leerDiruta(ruta, true); }) : Promise.reject(new Error('sin sesión')); });
+        return r.ok ? r.json() : Promise.reject(new Error('DI RUTA ' + r.status));
       });
-    }).catch(function (e) { console.warn('Gente de DI RUTA', e); return []; });
+    });
   }
   function pintarViendo() {
     $('viendo').hidden = !como;
@@ -834,37 +839,25 @@
     }
     return n;
   }
-  // Todavía no tiene cifras propias: muestra cuánto va construido.
-  function fichaDiruta() {
-    var n = nodo('section', 'negocio diruta'), f = nodo('button', 'ficha'), P = window.DIRUTA || [], ya = P.filter(function (x) { return x[2]; }).length;
+  // Los pedidos de verdad: los de prueba no cuentan, igual que en Informes.
+  function fichaDiruta(v) {
+    var n = nodo('section', 'negocio diruta'), f = nodo('button', 'ficha'), falla = v === false;
     n.setAttribute('aria-label', 'DI RUTA');
     f.type = 'button';
     f.innerHTML = '<span class="vista camino"><img src="diruta/logo.svg" alt="" width="1456" height="264"></span><span class="texto"><b>DI RUTA</b><span>Entrar' + trazo('M5 12h14M13 6l6 6-6 6') + '</span></span>';
     f.addEventListener('click', abrirDiruta);
-    var c = cifra([ya === P.length ? 'Plataforma' : 'En construcción', ya + ' de ' + P.length, 'partes listas'], 'mes'), linea = nodo('div', 'linea'), riel = nodo('div', 'riel'), i = nodo('i');
-    linea.append(c.children[1], c.children[2]);
-    i.style.width = (P.length ? ya / P.length * 100 : 0) + '%';
-    riel.appendChild(i);
-    c.append(linea, riel);
-    n.append(f, c);
-    var p = nodo('div', 'pendiente');
-    p.appendChild(nodo('h3', '', 'Lo que sigue'));
-    P.filter(function (x) { return !x[2]; }).slice(0, 4).forEach(function (x) {
-      var b = nodo('button');
-      b.type = 'button';
-      b.append(nodo('span', '', x[0]));
-      b.addEventListener('click', abrirDiruta);
-      p.appendChild(b);
-    });
-    if (p.children.length > 1) n.appendChild(p);
+    function n0(k) { return falla ? '—' : v ? String(v[k]) : ''; }
+    n.append(f, cifra(['Pedidos de hoy', n0('hoy'), falla ? 'No se pudo leer' : v ? (v.entregados === 1 ? '1 entregado' : v.entregados + ' entregados') : '']),
+      cifra(['Sin delivery', n0('esperan'), v && v.esperan ? 'Falta elegir quién va' : '']), cifra(['En camino ahora', n0('calle'), v ? 'Asignados o en la calle' : ''], 'mes'));
     return n;
   }
   function pintarGeneral() {
     var g = $('marco-general'), pendientes = faltan();
     if (!g) return;
     pintarToca(g);
-    var dr = g.querySelector('.diruta');
-    if (veDiruta() && !dr) g.appendChild(fichaDiruta()); else if (dr && !veDiruta()) dr.remove();
+    var dr = g.querySelector('.diruta'), vd = toca.falla.diruta ? false : toca.n.diruta, fd = JSON.stringify(vd === undefined ? null : vd);
+    if (!veDiruta()) { if (dr) dr.remove(); }
+    else if (!dr || dr.__firma !== fd) { var nd = fichaDiruta(vd); nd.__firma = fd; if (dr) dr.replaceWith(nd); else g.appendChild(nd); }
     IDS.forEach(function (id) {
       var ya = g.querySelector('[data-id=' + id + ']');
       if (!tiene(id) && pendientes.indexOf(id) < 0) { if (ya) ya.remove(); return; }
@@ -893,6 +886,13 @@
       if (!va) { mio.listo[k] = true; delete mio.n[k]; delete mio.falla[k]; return; }
       abrir().then(contar).then(function (n) { if (n !== undefined) mio.n[k] = n; mio.falla[k] = false; }, function () { mio.falla[k] = true; }).then(function () { mio.listo[k] = true; });
     }
+    una('diruta', veDiruta() && !(como && como.dr), function () { return Promise.resolve(); }, function () {
+      return leerDiruta('datos').then(function (d) {
+        var l = d.pedidos.filter(function (p) { return !/prueba/i.test(p.comercio); }), cuenta = function (f) { return l.filter(f).length; };
+        return { hoy: cuenta(function (p) { return p.dia === d.hoy; }), entregados: cuenta(function (p) { return p.dia === d.hoy && p.estado === 'entregado'; }),
+          esperan: cuenta(function (p) { return p.estado === 'sin_asignar'; }), calle: cuenta(function (p) { return /^(asignado|por_recoger|en_camino)$/.test(p.estado); }) };
+      });
+    });
     una('conc', puedeConc(), function () { return Conc.abierta() || !casa ? Promise.resolve() : Conc.sola(); }, function () {
       return Conc.pedir('datos?mes=' + hoyCaracas().slice(0, 7) + (mio.v ? '&v=' + mio.v : '')).then(function (r) {
         mio.v = r.v;
@@ -922,12 +922,13 @@
       var n = logistica(id);
       if (n !== null) pon('log', n, 'Pedido por despachar', 'Pedidos por despachar', 'Logística de ' + MARCAS[id].corto, 'Ver pedidos', 'camion', function () { abrirEn(id, '#/logistica'); });
     });
+    if (veDiruta() && toca.n.diruta) pon('ruta', toca.n.diruta.esperan, 'Pedido sin delivery', 'Pedidos sin delivery', 'DI RUTA', 'Elegir quién va', 'camion', abrirDiruta);
     if (puedeConc()) pon('conc', toca.n.conc, 'Pago sin dueño', 'Pagos sin dueño', 'Conciliación', 'Buscar dueño', 'recibo', function () { abrirConc('pendiente'); });
     if (toca.falla.conc) faltan2.push('Conciliación');
     var tarde = Date.now() - toca.desde > 12000;
     if (hayCrm && !porCrm && tarde) faltan2.push('CRM');
     // Sale completa de una vez, para que las filas no salten mientras cargan.
-    if (!toca.visto) toca.visto = tarde || (toca.listo.conc && (!hayCrm || !!porCrm) && IDS.filter(tiene).every(function (id) { return panelListo(id) && leer(id); }));
+    if (!toca.visto) toca.visto = tarde || (toca.listo.conc && toca.listo.diruta && (!hayCrm || !!porCrm) && IDS.filter(tiene).every(function (id) { return panelListo(id) && leer(id); }));
     var ya = g.querySelector('.toca'), firma = toca.visto ? JSON.stringify([filas.map(function (f) { return f.slice(0, 3); }), faltan2]) : 'espera';
     if (!usa) { if (ya) ya.remove(); return; }
     if (ya && ya.__firma === firma) return;
@@ -1144,12 +1145,15 @@
     if (con.length === 1 && !faltan().length) abrirPanel(con[0]); else abrirGeneral();
   }
 
+  var ULTIMO = 'hub_ultimo';
   function inicio(mensaje) {
     $('e').textContent = mensaje || '';
     if (IDS.some(tiene) || Conc.abierta() || como) return dentro();
     if (!$('portada').children.length) IDS.forEach(function (id) { $('portada').appendChild(pieza(id)); });
     ver('entrar');
-    $('u').focus();
+    // El usuario queda escrito de la última vez; la clave, nunca.
+    if (!$('u').value) $('u').value = localStorage.getItem(ULTIMO) || '';
+    $($('u').value ? 'p' : 'u').focus();
   }
 
   function repintar() {
@@ -1193,7 +1197,8 @@
   if (IDS.some(tiene)) { hayCrm = !como && !!localStorage.getItem(TOCA); preguntarCrm(); }
   Conc.servidor.then(function (s) { if (s) { hayConc = true; repintar(); } });
 
-  function aviso(x) { return x === 'red' ? 'No se pudo cargar. Revisa tu conexión.' : 'Usuario o clave incorrectos.'; }
+  // Solo se culpa a la clave cuando de verdad fue la clave.
+  function aviso(x) { return x === 'cred' ? 'Usuario o clave incorrectos.' : x === 'red' || !navigator.onLine ? 'No se pudo cargar. Revisa tu conexión.' : 'Algo falló de nuestro lado. Intenta otra vez.'; }
 
   $('f').addEventListener('submit', function (ev) {
     ev.preventDefault();
@@ -1209,11 +1214,12 @@
     }).then(function (r) {
       if (r.indexOf('si') < 0 && !Conc.abierta()) throw 'cred';
       localStorage.setItem(YO, u);
+      localStorage.setItem(ULTIMO, u);
       localStorage.setItem(FALTAN, IDS.filter(function (id, i) { return r[i] === 'clave'; }).join(','));
       $('p').value = '';
       dentro();
       preguntarCrm();
-    }).catch(function (x) { $('e').textContent = aviso(x); })
+    }).catch(function (x) { $('e').textContent = aviso(x); if (x === 'cred') { $('p').select(); $('p').focus(); } else if (window.console) console.warn('Entrar', x); })
       .then(function () { b.disabled = false; b.textContent = 'Entrar'; });
   });
 
@@ -1221,6 +1227,7 @@
     var i = b.previousElementSibling;
     function ver(si) { i.type = si ? 'text' : 'password'; b.textContent = si ? 'Ocultar' : 'Ver'; b.setAttribute('aria-label', si ? 'Ocultar la clave' : 'Ver la clave'); }
     b.addEventListener('click', function () { ver(i.type === 'password'); i.focus(); });
+    i.addEventListener('keyup', function (ev) { var m = ev.getModifierState && ev.getModifierState('CapsLock'), e = i.form.querySelector('.error'), t = 'Tienes las mayúsculas puestas.'; if (m && !e.textContent) e.textContent = t; else if (!m && e.textContent === t) e.textContent = ''; });
     // Al enviar vuelve a taparse, para que el navegador la reconozca como clave.
     i.form.addEventListener('submit', function () { ver(false); }, true);
   });
