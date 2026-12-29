@@ -115,6 +115,13 @@ window.Ceniza = (function () {
     '#ichips button{min-height:44px;border:0!important;border-radius:14px!important;background:#fffdf9!important;color:' + TINTA + '!important}#ichips button[aria-pressed=true]{background:' + TINTA + '!important;color:#fff!important}#iq{border:0!important;border-radius:14px!important;background:#fffdf9!important}' +
     '#inventario .hx-foto{border:0!important;border-radius:14px!important;background:#f0e8da!important}' +
     '#fxlist .sx-act{gap:4px 14px!important}#fxlist .sx-act>*{white-space:nowrap}' +
+    // La gráfica de «Analizar la cartera» usa los mismos colores por antigüedad que la barra de arriba; en grises no se distinguían.
+    '.gbAg [fill="#1b64be"]{fill:#f3cdb4}.gbAg [fill="#338ced"]{fill:#d98f68}.gbAg [fill="#6aabf1"]{fill:#9c5a38}.gbAg [fill="#6b6b72"]{fill:#cfc4b2}'+'.gbAg [fill="#b6d5f8"]{fill:' + TINTA + '}' +
+    '.gbLg [data-tramo="0"]{background:#f3cdb4!important}.gbLg [data-tramo="1"]{background:#d98f68!important}.gbLg [data-tramo="2"]{background:#9c5a38!important}.gbLg [data-tramo="3"]{background:#1c1a18!important}.gbLg [data-tramo="4"]{background:#cfc4b2!important}' +
+    // Su tabla se deslizaba mal en el celular: los títulos salían apilados.
+    '#cartera .gbAt{overflow-x:auto!important}#cartera .gbAt table{display:table!important;width:max-content!important;min-width:100%!important}#cartera .gbAt tbody{display:table-row-group!important}#cartera .gbAt tr{display:table-row!important}#cartera .gbAt :is(th,td){display:table-cell!important;width:auto!important;padding:10px 0 10px 18px!important;white-space:nowrap!important;text-align:right!important;border:0!important;border-bottom:1px solid #ece4d7!important}#cartera .gbAt :is(th,td)::before{content:none!important}#cartera .gbAt :is(th,td):first-child{position:sticky;left:0;padding-left:0!important;background:#fffdf9!important;text-align:left!important}' +
+    // Avisos del día: tarjeta lisa y una flecha que dice que se tocan.
+    '#home .hm{border:0!important;border-radius:20px!important;background:#fffdf9!important}#home .hm .ha-i{align-items:center!important;border:0!important;border-radius:14px!important;background:#f7f0e4!important}#home .hm .ha-i>div{flex:1}#home .hm .ha-i::after{content:"→";flex:none;margin-left:12px;font-size:18px;font-weight:600}' +
     // Dos productos con el mismo nombre se distinguen por su código.
     '#catalogo [data-cod]::after{content:" · Cód. " attr(data-cod)}' +
     // Las barras de avance, del mismo durazno que el resto y sin degradado.
@@ -139,7 +146,7 @@ window.Ceniza = (function () {
     '#hxfab{display:block!important;position:fixed!important;left:-300px!important;top:0!important;right:auto!important;bottom:auto!important;width:66px!important;height:66px!important;transform:none!important;opacity:0!important;pointer-events:none!important}' +
     'body.sx{padding:0!important}' +
     'section.band{padding:2px 14px 48px!important}section.band>.in{max-width:none!important;width:auto!important}' +
-    'section.band:not(#gangabeast) svg,.cz-dib{filter:grayscale(1)}' +
+    'section.band:not(#gangabeast) :not(.gbAg)>svg,.cz-dib{filter:grayscale(1)}' +
     // Los anillos de la meta, en durazno.
     'svg:has(>:is(#hring,#mring)){filter:none!important}svg>:is(#hring,#mring){stroke:' + DURAZNO + '!important}svg>.f:has(~:is(#hring,#mring)){stroke:#ece4d7!important}' +
     // Una sola letra y títulos tranquilos.
@@ -561,6 +568,15 @@ window.Ceniza = (function () {
       p.after(c);
     });
   }
+  function leyenda(d) {
+    var C = ['1 a 30 días', '31 a 60 días', '61 a 90 días', 'Más de 90 días', 'Sin tramo'];
+    d.querySelectorAll('#cartera .gbLg span').forEach(function (s) {
+      var i = s.querySelector('i'), c = C.indexOf(s.textContent.trim());
+      if (i && c >= 0 && i.dataset.tramo !== String(c)) { i.dataset.tramo = c; i.style.removeProperty('background'); }
+    });
+    var p = d.querySelector('#home .hm-h small');
+    if (p && /quítalos/.test(p.textContent)) p.textContent = 'Toca uno para atenderlo. Los que quites vuelven mañana solo si hay algo nuevo.';
+  }
   function inventario(d) {
     var w = d.defaultView, z = d.getElementById('ichips'), q = d.getElementById('iq'), h = d.getElementById('ibtit'), f = d.querySelector('#inventario .hx-foto');
     if (!z || !q) return;
@@ -620,6 +636,7 @@ window.Ceniza = (function () {
     repetidos(d);
     biblioteca(d);
     guiones(d);
+    leyenda(d);
     inventario(d);
     d.querySelectorAll('section.band h2,section.band h3').forEach(function (h) {
       var n = h.firstChild;
