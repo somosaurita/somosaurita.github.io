@@ -79,11 +79,12 @@ function rastro(l, x, antes, idDe) {
   const viejo = l.aplicado && JSON.parse(l.aplicado), fila = (d) => { const f = filaApi(l.documento, d, idDe(d.caja)); return { ...f, caja: idDe(d.caja) ?? d.caja, firmado: signo(f.nat) * f.valor }; };
   if (x.anulado) {
     const vivos = antes.filter((p) => p.valor);
-    return vivos.length && ['Lo anularon en POS Gold', [['valor', vivos.reduce((t, p) => t + p.valor, 0), 0]], vivos.map((p) => [p.caja, -signo(p.nat) * p.valor])];
+    return vivos.length && ['Lo anularon o lo dejaron en cero en POS Gold', [['valor', vivos.reduce((t, p) => t + p.valor, 0), 0]], vivos.map((p) => [p.caja, -signo(p.nat) * p.valor])];
   }
   const f = fila(x);
-  if (!viejo) return !antes.length && x.fecha < hoy(Date.now() - 2 * HORA) && ['Lo hicieron en POS Gold con fecha atrasada', [['fecha', null, f.fecha], ['valor', null, f.valor]], [[f.caja, f.firmado]]];
-  if (viejo.anulado) return ['Lo volvieron a activar en POS Gold', [['valor', 0, f.valor]], [[f.caja, f.firmado]]];
+  // Un documento nuevo sale en blanco, igual que uno anulado, hasta que le ponen monto.
+  if (!viejo || (viejo.anulado && !antes.length)) return !antes.length && x.fecha < hoy(Date.now() - 2 * HORA) && ['Lo hicieron en POS Gold con fecha atrasada', [['fecha', null, f.fecha], ['valor', null, f.valor]], [[f.caja, f.firmado]]];
+  if (viejo.anulado) return ['Volvieron a ponerle monto en POS Gold', [['valor', 0, f.valor]], [[f.caja, f.firmado]]];
   const v = fila(viejo), c = diferencias(Object.fromEntries(MIRAR.map((k) => [k, v[k]])), Object.fromEntries(MIRAR.map((k) => [k, f[k]])));
   if (!c.length) return null;
   const efecto = v.caja !== f.caja ? [[v.caja, -v.firmado], [f.caja, f.firmado]] : v.firmado !== f.firmado ? [[f.caja, f.firmado - v.firmado]] : [];

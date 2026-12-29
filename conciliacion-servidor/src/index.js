@@ -335,7 +335,7 @@ const RUTAS = {
       const doc = `${x.tipo} ${x.numero}`, valor = centavos(x.nat === 'C' ? Math.abs(x.valor) : x.valor), signo = x.nat === 'D' ? 1 : -1;
       exigir(cajas.has(x.caja) && Number.isSafeInteger(x.id) && Object.hasOwn(SENTIDO, x.tipo) && Number.isSafeInteger(x.numero) && /^[DC]$/.test(x.nat) && fechaReal(String(x.fecha)) && entero(valor) && valor >= 0, 400, `No entiendo ${doc}.`);
       const de = (habia.get(doc) || []).filter((y) => y.caja === x.caja);
-      if (!valor && de.length === 1 && de[0].valor) rastro(doc, 'Lo anularon en POS Gold', [['valor', de[0].valor, 0], ...(quien(x.usuario) ? [['creador', null, quien(x.usuario)]] : [])], x.caja, (de[0].nat === 'D' ? -1 : 1) * de[0].valor);
+      if (!valor && de.length === 1 && de[0].valor) rastro(doc, 'Lo anularon o lo dejaron en cero en POS Gold', [['valor', de[0].valor, 0], ...(quien(x.usuario) ? [['creador', null, quien(x.usuario)]] : [])], x.caja, (de[0].nat === 'D' ? -1 : 1) * de[0].valor);
       if (x.tipo === 'TRC' && valor && !de.length) rastro(doc, 'Traslado entre cajas en POS Gold', [['fecha', null, x.fecha], ['valor', null, valor]], x.caja, signo * valor, quien(x.usuario));
       if (x.tipo === 'TRC' && valor) {
         // El saldo en bolívares parte del cierre del 21-dic: un traslado anterior ya está contado ahí.

@@ -53,19 +53,22 @@
     return r;
   };
 
-  /** Quién guardó cada recibo o pago, como [documento, usuario, cuándo]. Cada cambio queda sin número, y enseguida la misma persona vuelve a abrir ese documento. */
+  /** Quién guardó cada recibo o pago, como [documento, usuario, cuándo, 1 si quitó montos o anuló]. Cada cambio queda sin número, y enseguida la misma persona vuelve a abrir ese documento. */
   C.quienes = function (paquete) {
     var doc = {}, falta = {}, r = [];
     (paquete.docs || []).forEach(function (x) { doc[x[0]] = String(x[1]).replace(/\s*-\s*/, ' '); });
     (paquete.registro || []).forEach(function (x) {
-      var m = /^(\d\d)-(\d\d)-(\d{4}) (\d\d:\d\d:\d\d)$/.exec(x[1]), u = /\/(Recibo|Pago)\/(\w+)(?:\D*(\d+)$)?/i.exec(x[3]);
+      var m = /^(\d\d)-(\d\d)-(\d{4}) (\d\d:\d\d:\d\d)$/.exec(x[1]), u = /\/(Recibo|Pago)\/(\w+)(?:\/(\d+)|.*[?&]id=(\d+))?/i.exec(x[3]);
       if (!m || !u || !x[0]) return;
       // El registro de POS Gold está en hora de Colombia.
-      var t = Date.parse(m[3] + '-' + m[2] + '-' + m[1] + 'T' + m[4] + '-05:00'), k = x[0] + '|' + u[1];
-      if (x[2] === 'POST') { falta[k] = t; return; }
-      if (!u[3] || !(/^ReContabilizar/i.test(u[2]) || t - falta[k] <= 3e5)) return;
+      var t = Date.parse(m[3] + '-' + m[2] + '-' + m[1] + 'T' + m[4] + '-05:00'), k = x[0] + '|' + u[1], id = u[3] || u[4], p = falta[k];
+      // Una anulación solo cuenta si trae su número: adivinarlo podría culpar a quien no fue.
+      if (/^Anular/i.test(u[2])) { if (doc[id]) r.push([doc[id], x[0], t, 1]); return; }
+      if (x[2] === 'POST') { falta[k] = { t: t, quita: /^Delete/i.test(u[2]) || p && p.quita ? 1 : 0 }; return; }
+      if (p && t - p.t > 3e5) p = null;
+      if (!id || !(/^ReContabilizar/i.test(u[2]) || p)) return;
       delete falta[k];
-      if (doc[u[3]]) r.push([doc[u[3]], x[0], t]);
+      if (doc[id]) r.push([doc[id], x[0], t, p ? p.quita : 0]);
     });
     return r;
   };
@@ -102,7 +105,7 @@
         };
         var ya = Date.now(), fin = '&fechafinal=' + f(new Date(ya + 864e5)) + h + '&fechainicial=' + desde + h;
         var z = await Promise.all([busca('/Tesoreria/Recibo/', ya - 4 * 864e5, ya + 6e4), busca('/Tesoreria/Pago/', ya - 4 * 864e5, ya + 6e4), saca('/Tesoreria/Recibo/DataIndex?aprobado=null&cajaid=null&recaudo_vendedorid=null&revisado=null&tipodocumentoid=null' + fin), saca('/Tesoreria/Pago/DataIndex?cajaid=null&tipodocumentoid=null' + fin)]);
-        d.registro = z[0].reverse().concat(z[1].reverse()).filter(function (x) { return x.metodo === 'POST' || /GetDetalles|ReContabilizar/i.test(x.url); }).map(function (x) { return [x.usuario, x.Inicio, x.metodo, x.url]; });
+        d.registro = z[0].reverse().concat(z[1].reverse()).filter(function (x) { return x.metodo === 'POST' || /GetDetalles|ReContabilizar|Anular/i.test(x.url); }).map(function (x) { return [x.usuario, x.Inicio, x.metodo, x.url]; });
         d.docs = z[2].concat(z[3]).map(function (x) { return [x.id, x.Documento]; });
       } catch (e) {}
     } catch (e) { d = { error: 1 }; }

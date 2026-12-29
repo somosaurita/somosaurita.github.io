@@ -19,14 +19,14 @@ export async function conocidos(env) {
   const gente = (await env.DB.prepare('SELECT nombre FROM personas').all()).results.map((x) => x.nombre);
   return (s) => { const n = String(s ?? '').trim().slice(0, 80); return n && (gente.find((g) => n.toUpperCase().startsWith(g.toUpperCase())) || n.toLowerCase().replace(/(^|\s)\S/g, (x) => x.toUpperCase())); };
 }
-/** Pone nombre a los cambios de recibos y pagos: quien los guardó entre la lectura anterior y la que notó el cambio. Las anulaciones no: ese registro no las distingue. */
+/** Pone nombre a los cambios de recibos y pagos: quien los guardó entre la lectura anterior y la que notó el cambio. Si quedó en cero, solo cuenta quien quitó montos o lo anuló. */
 export async function quienes(env, filas) {
   exigir(Array.isArray(filas) && filas.length && filas.length <= 500 && filas.every((x) => Array.isArray(x) && /^[A-Z]{2,6} \d+$/.test(x[0]) && typeof x[1] === 'string' && x[1] && Number.isSafeInteger(x[2])), 400, 'No entiendo ese registro.');
   const de = Map.groupBy(filas, (x) => x[0]), nombre = await conocidos(env), pasos = [];
-  const l = (await env.DB.prepare("SELECT id, cuando, clave, cambios, que, desde FROM historial WHERE por='POS Gold' AND que IN ('Lo cambiaron en POS Gold','Lo hicieron en POS Gold con fecha atrasada') AND clave IN (SELECT value FROM json_each(?))").bind(JSON.stringify([...de.keys()])).all()).results;
+  const l = (await env.DB.prepare("SELECT id, cuando, clave, cambios, que, desde FROM historial WHERE por='POS Gold' AND que IN ('Lo cambiaron en POS Gold','Volvieron a ponerle monto en POS Gold','Lo anularon o lo dejaron en cero en POS Gold','Lo hicieron en POS Gold con fecha atrasada') AND clave IN (SELECT value FROM json_each(?))").bind(JSON.stringify([...de.keys()])).all()).results;
   for (const h of l) {
     const antes = h.desde ? h.desde - 180000 : h.cuando - (/atrasada/.test(h.que) ? 72 : 26) * 3600000;
-    const suyos = de.get(h.clave).filter((x) => x[2] >= antes && x[2] <= h.cuando).sort((a, b) => a[2] - b[2]);
+    const suyos = de.get(h.clave).filter((x) => x[2] >= antes && x[2] <= h.cuando && (x[3] === 1 || !/^Lo anularon/.test(h.que))).sort((a, b) => a[2] - b[2]);
     if (suyos.length) pasos.push(env.DB.prepare("UPDATE historial SET por=?, cambios=? WHERE id=? AND por='POS Gold'").bind([...new Set(suyos.map((x) => nombre(x[1])))].join(' y '), JSON.stringify([...JSON.parse(h.cambios), ['guardado', null, suyos.at(-1)[2]]]), h.id));
   }
   if (pasos.length) await env.DB.batch(pasos);
