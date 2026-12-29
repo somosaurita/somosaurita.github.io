@@ -779,6 +779,8 @@ window.Ceniza = (function () {
     rotular();
     function poner() { var v = d.querySelector('#home .sx-home'); if (v && mas.parentElement !== v) v.appendChild(mas); }
 
+    // Los guiones de AURA vienen en su panel; los de Italiana, en guiones-italiana.js.
+    if (marca === 'italiana' && !(w.SX_BIBG || []).length && window.GUIONES_ITALIANA) w.SX_BIBG = window.GUIONES_ITALIANA;
     // Sin guiones, la Biblioteca solo sirve si Instagram contesta: se pregunta una vez para saber si el menú la ofrece.
     if (w.__biblio && !(w.SX_BIBG || []).length) w.setTimeout(function () { w.__biblio(); }, 6000);
     // Si un arreglo falla, el panel se queda como venía.
