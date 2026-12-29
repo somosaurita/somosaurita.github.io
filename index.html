@@ -27,6 +27,11 @@
   .boton:hover{background:#3a342d}
   .boton:active{transform:scale(.98)}
   .boton:disabled{opacity:.6;cursor:default}
+  .clave{position:relative}
+  .clave input{padding-right:84px}
+  .clave button{position:absolute;right:5px;top:5px;min-width:70px;height:44px;padding:0 12px;border:0;border-radius:10px;background:none;color:var(--noche);font-size:14px;font-weight:600;cursor:pointer}
+  .clave button:hover{background:#f6f0e6}
+  #sinred{flex:none;padding:9px 14px;background:var(--noche);color:#fff;font-size:14px;font-weight:600;text-align:center}
   .error{min-height:20px;margin:0 0 10px;color:#1c1a18;font-size:14px;font-weight:600}
 
   ::selection{background:var(--noche);color:#fff}
@@ -210,7 +215,7 @@
     <label for="u">Usuario</label>
     <input id="u" autocomplete="username" autocapitalize="none" spellcheck="false" required>
     <label for="p">Clave</label>
-    <input id="p" type="password" autocomplete="current-password" autocapitalize="none" required>
+    <div class="clave"><input id="p" type="password" autocomplete="current-password" autocapitalize="none" required><button type="button" aria-controls="p" aria-label="Ver la clave">Ver</button></div>
     <p id="e" class="error" role="alert"></p>
     <button id="b" class="boton">Entrar</button>
   </form>
@@ -222,7 +227,7 @@
     <h1 id="t2"></h1>
     <p class="sub">Tu clave de esta marca es distinta. Escríbela esta vez y queda guardada en este dispositivo.</p>
     <label for="p2">Clave</label>
-    <input id="p2" type="password" autocomplete="off" autocapitalize="none" required>
+    <div class="clave"><input id="p2" type="password" autocomplete="off" autocapitalize="none" required><button type="button" aria-controls="p2" aria-label="Ver la clave">Ver</button></div>
     <p id="e2" class="error" role="alert"></p>
     <button id="b2" class="boton">Abrir</button>
     <button id="v2" type="button" class="volver">Volver</button>
@@ -230,6 +235,7 @@
   <div id="portada2" class="fotos" aria-hidden="true"></div>
 </section>
 
+<div id="sinred" role="status" hidden>Sin internet. Lo que ves puede estar viejo y nada se guarda hasta que vuelva.</div>
 <div id="viendo" role="status" hidden><span></span><button type="button">Volver a mi vista</button></div>
 <div id="taller" hidden>
   <nav id="lado" aria-label="Secciones"></nav>
@@ -429,6 +435,8 @@
     localStorage.removeItem(Conc.LLAVE);
     localStorage.removeItem(Rutas.LLAVE);
     $('marcos').textContent = '';
+    document.title = 'Somos Aurita';
+    if (history.state) history.replaceState(null, '');
   }
 
   // ---------- menú, barra y desplegables ----------
@@ -478,7 +486,7 @@
       };
     }).filter(function (x) { return x.clave !== 'cotizar'; });
     // El menú del panel no la trae porque allá sigue apagada.
-    if (ss.length && w.OCULTAR_COT === false && w.document.getElementById('cotizar')) ss.splice(1, 0, { clave: 'cotizar', nombre: 'Cotización', aqui: ruta === 'cotizar', cuenta: '', ir: function () { w.location.hash = '#/cotizar'; } });
+    if (ss.length && w.OCULTAR_COT === false && w.document.getElementById('cotizar')) ss.splice(1, 0, { clave: 'cotizar', nombre: 'Cotización', aqui: ruta === 'cotizar', cuenta: '', ir: function () { saltar(w, '#/cotizar'); } });
     return ss;
   }
 
@@ -505,6 +513,8 @@
     var foco = n.contains(document.activeElement) && document.activeElement.textContent;
     n.classList.toggle('abierto', !angosto);
     n.textContent = '';
+    // Al llegar a una sección (al recargar, con «atrás» o desde un aviso) su grupo queda abierto, para que se lea dónde estás.
+    if (grupoAbierto === null && !angosto && !telefono.matches) GRUPOS.forEach(function (g) { if (ss.some(function (x) { return x.aqui && g[1].indexOf(x.clave) >= 0; })) grupoAbierto = g[0]; });
     var usadas = Object.keys(SUELTAS).concat(GRUPOS[0][1], GRUPOS[1][1], GRUPOS[2][1]);
     function ir(x) { return function () { if (telefono.matches) grupoAbierto = ''; x.ir(); pintarLado(); }; }
     function poner(x, dibujo) { return fila(x.nombre, ir(x), { aqui: x.aqui, cuenta: x.cuenta, dibujo: dibujo }); }
@@ -547,6 +557,7 @@
     filas.forEach(function (f) { h.appendChild(fila(f[0], function () { cerrarHojas(); f[1](); }, f[2])); });
     b.after(h);
     b.setAttribute('aria-expanded', 'true');
+    if (b.matches(':focus-visible')) h.querySelector('button').focus();
   }
 
   function lugares() {
@@ -651,13 +662,60 @@
     if (!ev.target.closest('.desp')) cerrarHojas();
     if (telefono.matches && grupoAbierto && !$('lado').contains(ev.target)) { grupoAbierto = ''; pintarLado(); }
   });
-  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') cerrarHojas(); });
+  document.addEventListener('keydown', function (ev) {
+    var h = document.querySelector('.hoja');
+    if (!h) return;
+    if (ev.key === 'Escape') { h.previousElementSibling.focus(); cerrarHojas(); }
+    if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return;
+    var l = Array.prototype.slice.call(h.querySelectorAll('button')), i = l.indexOf(document.activeElement);
+    ev.preventDefault();
+    l[(i + (ev.key === 'ArrowDown' ? 1 : i < 0 ? 0 : -1) + l.length) % l.length].focus();
+  });
   // Tocar dentro de un panel no llega a esta página, pero sí le quita el foco.
   window.addEventListener('blur', function () { cerrarHojas(); if (telefono.matches && grupoAbierto) { grupoAbierto = ''; pintarLado(); } });
+
+  // ---------- botón «atrás» ----------
+  // Un solo historial para toda la plataforma: cada pantalla y cada sección es un paso. Los paneles ya no anotan los suyos (armar.js, sinHistorial).
+  var porPoner = null; // sección que falta abrir porque el panel todavía está cargando
+  // Con la dirección completa: un «#/…» suelto se calcularía desde esta página y cargaría el hub dentro del panel.
+  function saltar(w, sec) { w.location.replace(w.location.href.split('#')[0] + sec); }
+  function seccionDe(id) { var w = panel(id); return w ? w.location.hash.replace(/^#\/?$/, '') : ''; }
+  function panelListo(id) { var w = panel(id); return !!(w && w.document.getElementById('sxnav')); }
+  function anotar() {
+    if (porPoner) {
+      if (porPoner.lugar !== actual || Date.now() > porPoner.hasta) porPoner = null;
+      else if (!panelListo(actual)) return;
+      else { saltar(panel(actual), porPoner.sec || '#/'); porPoner = null; return; }
+    }
+    if (MARCAS[actual] && !panelListo(actual)) return;
+    var s = history.state, sec = seccionDe(actual);
+    if (s && s.lugar === actual && s.sec === sec) return;
+    // Al cargar la página, o si solo se completó la sección («inventario» → «inventario/todo»), no es un paso nuevo.
+    var mismo = !s || !s.lugar || (s.lugar === actual && s.sec && sec.indexOf(s.sec + '/') === 0);
+    history[mismo ? 'replaceState' : 'pushState']({ lugar: actual, sec: sec }, '');
+  }
+  window.addEventListener('popstate', function (ev) {
+    var s = ev.state;
+    cerrarHojas();
+    if (!s || !s.lugar || $('taller').hidden) return;
+    var l = lugares().filter(function (x) { return x[3] === s.lugar; })[0];
+    // Ya no tiene esa pantalla (por ejemplo, viendo como otra persona): se queda donde está.
+    if (!l) return history.replaceState({ lugar: actual, sec: seccionDe(actual) }, '');
+    porPoner = MARCAS[s.lugar] ? { lugar: s.lugar, sec: s.sec, hasta: Date.now() + 15000 } : null;
+    if (s.lugar !== actual) l[1]();
+    anotar();
+    rotular();
+  });
+
+  function red() { $('sinred').hidden = navigator.onLine !== false; }
+  window.addEventListener('online', red);
+  window.addEventListener('offline', red);
+  red();
 
   function poner(el, prop, valor) { if (el[prop] !== valor) el[prop] = valor; }
   function rotular() {
     if ($('taller').hidden) return;
+    anotar();
     pintarLado();
     pintarAtajos();
     if (actual === 'general') pintarGeneral();
@@ -678,6 +736,7 @@
     u.innerHTML = '<span class="cara"></span><span></span>' + FL;
     u.firstChild.textContent = yo.charAt(0);
     u.children[1].textContent = yo;
+    document.title = (id === 'general' ? '' : b.firstChild.textContent + ' · ') + 'Somos Aurita';
     rotular();
   }
 
@@ -752,8 +811,8 @@
       datos.pendientes.forEach(function (x) {
         var b = nodo('button');
         b.type = 'button';
-        b.append(nodo('span', '', x[0]), nodo('b', '', x[1]));
-        b.addEventListener('click', function () { abrirPanel(id); var w = panel(id); if (w && /^#/.test(x[2] || '')) w.location.hash = x[2]; });
+        b.append(nodo('span', '', x[0].replace(/^[^\p{L}\d]+/u, '')), nodo('b', '', x[1]));
+        b.addEventListener('click', function () { abrirPanel(id); var w = panel(id); if (w && /^#/.test(x[2] || '')) saltar(w, x[2]); });
         p.appendChild(b);
       });
       n.appendChild(p);
@@ -977,7 +1036,11 @@
     var aviso = /^\?crm(?:=(aura|italiana)\.(\d+))?$/.exec(location.search), ruta = location.search === '?diruta', antes = aviso ? 'crm' : ruta ? 'diruta' : sessionStorage.getItem(AQUI);
     if (aviso || ruta) history.replaceState(null, '', location.pathname);
     if (aviso && aviso[2] && hayCrm) return window.hubChat(aviso[1], Number(aviso[2]));
-    if (con.indexOf(antes) >= 0) return abrirPanel(antes);
+    if (con.indexOf(antes) >= 0) {
+      // Al recargar se vuelve también a la sección, no solo a la marca.
+      if (history.state && history.state.lugar === antes && history.state.sec) porPoner = { lugar: antes, sec: history.state.sec, hasta: Date.now() + 15000 };
+      return abrirPanel(antes);
+    }
     if (antes === 'crm' && hayCrm) return abrirCrm();
     if (antes === 'conciliacion' && puedeConc()) return abrirConc();
     if (antes === 'rutas' && puedeRutas()) return abrirRutas();
@@ -1062,6 +1125,13 @@
       .then(function () { b.disabled = false; b.textContent = 'Entrar'; });
   });
 
+  document.querySelectorAll('.clave button').forEach(function (b) {
+    var i = b.previousElementSibling;
+    function ver(si) { i.type = si ? 'text' : 'password'; b.textContent = si ? 'Ocultar' : 'Ver'; b.setAttribute('aria-label', si ? 'Ocultar la clave' : 'Ver la clave'); }
+    b.addEventListener('click', function () { ver(i.type === 'password'); i.focus(); });
+    // Al enviar vuelve a taparse, para que el navegador la reconozca como clave.
+    i.form.addEventListener('submit', function () { ver(false); }, true);
+  });
   $('v2').addEventListener('click', abrirGeneral);
 
   $('f2').addEventListener('submit', function (ev) {

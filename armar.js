@@ -77,8 +77,24 @@ const PUENTE = '<script>(' + function (base, crm) {
     if ([a, b, c].some(function (x) { return h.indexOf(x) < 0; })) { console.warn('estado de cuenta: el panel cambió, NE y FIT salen con el código de siempre'); return h; }
     return h.split(a).join("(n.p||SX.pref)+'-'+n.n").split(b).join('docN(n.p||SX.pref,n.n)').split(c).join("class=\"sx-ecn sx-ech\" '+(n.p?'disabled':'data-verfx=\"'+n.n+'\"')+'");
   }
+  // Cada sección que se abría quedaba anotada en el historial del marco: al tocar «atrás» en el teléfono el marco volvía a su página vacía y el panel quedaba en blanco.
+  // Aquí el panel cambia de sección sin anotarla; el historial lo lleva Somos Aurita (index.html) para toda la plataforma (29-dic-2026).
+  function sinHistorial(h) {
+    if (!/<head[^>]*>/.test(h)) return h;
+    var s = '<script>Object.defineProperty(window,"__h",{configurable:true,set:function(v){v=String(v);location.replace(location.href.split("#")[0]+(v.charAt(0)==="#"?v:"#"+v))}});' +
+      'addEventListener("click",function(e){var a=!e.defaultPrevented&&!e.ctrlKey&&!e.metaKey&&e.target.closest&&e.target.closest("a[href^=\\"#\\"]");if(a&&!a.target){e.preventDefault();window.__h=a.getAttribute("href")}})<\/script>';
+    return h.replace(/location\.hash=(?!=)/g, 'window.__h=').replace(/<head[^>]*>/, function (x) { return x + s; });
+  }
+  // Textos: montos con coma en todas las pantallas y en los mensajes al cliente, el nombre bien escrito y «1 listo» en singular.
+  function textos(h) {
+    [["const m2=n=>'$'+(+n||0).toFixed(2);", "const m2=n=>'$'+(+n||0).toLocaleString('es-VE',{minimumFractionDigits:2,maximumFractionDigits:2});"],
+      ["n=hmYo().split(' ')[0];", "n=({juanpablo:'Juan Pablo',mariaangela:'María Angela',raul:'Raúl',lucia:'Lucía',angeles:'Ángeles'})[hmYo().normalize('NFD').replace(/[^A-Za-z]/g,'').toLowerCase()]||hmYo().split(' ')[0];"],
+      ["[cnt(['FACTURADO','TERMINADO']),'listos']", "[cnt(['FACTURADO','TERMINADO']),cnt(['FACTURADO','TERMINADO'])===1?'listo':'listos']"]
+    ].forEach(function (p) { if (h.split(p[0]).length === 2) h = h.split(p[0]).join(p[1]); else if (/<head/.test(h)) console.warn('textos: el panel cambió', p[0]); });
+    return h;
+  }
   window.__asis = function (h) {
-    h = codigoPropio(devueltoAparte(notasConFactura(h)));
+    h = textos(sinHistorial(codigoPropio(devueltoAparte(notasConFactura(h)))));
     var hechos = function (q, R) {
       var l = [], v = {}, mete = function (t) { if (t && !v[t]) { v[t] = 1; l.push('- ' + t); } };
             ['cuanto vendi hoy', 'cuanto vendi ayer', 'cuanto vendi esta semana', 'cuanto vendi este mes', 'cuanto falta para la meta', 'a quien le escribo hoy', 'quien debe mas'].forEach(function (x) { try { var r = local(x); mete(r && r.t); } catch (e) {} });

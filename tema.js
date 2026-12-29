@@ -91,6 +91,30 @@ window.Ceniza = (function () {
     '@media(max-width:1000px){#home .sx-vk:nth-child(n){grid-column:span 8!important}#home :is(.hhero,.sx-vk:nth-child(4)){grid-column:span 12!important}#home :is(#sxrank,#sxmini,#gbcob,#cz-cobrar){grid-column:1/-1!important}}' +
     '@media(max-width:640px){#home .sx-home{gap:10px!important}#home .sx-vk:nth-child(n){grid-column:span 12!important;min-height:120px}#home :is(.hhero,.sx-vk:nth-child(1),.sx-vk:nth-child(4),.sx-vk:nth-child(n+5)){grid-column:1/-1!important}#home .sx-vk b{font-size:27px!important}#home .sx-rk{grid-template-columns:34px minmax(0,1fr) auto 48px}#home .sx-rk :is(.n,.cz-riel){display:none!important}}';
 
+  // Auditoría del 29-dic-2026: cosas que no se leían, botones desparejos y listas demasiado largas.
+  var AJUSTES =
+    // Los nombres y montos de los gráficos seguían en blanco, del diseño negro.
+    'section.band:not(#gangabeast) .in svg text{fill:' + TINTA + '!important;font-size:12px}' +
+    // El ícono de «Ver factura» salía aplastado.
+    '.sx-act svg{flex:none!important;width:18px!important;height:18px!important}' +
+    // Poco inventario llama la atención; lo que sobra, no.
+    'section.band .ib.poco{background:#f3cdb4!important;color:' + TINTA + '!important}section.band .ib.si{background:#f0e8da!important;color:' + TINTA + '!important}' +
+    '#biblio a.p{border:0!important;border-radius:14px!important;background:' + TINTA + '!important;color:#fff!important}' +
+    // Los avisos se atienden tocándolos: quitarlos es lo segundo.
+    '#home .hm .hm-ok{width:auto!important;min-height:44px;padding:0 18px!important;border:1.5px solid #9a8d7c!important;border-radius:12px!important;background:none!important;color:' + TINTA + '!important}' +
+    // «A favor» de Italiana es larguísima: las tarjetas que no se ven no se dibujan.
+    '#sflist .sx-card{content-visibility:auto;contain-intrinsic-size:auto 420px}' +
+    // Las barras de avance, del mismo durazno que el resto y sin degradado.
+    '#mimes .barra i,.mc-bar>i{background:'+DURAZNO+'!important}' +
+    '@media(max-width:760px){' +
+    // En el teléfono el menú de abajo solo dice el grupo («Ventas»): el título de la sección se ve.
+    ':is(#facturas,#fichas,#catalogo,#tareas,#saldos,#cartera,#biblio,#escrutinio,#mimes,#coach)>.in>h2{position:static!important;width:auto!important;height:auto!important;margin:4px 4px 12px!important;overflow:visible!important;clip-path:none;white-space:normal;font-size:22px!important}' +
+    // Las cifras en dos columnas, para que la lista se vea sin bajar.
+    ':is(.sx-kp,.kp):not(:empty){grid-template-columns:1fr 1fr!important;gap:8px!important}:is(.sx-kp,.kp)>div{min-height:84px;gap:8px;padding:12px 14px!important}:is(.sx-kp,.kp)>div:first-child:nth-last-child(odd){grid-column:1/-1}' +
+    // El buscador general no existía en el teléfono.
+    '#home#home label.sx-q{display:flex!important;order:0;margin:0!important}}' +
+    '#submenu .mod .n{font-family:Montserrat,system-ui,sans-serif!important;font-style:normal!important;font-weight:600!important}';
+
   var BASE =
     'html{color-scheme:light;background:' + PAGINA + '!important;scrollbar-width:thin;scrollbar-color:#a3978a transparent}' +
     'body{background:' + PAGINA + '!important}' +
@@ -136,7 +160,7 @@ window.Ceniza = (function () {
     '#sflist .sx-card{padding:16px 18px!important}.gbVc{padding:10px 16px!important}section.band :is(input,select){accent-color:' + TINTA + '}' +
     'section.band:not(#gangabeast) .gbtn{border:0!important;border-radius:14px!important;background:'+TINTA+'!important;color:#fff!important}' +
     '#gxcv,#gbhome canvas{filter:grayscale(1)}#mimes .duo{border:0!important;border-radius:20px!important;background:#fffdf9!important}#home>.in{padding-top:0!important}' +
-    LOGISTICA + RESUMEN;
+    LOGISTICA + RESUMEN + AJUSTES;
   var COLOR = /#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/gi;
   var DIBUJITOS = /\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F/u;
   var DIBUJITOS_G = /(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F)[\p{Emoji_Modifier}\u200D\uFE0F]*/gu;
@@ -502,8 +526,12 @@ window.Ceniza = (function () {
       (v ? '<span><i style="--p:' + Math.round(monto(v[1]) / monto(m[2]) * 100) + '%"></i><span class="dos"><span>Vencido ' + v[1] + '</span><span>Por vencer $' + Math.round(monto(m[2]) - monto(v[1])).toLocaleString('es-VE') + '</span></span></span>' : '');
   }
 
+  // Las facturas de cada cliente con saldo a favor: tres a la vista y un botón para el resto.
   function ordenar(d) {
     resumen(d);
+    // El buscador del propio panel se ve en el teléfono: al escribir ahí, el Resumen muestra solo los resultados.
+    var q = d.getElementById('sxq');
+    if (q && !q.__cz) { q.__cz = true; q.addEventListener('input', function () { d.documentElement.toggleAttribute('data-busca', !!q.value.trim()); }); }
     d.querySelectorAll('.sx-tabs,#evper,#logistica .lgtab,.dstab').forEach(function (f) { desplegable(f, d); });
     logistica(d);
     d.querySelectorAll('section.band h2,section.band h3').forEach(function (h) {
@@ -569,7 +597,7 @@ window.Ceniza = (function () {
     var s = sello(document, marca);
     cab.replaceChildren(s, tit);
     // «4.000» se lee como cuatro mil: solo lo que se vende por gramo lleva tercer decimal.
-    hoja.querySelectorAll('tbody td:nth-child(5)').forEach(function (c) { var n = parseFloat(c.textContent); if (n >= 0) c.textContent = '$' + (Math.abs(n * 100 - Math.round(n * 100)) < 0.001 ? n.toFixed(2) : n.toFixed(3)); });
+    hoja.querySelectorAll('tbody td:nth-child(5)').forEach(function (c) { var n = parseFloat(c.textContent); if (n >= 0) c.textContent = '$' + n.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 3 }); });
     hoja.querySelectorAll('div').forEach(function (x) { if (/^Nit:/.test(x.textContent) && !x.children.length) x.textContent = x.textContent.replace('Nit:', 'Cédula / RIF:'); });
     raiz.classList.add('cz-imprime');
     var titulo = d.title;
@@ -591,6 +619,7 @@ window.Ceniza = (function () {
     if (h.nextElementSibling) h.nextElementSibling.textContent = 'Arma la cotización con los precios de POS Gold, descárgala en PDF y envíasela al cliente por WhatsApp.';
     t.append(sello(d, marca), h);
     w.print = function () { imprimir(d, marca); };
+    if (d.getElementById('zobs')) d.getElementById('zobs').setAttribute('aria-label', 'Observación');
     // La primera vez sale el nombre de quien entró, no el primero de la lista.
     var guardada = null;
     try { guardada = JSON.parse(w.localStorage.getItem(marca === 'aura' ? 'aura_cot' : 'ita_cot')); } catch (x) { /* sin cotización guardada */ }
