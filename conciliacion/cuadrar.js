@@ -53,8 +53,25 @@
     return r;
   };
 
+  /** Quién guardó cada recibo o pago, como [documento, usuario, cuándo]. Cada cambio queda sin número, y enseguida la misma persona vuelve a abrir ese documento. */
+  C.quienes = function (paquete) {
+    var doc = {}, falta = {}, r = [];
+    (paquete.docs || []).forEach(function (x) { doc[x[0]] = String(x[1]).replace(/\s*-\s*/, ' '); });
+    (paquete.registro || []).forEach(function (x) {
+      var m = /^(\d\d)-(\d\d)-(\d{4}) (\d\d:\d\d:\d\d)$/.exec(x[1]), u = /\/(Recibo|Pago)\/(\w+)(?:\D*(\d+)$)?/i.exec(x[3]);
+      if (!m || !u || !x[0]) return;
+      // El registro de POS Gold está en hora de Colombia.
+      var t = Date.parse(m[3] + '-' + m[2] + '-' + m[1] + 'T' + m[4] + '-05:00'), k = x[0] + '|' + u[1];
+      if (x[2] === 'POST') { falta[k] = t; return; }
+      if (!u[3] || !(/^ReContabilizar/i.test(u[2]) || t - falta[k] <= 3e5)) return;
+      delete falta[k];
+      if (doc[u[3]]) r.push([doc[u[3]], x[0], t]);
+    });
+    return r;
+  };
+
   // Esto es lo que corre en POS Gold al tocar el favorito. Va entero dentro del enlace: allá no se carga nada de afuera. Sin comentarios adentro: queda en una sola línea.
-  // «traslados» dice quién hizo cada uno; es un extra: si esa pantalla falla, el cuadre sigue igual.
+  // «traslados» dice quién hizo cada uno; «registro» y «docs», quién guardó cada recibo o pago (POS Gold lo borra a los 3 días y entrega 300 por búsqueda). Son extras: si esas pantallas fallan, el cuadre sigue igual.
   async function enPosGold(H, A) {
     if (location.origin !== H) { open(H + '/Tesoreria/CajaControl/Index'); alert('Te abrí POS Gold en otra pestaña. Cuando cargue, toca allá «Cuadrar cajas».'); return; }
     var W = open(A + 'conciliacion/?cuadrar=' + Date.now(), 'auritaCuadre'), O = new URL(A).origin;
@@ -73,6 +90,20 @@
       try {
         var t = await fetch('/Tesoreria/CajaTraslado/DataIndex?caja_destinoid=null&caja_origenid=null&fechafinal=' + f(new Date(hoy.getTime() + 864e5)) + h + '&fechainicial=' + desde + h).then(function (r) { return r.json(); });
         d.traslados = (Array.isArray(t) ? t : Object.values(t).find(Array.isArray)).map(function (x) { return [x.Documento, x.Usuario_Creacion]; });
+      } catch (e) {}
+      try {
+        var saca = async function (u) { var j = await (await fetch(u)).json(); return Array.isArray(j) ? j : Object.values(j).find(Array.isArray); };
+        var hc = function (n) { return new Date(n - 18e6).toISOString().slice(0, 19); };
+        var busca = async function (p, a, b) {
+          var l = await saca('/AuditoriaPeticion/GetData?FechaFinal=' + hc(b) + '&FechaInicial=' + hc(a) + '&Peticion=' + encodeURIComponent(p));
+          if (l.length < 300 || b - a < 6e4) return l;
+          var c = (a + b) / 2;
+          return (await busca(p, c, b)).concat(await busca(p, a, c));
+        };
+        var ya = Date.now(), fin = '&fechafinal=' + f(new Date(ya + 864e5)) + h + '&fechainicial=' + desde + h;
+        var z = await Promise.all([busca('/Tesoreria/Recibo/', ya - 4 * 864e5, ya + 6e4), busca('/Tesoreria/Pago/', ya - 4 * 864e5, ya + 6e4), saca('/Tesoreria/Recibo/DataIndex?aprobado=null&cajaid=null&recaudo_vendedorid=null&revisado=null&tipodocumentoid=null' + fin), saca('/Tesoreria/Pago/DataIndex?cajaid=null&tipodocumentoid=null' + fin)]);
+        d.registro = z[0].reverse().concat(z[1].reverse()).filter(function (x) { return x.metodo === 'POST' || /GetDetalles|ReContabilizar/i.test(x.url); }).map(function (x) { return [x.usuario, x.Inicio, x.metodo, x.url]; });
+        d.docs = z[2].concat(z[3]).map(function (x) { return [x.id, x.Documento]; });
       } catch (e) {}
     } catch (e) { d = { error: 1 }; }
     await lista;

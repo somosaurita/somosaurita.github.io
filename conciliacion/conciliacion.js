@@ -254,9 +254,10 @@
   });
 
   /* ---------- historial ---------- */
-  var DATOS = { bolivares: 'Bolívares', monto: 'Monto', tasa: 'Tasa', comision: 'Comisión', dolares: 'Dólares', linea: 'Concepto', tipo: 'Concepto', tasa_tipo: 'Tipo de tasa', nota: 'Observación', fecha: 'Fecha', caja: 'Caja', destino: 'Llega a', moneda: 'Moneda', quien: 'Persona', banco: 'Banco', asesor: 'Asesor', factura: 'Factura', referencia: 'Referencia', saldo: 'Saldo', contado: 'Había', motivo: 'Motivo', valor: 'Dólares', tercero: 'Persona', detalle: 'Detalle', aqui: 'Aquí', alla: 'En POS Gold', creador: 'El traslado lo había hecho' };
+  var DATOS = { bolivares: 'Bolívares', monto: 'Monto', tasa: 'Tasa', comision: 'Comisión', dolares: 'Dólares', linea: 'Concepto', tipo: 'Concepto', tasa_tipo: 'Tipo de tasa', nota: 'Observación', fecha: 'Fecha', caja: 'Caja', destino: 'Llega a', moneda: 'Moneda', quien: 'Persona', banco: 'Banco', asesor: 'Asesor', factura: 'Factura', referencia: 'Referencia', saldo: 'Saldo', contado: 'Había', motivo: 'Motivo', valor: 'Dólares', tercero: 'Persona', detalle: 'Detalle', aqui: 'Aquí', alla: 'En POS Gold', creador: 'El traslado lo había hecho', guardado: 'Lo guardó' };
   function decir(k, v) {
     if (v == null || v === '') return 'vacío';
+    if (k === 'guardado') return momento(v);
     if (/^(bolivares|monto|comision|dolares|saldo|contado|valor|aqui|alla)$/.test(k)) return n2.format(v / 100);
     return k === 'tasa' ? n4.format(v) : k === 'linea' ? TIENDAS[tienda({ linea: v })] : k === 'tipo' ? (TIPOS[v] || [v])[0] : k === 'fecha' ? dia(v) : /^(caja|destino)$/.test(k) ? caja(v) : k === 'nota' ? '«' + v + '»' : String(v);
   }
@@ -1072,6 +1073,8 @@
     var p = C.plan([].concat.apply([], r.map(function (x) { return x.pos; })), ya.cajas, paquete, hoy());
     for (var i = 0; i < p.enviar.length; i += 100) await C.pedir('cuadrar', { filas: p.enviar.slice(i, i + 100) });
     if (p.enviar.length) ya = await C.pedir('datos?mes=' + mes);
+    var hizo = C.quienes(paquete);
+    for (i = 0; i < hizo.length; i += 500) await C.pedir('quienes', { filas: hizo.slice(i, i + 500) });
     var mal = 0;
     $('q-cajas').replaceChildren.apply($('q-cajas'), ya.cajas.map(function (c) {
       var x = paquete.cajas.find(function (y) { return y.id === c.id; }), alla = x ? Math.round(x.final * 100) : null, tr = el('tr');

@@ -51,14 +51,22 @@ const centavos = (x) => Math.round(Number(x) * 100);
   // El favorito corre en una sola línea dentro de POS Gold: se ejecuta tal como queda.
   const tocar = async (falla) => {
     const W = { postMessage: (d) => { W.d = d; } }, pide = [];
-    const lee = async (u) => { pide.push(u); if (/CajaTraslado/.test(u) && falla) throw 1; return { json: async () => (/GetDataIndex/.test(u) ? [{ cajaid: 1 }] : /CajaTraslado/.test(u) ? [{ Documento: 'TRC - 4', Usuario_Creacion: 'KELWIN DE PRUEBA' }] : { SaldoInicial_vr: 100, SaldoFinal_vr: 80, Movimientos: [m('TRC', 4, -20)] }) }; };
+    const colombia = (n) => { const s = new Date(n - 5 * 36e5).toISOString(); return s.slice(8, 10) + '-' + s.slice(5, 7) + '-' + s.slice(0, 4) + ' ' + s.slice(11, 19); };
+    // 400 peticiones de una persona que solo mira y un cambio al principio: hay que partir la búsqueda para llegar a él.
+    const T = Math.floor(Date.now() / 1000) * 1000 - 2 * 864e5, todo = [...Array.from({ length: 400 }, (_, i) => [T + 6e5 + i * 3e5, 'MIRA', 'GET', 'GetDetalles/9']), [T + 5000, 'KELWINX', 'GET', 'GetDetalles/77'], [T, 'KELWINX', 'POST', 'UpdateEncabezado']].sort((a, b) => b[0] - a[0]);
+    const registro = (u) => { const q = new URL(u, 'https://pos').searchParams, a = Date.parse(q.get('FechaInicial') + '-05:00'), b = Date.parse(q.get('FechaFinal') + '-05:00'); return { Data: /Recibo/.test(q.get('Peticion')) ? todo.filter((x) => x[0] >= a && x[0] <= b).slice(0, 300).map((x) => ({ usuario: x[1], Inicio: colombia(x[0]), metodo: x[2], url: 'https://pos/Tesoreria/Recibo/' + x[3] })) : [] }; };
+    W.T = T;
+    const lee = async (u) => { pide.push(u); if (/CajaTraslado|Auditoria/.test(u) && falla) throw 1; if (/Auditoria/.test(u)) return { json: async () => registro(u) }; if (/(Recibo|Pago).DataIndex/.test(u)) return { json: async () => (/Recibo/.test(u) ? [{ id: 77, Documento: 'RC - 8' }, { id: 9, Documento: 'RC - 9' }] : []) }; return { json: async () => (/GetDataIndex/.test(u) ? [{ cajaid: 1 }] : /CajaTraslado/.test(u) ? [{ Documento: 'TRC - 4', Usuario_Creacion: 'KELWIN DE PRUEBA' }] : { SaldoInicial_vr: 100, SaldoFinal_vr: 80, Movimientos: [m('TRC', 4, -20)] }) }; };
     new Function('location', 'open', 'alert', 'fetch', 'addEventListener', decodeURIComponent(w.Conciliacion.favorito().slice(11)))({ origin: 'https://pos' }, () => W, () => {}, lee, (t, g) => setTimeout(() => g({ source: W, origin: 'http://x', data: 'aurita-lista' }), 5));
     for (let i = 0; i < 100 && !W.d; i++) await new Promise((z) => setTimeout(z, 5));
-    return [W.d, pide];
+    return [W.d, pide, W.T];
   };
-  const [d1, u1] = await tocar(), [d2] = await tocar(true), pl = (d) => w.Conciliacion.plan([], [{ id: 1, saldo: 10000 }], d, '2026-12-24').enviar;
-  ok(!d1.error && pl(d1)[0].usuario === 'KELWIN DE PRUEBA' && u1.length === 3 && u1.every((x) => /^\/Tesoreria\/(CajaControl\/Get|CajaTraslado\/DataIndex\?)/.test(x)), 'el favorito trae quién hizo cada traslado y solo consulta');
-  ok(!d2.error && pl(d2).length === 1 && !pl(d2)[0].usuario, 'si POS Gold no da los nombres, el cuadre sigue igual');
+  const [d1, u1, T1] = await tocar(), [d2] = await tocar(true), pl = (d) => w.Conciliacion.plan([], [{ id: 1, saldo: 10000 }], d, '2026-12-24').enviar;
+  ok(!d1.error && pl(d1)[0].usuario === 'KELWIN DE PRUEBA' && u1.length > 7 && u1.every((x) => /^\/(Tesoreria\/(CajaControl\/Get|(CajaTraslado|Recibo|Pago)\/DataIndex\?)|AuditoriaPeticion\/GetData\?)/.test(x)), 'el favorito trae quién hizo cada traslado y solo consulta');
+  ok(JSON.stringify(w.Conciliacion.quienes(d1)) === JSON.stringify([['RC 8', 'KELWINX', T1 + 5000]]), 'dice quién guardó cada recibo, no quién solo lo miró, aunque haya cientos de renglones');
+  const R = (u, s, me, p) => [u, '28-12-2026 10:00:' + s, me, 'https://pos/Tesoreria/' + p], q2 = w.Conciliacion.quienes({ docs: [[5, 'GV - 1'], [6, 'RC - 2']], registro: [R('A', '01', 'POST', 'Pago/CrearPago'), R('B', '02', 'GET', 'Recibo/GetDetalles/6'), R('A', '03', 'GET', 'Pago/ReContabilizarPago/5'), R('B', '04', 'GET', 'Recibo/ReContabilizarRecibo?id=6'), R('B', '05', 'GET', 'Recibo/GetDetalles/6'), R('B', '06', 'GET', 'Recibo/ReContabilizarRecibo?id=99')] });
+  ok(q2.map((x) => x[0] + x[1]).join() === 'GV 1A,RC 2B' && q2[0][2] === Date.parse('2026-12-28T15:00:03Z') && !w.Conciliacion.quienes({}).length, 'no mezcla a dos personas y pasa la hora de Colombia');
+  ok(!d2.error && !d2.registro && pl(d2).length === 1 && !pl(d2)[0].usuario, 'si POS Gold no da los nombres, el cuadre sigue igual');
 }
 
 /* ---------- pegar renglones del Excel ---------- */
@@ -540,12 +548,18 @@ try {
     ok(!de((await ras('q=RC 5806')).lista, 'RC 5806').some((y) => y.que === 'Lo cambiaron en POS Gold'), 'volver a leer lo mismo no deja rastro');
     const t2 = de((await ras('q=TRC')).lista, par[0].tipo + ' ' + par[0].numero);
     ok(t2.length === 1 && t2[0].efecto.length === 2 && t2[0].efecto[0][1] === -t2[0].efecto[1][1] && t2[0].origen === 'posgold' && t2[0].por === 'Gabriela' && (await ras('por=Gabriela')).lista.some((y) => y.id === t2[0].id) && (await ras('por=POS Gold')).lista.some((y) => y.id === t2[0].id), 'un traslado deja una sola línea con las dos cajas y dice quién lo hizo');
+    const cambio = t1[1], ms = cambio.cuando, q3 = (filas, llave = ke) => api('quienes', llave, { filas });
+    ok((await q3([['RCEBC 1282', 'KELWINC', ms - 80 * 36e5], ['RCEBC 1282', 'KELWINC', ms + 6e4]])).puestos === 0, 'un guardado de otro momento no se le carga a nadie');
+    await q3([['RCEBC 1282', 'KELWINC', ms - 1000], ['RCEBC 1282', 'OTRAPERSONA', ms]]);
+    const t3 = de((await ras('q=RCEBC 1282')).lista, 'RCEBC 1282').filter((y) => y.origen);
+    ok(t3[1].por === 'Kelwin y Otrapersona' && t3[1].cambios.at(-1) + '' === 'guardado,,' + ms && t3[0].por === 'POS Gold' && (await ras('por=Kelwin')).lista.some((y) => y.id === cambio.id) && (await ras()).quienes.includes('Otrapersona'), 'dice quién cambió el recibo y a qué hora; una anulación no se le carga a nadie');
+    ok((await q3([['RCEBC 1282', 'MILLERBM', ms]])).puestos < 2 && de((await ras('q=RCEBC 1282')).lista, 'RCEBC 1282').find((y) => y.id === cambio.id).por === 'Kelwin y Otrapersona' && (await q3([['x', 'A', 1]])).e === 400 && (await q3([['RC 1', 'A', 1]], '')).e === 401, 'el nombre puesto no se cambia después');
     const rv = { mal: 1, revisar: [{ documento: 'RC 5806', caja: 49, aqui: 4300, alla: 4000 }] };
     await api('cuadrado', ke, rv); await api('cuadrado', ke, rv);
     ok(de((await ras('q=RC 5806')).lista, 'RC 5806').filter((y) => y.que === 'No cuadra con POS Gold').length === 1, 'lo que no cuadra se anota una vez, no en cada cuadre');
     await api('cuadrado', ke, { mal: 0 });
     const solo = await ras('por=Kelwin'), pos = await ras('por=POS Gold&caja=49'), din = await ras('dinero=1');
-    ok(solo.lista.every((y) => y.por === 'Kelwin') && solo.quienes.includes('POS Gold') && pos.lista.length > 1 && pos.lista.every((y) => y.origen === 'posgold') && din.lista.length && !din.lista.some((y) => /^Cerró|cruzó/.test(y.que)), 'se filtra por persona, por caja y por dinero');
+    ok(solo.lista.every((y) => /Kelwin/.test(y.por)) && solo.quienes.includes('POS Gold') && pos.lista.length > 1 && pos.lista.every((y) => y.origen === 'posgold') && din.lista.length && !din.lista.some((y) => /^Cerró|cruzó/.test(y.que)), 'se filtra por persona, por caja y por dinero');
     const todo = await ras(), sig = todo.mas ? (await ras('antes=' + todo.lista.at(-1).id)).lista : [];
     ok(!sig.some((y) => todo.lista.some((z) => z.id === y.id)) && (await api('historial?clave=', ke)).lista.every((y) => !y.origen), 'se ve por partes sin repetir, y los demás no ven lo de POS Gold');
 

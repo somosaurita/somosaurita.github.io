@@ -55,9 +55,10 @@ export async function leido(env, req, b, alCambiar) {
     if (!bien) console.warn('No se entendió ' + doc);
     avanzaron.add(tipo);
     // «conector» guarda lo que ya había en ese momento, para poder comparar.
-    pasos.push(env.DB.prepare(`INSERT INTO api (documento, tipo, numero, visto, fecha, crudo, motivo, conector) VALUES (?1,?2,?3,?4,COALESCE(?5, (SELECT MIN(fecha) FROM pos WHERE documento=?1), ?7),?6,?8,
+    pasos.push(env.DB.prepare(`INSERT INTO api (documento, tipo, numero, visto, fecha, crudo, motivo, bueno, conector) VALUES (?1,?2,?3,?4,COALESCE(?5, (SELECT MIN(fecha) FROM pos WHERE documento=?1), ?7),?6,?8,CASE WHEN ?6 IS NULL THEN NULL ELSE ?4 END,
         (SELECT json_group_array(json_array(caja, nat, fecha, tercero, valor, asesor, detalle, factura, referencia, tasa, bolivares, comision, linea)) FROM pos WHERE documento=?1))
-      ON CONFLICT (documento) DO UPDATE SET visto=excluded.visto, faltas=0, fecha=COALESCE(?5, fecha), crudo=COALESCE(excluded.crudo, crudo), motivo=excluded.motivo`)
+      ON CONFLICT (documento) DO UPDATE SET visto=excluded.visto, faltas=0, fecha=COALESCE(?5, fecha), crudo=COALESCE(excluded.crudo, crudo), motivo=excluded.motivo,
+        previo=CASE WHEN excluded.crudo IS NULL THEN previo ELSE bueno END, bueno=COALESCE(excluded.bueno, bueno)`)
       .bind(doc, tipo, n, ahora, bien ? x.fecha || null : null, bien ? JSON.stringify(x) : null, dia(0), bien ? null : x?.motivo || 'No se pudo abrir'));
   }
   pasos.push(env.DB.prepare("UPDATE ajustes SET valor=? WHERE clave='api_revisado'").bind(ahora));
@@ -94,7 +95,7 @@ export async function aplicar(env) {
   const [activa, leidos, cajas] = (await env.DB.batch([
     env.DB.prepare("SELECT valor FROM ajustes WHERE clave='api_activa'"),
     // Si POS Gold dice tres veces seguidas que un documento ya no existe, cuenta como anulado.
-    env.DB.prepare(`SELECT documento, numero, aplicado, CASE WHEN faltas>=3 THEN '{"anulado":true}' ELSE crudo END crudo FROM api WHERE (crudo IS NOT NULL OR faltas>=3) AND aplicado IS NOT CASE WHEN faltas>=3 THEN '{"anulado":true}' ELSE crudo END LIMIT 200`),
+    env.DB.prepare(`SELECT documento, numero, aplicado, previo, CASE WHEN faltas>=3 THEN '{"anulado":true}' ELSE crudo END crudo FROM api WHERE (crudo IS NOT NULL OR faltas>=3) AND aplicado IS NOT CASE WHEN faltas>=3 THEN '{"anulado":true}' ELSE crudo END LIMIT 200`),
     env.DB.prepare('SELECT id, nombre FROM cajas'),
   ])).map((x) => x.results);
   if (!activa[0]?.valor || !leidos.length) return [];
@@ -105,7 +106,7 @@ export async function aplicar(env) {
     const x = JSON.parse(l.crudo), antes = deAntes.get(l.documento) || [];
     pasos.push(env.DB.prepare('UPDATE api SET aplicado=? WHERE documento=?').bind(l.crudo, l.documento));
     const r = rastro(l, x, antes, (n) => idCaja.get(nombre(n)));
-    if (r) pasos.push(apuntarPos(env, l.documento, ...r));
+    if (r) pasos.push(apuntarPos(env, l.documento, ...r, undefined, l.aplicado ? l.previo : null));
     if (x.anulado) {
       for (const p of antes) if (p.valor) { mover(p.caja, -signo(p.nat) * p.valor); pasos.push(env.DB.prepare("UPDATE pos SET valor=0, huella='api' WHERE id=?").bind(p.id)); }
       continue;

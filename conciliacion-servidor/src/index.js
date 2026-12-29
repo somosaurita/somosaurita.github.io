@@ -329,8 +329,7 @@ const RUTAS = {
     // Lo que había antes, para dejar escrito qué cambió en POS Gold.
     const habia = Map.groupBy((await env.DB.prepare('SELECT documento, caja, nat, valor FROM pos WHERE documento IN (SELECT value FROM json_each(?))').bind(JSON.stringify(filas.map((x) => `${x.tipo} ${x.numero}`))).all()).results, (x) => x.documento), rastros = new Map();
     // POS Gold da el nombre completo de quien hizo el traslado; si es uno de los de aquí, queda con su nombre de siempre.
-    const gente = (await env.DB.prepare('SELECT nombre FROM personas').all()).results.map((x) => x.nombre);
-    const quien = (s) => { const n = texto(s, 80); return n && (gente.find((g) => (n + ' ').toUpperCase().startsWith(g.toUpperCase() + ' ')) || n.toLowerCase().replace(/(^|\s)\S/g, (x) => x.toUpperCase())); };
+    const quien = await control.conocidos(env);
     const rastro = (doc, que, cambios, caja, n, por) => { if (!rastros.has(doc)) rastros.set(doc, [que, cambios, [], por || undefined]); rastros.get(doc)[2].push([caja, n]); };
     for (const x of filas) {
       const doc = `${x.tipo} ${x.numero}`, valor = centavos(x.nat === 'C' ? Math.abs(x.valor) : x.valor), signo = x.nat === 'D' ? 1 : -1;
@@ -373,6 +372,7 @@ const RUTAS = {
       env.DB.prepare('INSERT OR REPLACE INTO cuadradas (cuando, por, mal) VALUES (?,?,?)').bind(Date.now(), u.nombre, mal), subir(env)]);
     return { ok: true };
   },
+  'POST quienes': (env, u, p, b) => control.quienes(env, b.filas),
   'GET historial': async (env, u, p) => ({ lista: await control.historial(env, u, texto(p.get('clave'), 40)) }),
   'GET rastro': (env, u, p) => control.rastro(env, u, { antes: Number(p.get('antes')) || 0, por: texto(p.get('por'), 60), caja: Number(p.get('caja')) || 0, busca: texto(p.get('q'), 60), dinero: p.get('dinero') ? 1 : 0 }),
   'POST cerrar': async (env, u, p, b) => { await control.cerrar(env, u, texto(b.mes, 7)); await subir(env).run(); return { ok: true }; },
