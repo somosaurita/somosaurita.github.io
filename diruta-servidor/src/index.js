@@ -1,9 +1,11 @@
-// Servidor de DI RUTA. Sistema propio: no lee ni escribe nada de AURA ni de Italiana.
+// Servidor de DI RUTA. Sistema propio: no lee ni escribe nada de AURA ni de Italiana. Rutas sí lee de aquí las entregas (para-rutas.js).
+import { WorkerEntrypoint } from 'cloudflare:workers';
 import * as acceso from './acceso.js';
 import * as avisos from './avisos.js';
 import * as crm from './crm.js';
 import * as mapas from './mapas.js';
 import * as prueba from './prueba.js';
+import { viajes } from './para-rutas.js';
 import { aleatoria } from './cripto.js';
 import { Falla, exigir } from './falla.js';
 
@@ -324,6 +326,11 @@ async function atender(req, env, ctx) {
   exigir(Object.hasOwn(suyas, clave), Object.hasOwn(JEFE, clave) ? 403 : 404, 'Eso no lo puedes hacer.');
   exigir(u.crm || !Object.hasOwn(crm.RUTAS, clave) && clave !== 'POST clave-mapas', 403, 'Eso es solo de Juan Pablo.');
   return suyas[clave](env, u, url.searchParams, cuerpo);
+}
+
+/** Puerta de Rutas: solo lee. No tiene dirección pública. */
+export class ParaRutas extends WorkerEntrypoint {
+  viajes(desde, hasta) { return viajes(this.env, desde, hasta); }
 }
 
 export default {

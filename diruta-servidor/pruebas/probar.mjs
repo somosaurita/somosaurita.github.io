@@ -7,10 +7,26 @@ import { writeFileSync, rmSync } from 'node:fs';
 import { createHmac, createECDH, createPublicKey, createDecipheriv, hkdfSync, randomBytes, verify } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
+import { viajes as paraRutas } from '../src/para-rutas.js';
+import { base } from '../../informes-servidor/pruebas/d1.mjs';
+
 const aqui = fileURLToPath(new URL('..', import.meta.url)), dejar = process.argv.includes('--dejar');
 const S = 'http://127.0.0.1:8799', W = process.env.WRANGLER || 'npx --yes wrangler@4.176.0', JP = 'a'.repeat(64), OTRO = 'b'.repeat(64);
 let fallas = 0, hechas = 0, mapaCaido = false;
 const ok = (c, t) => { hechas++; if (!c) fallas++; console.log((c ? 'bien  ' : 'FALLA ') + t); };
+/* ---------- lo que lee Rutas para Informes y la ficha del cliente ---------- */
+{
+  const DB = base(new URL('../migraciones/', import.meta.url)), t = Date.parse('2026-12-29T15:00Z');
+  DB.d.exec("INSERT INTO personas (id, nombre, rol) VALUES (50,'Jesús','repartidor'),(51,'Delivery pruebas','repartidor'),(60,'Bodega Muestra','comercio'),(61,'Comercio de prueba','comercio')");
+  const falso = DB.d.prepare('SELECT id FROM personas WHERE prueba=1').get().id;
+  const pon = (o) => { const f = { marca: 'm' + Math.random(), creado: t, dia: '2026-12-29', estado: 'por_recoger', repartidor: 50, comercio: 'Bodega Muestra', comercio_id: 60, de_dir: 'A', para: 'Cliente', telefono: '04140000001', para_dir: 'B', nota: '', ...o }; return Number(DB.d.prepare(`INSERT INTO pedidos (${Object.keys(f)}) VALUES (${Object.keys(f).map(() => '?')})`).run(...Object.values(f)).lastInsertRowid); };
+  const a = pon({ estado: 'entregado', cerrado: t + 9, recogido: t + 5, cobrar: 20, cobrado: 20, precio: 3, para_horario: 'tarde', nota: 'OPLC-1' }), b = pon({ estado: 'sin_asignar', repartidor: null, dia: '2026-12-01' }), c = pon({ estado: 'cancelado', cerrado: t }), e = pon({ voy: t }), x = pon({ para: 'Comprueba Pruebasio' });
+  pon({ comercio: 'Comercio de prueba', comercio_id: 61 }); pon({ repartidor: 51 }); pon({ repartidor: falso }); pon({ estado: 'entregado', dia: '2026-12-01' });
+  const l = await paraRutas({ DB }, '2026-12-29', '2026-12-30'), v = Object.fromEntries(l.map((y) => [y.id, y]));
+  ok(l.length === 5 && [a, b, c, e, x].every((id) => v['dr-' + id]), 'Rutas lee las entregas de esos días y lo abierto; lo de prueba queda fuera');
+  const y = v['dr-' + a];
+  ok(y.estado === 'delivered' && y.entregado === t + 9 && y.recogido === t + 5 && y.repartidor === 'Jesús' && y.franja === 'afternoon' && y.cobrado === 20 && y.envio === 3 && y.notas === 'OPLC-1' && v['dr-' + b].estado === 'pending' && v['dr-' + b].repartidor === '' && v['dr-' + c].estado === 'cancelled' && v['dr-' + c].entregado === null && v['dr-' + e].estado === 'in_route', 'con quién la llevó, su hora y en qué va');
+}
 const avisos = [];
 // WhatsApp de mentira: guarda lo que se le manda y no sale nada de aquí.
 const wa = { sesiones: {}, enviados: [], sinWhatsapp: '584140000009' };
