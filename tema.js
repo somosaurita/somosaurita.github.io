@@ -773,7 +773,7 @@ window.Ceniza = (function () {
     // Sin guiones, la Biblioteca solo sirve si Instagram contesta: se pregunta una vez para saber si el menú la ofrece.
     if (w.__biblio && !(w.SX_BIBG || []).length) w.setTimeout(function () { w.__biblio(); }, 6000);
     // Si un arreglo falla, el panel se queda como venía.
-    function arreglar() { try { ordenar(d); } catch (e) { if (w.console) w.console.error('Orden del panel', e); } }
+    function arreglar() { try { ordenar(d); if (marca && window.Historia) window.Historia.poner(d, marca); } catch (e) { if (w.console) w.console.error('Orden del panel', e); } }
     arreglar();
     w.addEventListener('scroll', function () { altura(d); }, { passive: true });
     w.addEventListener('resize', function () { altura(d); });

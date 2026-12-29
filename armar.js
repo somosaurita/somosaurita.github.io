@@ -93,6 +93,12 @@ const PUENTE = '<script>(' + function (base, crm) {
     ].forEach(function (p) { if (h.split(p[0]).length === 2) h = h.split(p[0]).join(p[1]); else if (/<head/.test(h)) console.warn('textos: el panel cambió', p[0]); });
     return h;
   }
+  // La ficha del cliente deja a la vista de historia.js el cliente que se abrió: sus notas, lo anotado y si esa persona puede ver montos (29-dic-2026).
+  function conHistoria(h) {
+    var viejo = 'const ficha=k=>{const c=agrupar().find(x=>x.k===k);if(!c)return;';
+    if (h.split(viejo).length !== 2) { if (/<head/.test(h)) console.warn('historia: el panel cambió, la ficha queda como antes'); return h; }
+    return h.split(viejo).join(viejo + 'window.__ficha={c,priv:SINFX(),pref:SX.pref,acts:actsDe(k).map(a=>({ts:a.ts,t:a.t,x:a.x,q:(ACTS[a.t]||[a.t])[0]}))};');
+  }
   window.__asis = function (h) {
     // Italiana ya no tiene el catálogo de la web vieja: el asistente usa el inventario en vivo y la lista de fragancias guardada junto al panel.
     // El inventario puede mostrar solo lo que se está acabando (el botón lo pone tema.js).
@@ -101,7 +107,7 @@ const PUENTE = '<script>(' + function (base, crm) {
     if (h.indexOf('cargarFragancias=') >= 0) h = h.split("await fetch(B+'/pages/fragancias')").join("await fetch('fragancias.html')")
       .split('pintarModo();cargarCatalogo();cargarFragancias();').join('pintarModo();cargarFragancias();')
       .split("' · cargando catálogo…'").join("' · con el inventario en vivo'+(FRGN?' y '+FRGN+' fragancias':'')");
-    h = textos(sinHistorial(codigoPropio(devueltoAparte(notasConFactura(h)))));
+    h = conHistoria(textos(sinHistorial(codigoPropio(devueltoAparte(notasConFactura(h))))));
     var hechos = function (q, R) {
       var l = [], v = {}, mete = function (t) { if (t && !v[t]) { v[t] = 1; l.push('- ' + t); } };
             ['cuanto vendi hoy', 'cuanto vendi ayer', 'cuanto vendi esta semana', 'cuanto vendi este mes', 'cuanto falta para la meta', 'a quien le escribo hoy', 'quien debe mas'].forEach(function (x) { try { var r = local(x); mete(r && r.t); } catch (e) {} });
@@ -240,8 +246,9 @@ function escribir(salida, aura, italiana, cerrados = {}) {
     fs.mkdirSync(path.dirname(destino), { recursive: true });
     fs.writeFileSync(destino, texto);
   };
-  poner('index.html', fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8').replace(/src="(tema\.js|diruta\/partes\.js|(?:conciliacion|rutas|crm)\/acceso\.js)(?:\?v=\d+)?"/g, 'src="$1?v=' + Date.now() + '"'));
+  poner('index.html', fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8').replace(/src="(tema\.js|historia\.js|diruta\/partes\.js|(?:conciliacion|rutas|crm)\/acceso\.js)(?:\?v=\d+)?"/g, 'src="$1?v=' + Date.now() + '"'));
   poner('tema.js', fs.readFileSync(path.join(__dirname, 'tema.js'), 'utf8'));
+  poner('historia.js', fs.readFileSync(path.join(__dirname, 'historia.js'), 'utf8'));
   fs.cpSync(path.join(__dirname, 'img'), path.join(salida, 'img'), { recursive: true });
   fs.cpSync(path.join(__dirname, 'crm'), path.join(salida, 'crm'), { recursive: true });
   fs.copyFileSync(path.join(__dirname, 'manifest.json'), path.join(salida, 'manifest.json'));
