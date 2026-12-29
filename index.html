@@ -135,6 +135,13 @@
   #buscar:focus-within{outline:2px solid var(--noche)}
   #buscar input{flex:1;min-width:0;height:44px;margin:0;padding:0;border:0;border-radius:0;outline:0;background:none;font-size:15px}
   #buscar input::placeholder{color:#615950}
+  #atajos{display:flex;flex:none;gap:4px}
+  #atajos:empty{display:none}
+  #atajos button{position:relative;display:grid;place-items:center;width:44px;height:44px;padding:0;border-radius:14px}
+  #atajos button:hover{background:#f6f0e6}
+  #atajos button[aria-current=true]{background:#f0e8da}
+  #atajos span{display:none}
+  #atajos small{position:absolute;top:1px;right:0;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:var(--noche);color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center}
   #b-avisos{position:relative;display:grid;place-items:center;width:44px;height:44px;border-radius:14px}
   #b-avisos:hover{background:#f6f0e6}
   /* El asistente es el GangaBeast de cada quien: un círculo con un anillo que respira y gira mientras escucha. */
@@ -228,6 +235,7 @@
   <nav id="lado" aria-label="Secciones"></nav>
   <header id="arriba">
     <div class="ancha">
+      <div id="atajos"></div>
       <div class="desp"><button id="b-lugar" type="button" aria-expanded="false"></button></div>
       <label id="buscar" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="q" type="search" placeholder="Buscar cliente, RIF o nota" aria-label="Buscar cliente, RIF o nota" autocomplete="off"></label>
     </div>
@@ -411,7 +419,7 @@
     recibo: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
     barras: 'M4 20h16M7 20v-6M12 20V5M17 20v-9', informe: 'M6 3h8l4 4v14H6zM14 3v4h4M9 17v-3M12 17v-6M15 17v-4',
     ruta: 'M4 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0M16 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M8 18h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7',
-    menu: 'M4 7h16M4 12h16M4 17h10'
+    menu: 'M4 7h16M4 12h16M4 17h10', casa: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z'
   };
   var GRUPOS = [
     ['Ventas', ['cotizar', 'facturas', 'fichas', 'cartera', 'saldos', 'mimes', 'escrutinio']],
@@ -530,7 +538,23 @@
     return r;
   }
 
-  $('b-lugar').addEventListener('click', function () { var l = lugares(); if (l.length > 1) desplegar(this, l); });
+  // Orden de Juan Pablo (29-dic-2026): el desplegable lleva solo las plataformas. Lo demás se abre desde General, con la casita.
+  // Quien trabaja en una sola marca no tiene General: sus otras pantallas (el CRM) le quedan como botón.
+  function plataformas() { return lugares().filter(function (l) { return MARCAS[l[3]] || l[3] === 'diruta'; }); }
+  function hayAdonde() { return plataformas().some(function (l) { return l[3] !== actual; }); }
+  var firmaAtajos = '';
+  function pintarAtajos() {
+    var todo = lugares(), g = todo.filter(function (l) { return l[3] === 'general'; });
+    var l = g.length ? (actual === 'general' ? [] : g) : plataformas().length ? todo.filter(function (x) { return !MARCAS[x[3]] && x[3] !== 'diruta'; }) : [];
+    var firma = l.map(function (x) { return x[3] + !!x[2].aqui + (x[2].cuenta || ''); }).join();
+    if (firma === firmaAtajos) return;
+    firmaAtajos = firma;
+    $('atajos').replaceChildren.apply($('atajos'), l.map(function (x) {
+      return fila(x[3] === 'general' ? 'Ir a General' : x[0], x[1], { aqui: x[2].aqui, cuenta: x[2].cuenta, dibujo: x[3] === 'general' ? 'casa' : SUELTAS[x[3]] });
+    }));
+  }
+
+  $('b-lugar').addEventListener('click', function () { if (hayAdonde()) desplegar(this, plataformas()); });
   $('b-yo').addEventListener('click', function () {
     var l = [];
     if (manda()) l.push(['Ver como…', elegirComo]);
@@ -608,6 +632,7 @@
   function rotular() {
     if ($('taller').hidden) return;
     pintarLado();
+    pintarAtajos();
     if (actual === 'general') pintarGeneral();
     var w = panel(actual), n = w && w.document.getElementById('sxbn');
     poner($('buscar'), 'hidden', !(w && w.document.getElementById('sxq')));
@@ -621,7 +646,7 @@
   function pintarBarra(id) {
     if (actual !== id) { limpiarBusca(); actual = id; firmaLado = ''; grupoAbierto = null; }
     var b = $('b-lugar'), yo = como ? como.n : localStorage.getItem('ita_eq_n') || localStorage.getItem(YO) || '', u = $('b-yo');
-    b.innerHTML = '<span></span>' + (lugares().length > 1 ? FL : '');
+    b.innerHTML = '<span></span>' + (hayAdonde() ? FL : '');
     b.firstChild.textContent = MARCAS[id] ? MARCAS[id][telefono.matches ? 'corto' : 'nombre'] : { general: 'General', crm: 'CRM', conciliacion: 'Conciliación', rutas: 'Rutas', visitas: 'Visitas de AURA', informes: 'Informes', diruta: 'DI RUTA' }[id];
     u.innerHTML = '<span class="cara"></span><span></span>' + FL;
     u.firstChild.textContent = yo.charAt(0);
