@@ -430,6 +430,14 @@ try {
   const m0 = await cajasDe(), par2 = par.map((x) => ({ ...x, id: x.id + 10, numero: 951, valor: x.valor * 2, obs: x.obs.replace('Bs110.000,00', 'Bs220.000,00').replace('Bs300,00', '') }));
   await api('cuadrar', jp, { filas: par2 }); const m1 = await cajasDe();
   ok(m1[49].saldo === m0[49].saldo && m1[51].saldo === m0[51].saldo && m1[51].saldo_bs === m0[51].saldo_bs, 'un traslado ya anotado a mano no se cuenta dos veces');
+  { // Un traslado del banco sin bolívares escritos en POS Gold: el dinero salió igual.
+    const a = await cajasDe(), sin = par.map((x) => ({ ...x, id: x.id + 20, numero: 952, obs: '24/12/2026 IT TRASLADO DE BOLIVARES A DIVISAS' }));
+    await api('cuadrar', jp, { filas: sin });
+    const d = await api('datos?mes=2026-12', jp), c = await cajasDe(), f = d.pos.find((x) => x.documento === 'TRC 952' && x.caja === 51), otro = d.pos.find((x) => x.documento === 'TRC 952' && x.caja === 49);
+    ok(f.calculado === 1 && f.tasa > 1000 && f.bolivares === Math.round(10000 * f.tasa) && !otro.calculado && otro.bolivares === null && c[51].saldo_bs === a[51].saldo_bs - f.bolivares, 'un traslado sin bolívares se descuenta del banco a la tasa del día, marcado como calculado');
+    await api('cuadrar', jp, { filas: sin.map((x) => ({ ...x, valor: 0 })) });
+    ok((await cajasDe())[51].saldo_bs === a[51].saldo_bs, 'y si lo anulan deja de contar');
+  }
   await api('cuadrar', jp, { filas: par2.map((x) => ({ ...x, valor: 0 })) }); const m2 = await cajasDe();
   ok(m2[49].saldo === m0[49].saldo - 20000 && m2[51].saldo === m0[51].saldo + 20000, 'un traslado anulado en POS Gold deja de contar en las dos cajas');
   const seis = { id: 1, caja: 49, tipo: 'RC', numero: 5806, nat: 'D', fecha: '2026-12-20', valor: 43.2 };

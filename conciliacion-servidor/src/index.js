@@ -3,7 +3,7 @@
 // el saldo en bolívares, si la tasa es negociada o personal, notas, y lo que aún no se ha reportado.
 import * as acceso from './acceso.js';
 import { Falla, exigir } from './falla.js';
-import { leido, comparar, unir } from './api.js';
+import { leido, lecturas, comparar, unir } from './api.js';
 import { observacion, facturas } from './leer.js';
 import * as cruces from './cruces.js';
 import * as control from './control.js';
@@ -25,12 +25,18 @@ const subir = (env) => env.DB.prepare("UPDATE ajustes SET valor=valor+1 WHERE cl
 // referencia, tasa y monto. Los bolívares entraron una sola vez: cuenta=1 marca el único que se suma.
 // Un documento en $0 está anulado en POS Gold: sus bolívares no cuentan.
 // Lo corregido en «notas» manda sobre lo que se pegó en POS Gold.
+// El saldo en bolívares parte del cierre del 21-dic.
+const CIERRE = '2026-12-21';
+// A veces en POS Gold hacen un traslado del banco y no escriben los bolívares. El dinero salió igual: se cuenta con la tasa más usada ese día (o el último día con tasa)
+// y queda marcado como calculado hasta que los escriban.
+const SIN_BS = `(p.tipo='TRC' AND p.fecha>'${CIERRE}' AND COALESCE(n.bolivares, p.bolivares) IS NULL AND p.caja IN (SELECT id FROM cajas WHERE bolivares=1))`;
+const TASA_DIA = '(SELECT q.tasa FROM pos q WHERE q.tasa>0 AND q.bolivares>0 AND q.fecha<=p.fecha GROUP BY q.fecha, q.tasa ORDER BY q.fecha DESC, COUNT(*) DESC, q.tasa DESC LIMIT 1)';
 const corregido = (y) => `SELECT p.id, p.caja, p.documento, p.tipo, p.nat, p.fecha, p.tercero, p.valor, p.asesor, p.detalle, p.factura, p.referencia,
-    CAST(substr(p.id, instr(p.id, ':') + 1) AS INTEGER) orden, COALESCE(n.tasa, p.tasa) tasa, COALESCE(n.bolivares, p.bolivares) bolivares, p.comision, n.comision puesta,
+    CAST(substr(p.id, instr(p.id, ':') + 1) AS INTEGER) orden, COALESCE(n.tasa, p.tasa, CASE WHEN ${SIN_BS} THEN ${TASA_DIA} END) tasa, COALESCE(n.bolivares, p.bolivares, CASE WHEN ${SIN_BS} THEN CAST(ROUND(p.valor*COALESCE(n.tasa, ${TASA_DIA})) AS INTEGER) END) bolivares, ${SIN_BS} calculado, p.comision, n.comision puesta,
     COALESCE(n.linea, p.linea) linea, COALESCE(n.tasa_tipo, '') tasa_tipo, COALESCE(n.nota, '') nota, COALESCE(n.por, '') nota_por, (n.tasa IS NOT NULL OR n.bolivares IS NOT NULL OR n.comision IS NOT NULL) corregido, x.chat, x.por chat_por, x.cuando chat_cuando,
     CASE WHEN p.referencia='' OR COALESCE(n.bolivares, p.bolivares) IS NULL THEN p.id WHEN n.bolivares IS NOT NULL THEN p.documento ELSE '' END suelto
   FROM pos p LEFT JOIN notas n ON n.documento=p.documento LEFT JOIN cruces x ON x.documento=p.documento WHERE p.valor<>0 ${y}`;
-const movimientos = (y = '') => `SELECT id, caja, documento, tipo, nat, fecha, tercero, valor, asesor, detalle, factura, referencia, orden, tasa, bolivares, linea, tasa_tipo, nota, nota_por, corregido,
+const movimientos = (y = '') => `SELECT id, caja, documento, tipo, nat, fecha, tercero, valor, asesor, detalle, factura, referencia, orden, tasa, bolivares, linea, tasa_tipo, nota, nota_por, corregido, calculado,
     COALESCE(MAX(puesta) OVER g, comision) comision, ROW_NUMBER() OVER (g ORDER BY valor DESC, id) cuenta, COUNT(*) OVER g reparto, SUM(valor) OVER g valor_total, MAX(chat) OVER g chat, MAX(chat_por) OVER g chat_por, MAX(chat_cuando) OVER g chat_cuando
   FROM (${corregido(y)}) WINDOW g AS (PARTITION BY caja, nat, referencia, tasa, bolivares, suelto)`;
 // Lo que un documento mueve en el banco: los bolívares y, además, la comisión que se queda el banco.
@@ -51,8 +57,7 @@ const SALDO = `c.saldo + ${TRASLADOS('dolares')}`;
 const SIN_ANOTAR = `CASE WHEN c.bs_auto=1 THEN CAST(ROUND(COALESCE((SELECT SUM(-s) FROM (SELECT ${SALDO} s FROM cajas c WHERE c.bolivares=0) WHERE s<-100), 0)
   * COALESCE((SELECT tasa FROM pos WHERE tasa>0 AND bolivares>0 ORDER BY fecha DESC, id DESC LIMIT 1), 0)) AS INTEGER) ELSE 0 END`;
 
-// El saldo en bolívares parte del cierre del 21-dic: corregir algo de antes cambia cómo se ve ese día, no lo que hay hoy en el banco.
-const CIERRE = '2026-12-21';
+// Corregir algo de antes del cierre cambia cómo se ve ese día, no lo que hay hoy en el banco.
 const sinMover = (env, vieja, pasos) => {
   const mover = (s) => env.DB.prepare(`UPDATE cajas AS c SET ajuste_bs=ajuste_bs ${s} (${SUMA_BS}) WHERE bolivares=1 AND bs_auto=1 AND ajuste_bs IS NOT NULL`);
   return vieja ? [mover('+'), ...pasos, mover('-')] : pasos;
@@ -149,7 +154,7 @@ const RUTAS = {
       // revisar: los bolívares entre la tasa no dan los dólares del recibo.
       env.DB.prepare(`WITH c AS MATERIALIZED (SELECT id, saldo, CASE WHEN bolivares=1 AND ajuste_bs IS NOT NULL THEN ajuste_bs + ${SUMA_POS} END base FROM cajas c)
         SELECT * FROM (SELECT p.documento, p.tipo, p.nat, p.fecha, p.caja, p.tercero, p.valor, p.asesor, p.detalle, p.factura, p.referencia, p.tasa, p.bolivares, p.comision, p.linea,
-          p.cuenta, p.reparto, p.valor_total, p.tasa_tipo, p.nota, p.nota_por, p.corregido, p.orden, p.chat, p.chat_por, p.chat_cuando,
+          p.cuenta, p.reparto, p.valor_total, p.tasa_tipo, p.nota, p.nota_por, p.corregido, p.calculado, p.orden, p.chat, p.chat_por, p.chat_cuando,
           (${cruces.ES_PAGO('p.')} AND ${cruces.ES_CLIENTE('p.tercero')} AND p.chat IS NULL AND p.cuenta=1 AND p.fecha>='${cruces.DESDE}') por_cruzar,
           (p.nat='D' AND p.tipo LIKE 'RC%' AND p.detalle LIKE 'PENDIENTE%') pendiente,
           (p.tasa IS NOT NULL AND p.bolivares IS NOT NULL AND ABS(p.bolivares/p.tasa-p.valor_total)>100) revisar,
@@ -390,6 +395,7 @@ async function atender(req, env) {
   const url = new URL(req.url), clave = req.method + ' ' + url.pathname.replace(/^\/api\//, '');
   const cuerpo = req.method === 'POST' ? await req.json().catch(() => null) || {} : {};
   if (Object.hasOwn(ABIERTAS, clave)) return ABIERTAS[clave](env, cuerpo);
+  if (clave === 'POST lecturas') return lecturas(env, req, cuerpo);
   if (clave === 'POST leido') return leido(env, req, cuerpo, async (cajas) => {
     if (!cajas.length) return;
     await env.DB.batch([...cajas.flatMap((c) => unir(env, c)), subir(env)]);
