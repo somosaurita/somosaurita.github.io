@@ -13,6 +13,7 @@
 
   /* ---------- la ubicación del teléfono ---------- */
   function encender() {
+    if (R.COMO) return avisar('Aquí solo estás mirando.');
     if (!navigator.geolocation) { estado = 'negada'; return pintarU(); }
     localStorage.setItem(QUIERE, '1'); if (estado !== 'si') estado = 'buscando';
     if (vigila !== null) navigator.geolocation.clearWatch(vigila);
@@ -71,12 +72,14 @@
     }
     if (!D.pedidos.length && vigila !== null) { detener(); estado = 'no'; }
     // Ya la había encendido antes en este teléfono: con pedidos nuevos vuelve sola.
-    if (D.pedidos.length && vigila === null && localStorage.getItem(QUIERE) === '1' && estado !== 'negada') encender();
+    if (!R.COMO && D.pedidos.length && vigila === null && localStorage.getItem(QUIERE) === '1' && estado !== 'negada') encender();
     pintar();
     if (!conAvisos) { conAvisos = true; R.avisos(api, $('activar'), $('sin-avisos'), 'Activa los avisos y te suena cuando te asignen un pedido, aunque tengas esto cerrado.'); }
   }
   setInterval(function () { if (!document.hidden && localStorage.getItem(api.LLAVE) && D) traer(); }, 12000);
-  function afuera() { detener(); D = null; localStorage.removeItem(api.LLAVE); saludo('DI RUTA', 'Este teléfono no tiene acceso. Pide tu enlace a quien te asigna los pedidos.'); }
+  function afuera() {
+    if (R.COMO) return saludo('DI RUTA', 'Abre DI RUTA una vez y vuelve a «Ver como…».');
+    detener(); D = null; localStorage.removeItem(api.LLAVE); saludo('DI RUTA', 'Este teléfono no tiene acceso. Pide tu enlace a quien te asigna los pedidos.'); }
 
   var firma = '', conAvisos = false;
   function pintar() {

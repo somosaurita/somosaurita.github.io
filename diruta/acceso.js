@@ -3,8 +3,13 @@ window.DiRuta = (function () {
   'use strict';
   var base = document.currentScript.src.replace(/[^/]*$/, '');
   var servidor = fetch(base + 'config.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (c) { return c.servidor; }).catch(function () { return ''; });
+  // «Ver como…» de Somos Aurita: el jefe mira la pantalla de esa persona con su propia llave. El servidor solo le deja leer.
+  var COMO = (/[?&]como=(\d+)/.exec(location.search) || [])[1] || '';
+  function conComo(ruta) { return COMO && ruta !== 'entrar' ? ruta + (ruta.indexOf('?') < 0 ? '?' : '&') + 'como=' + COMO : ruta; }
   function cliente(LLAVE) {
+    if (COMO) LLAVE = 'aurita_diruta_llave';
     async function pedir(ruta, cuerpo) {
+      ruta = conComo(ruta);
       var s = await servidor, llave = localStorage.getItem(LLAVE), r, d;
       if (!s) throw new Error('DI RUTA todavía no está encendida.');
       try {
@@ -16,7 +21,7 @@ window.DiRuta = (function () {
     }
     // Un archivo de un chat: viene como tal, no como datos.
     async function bajar(ruta) {
-      var r = await fetch(await servidor + '/api/' + ruta, { headers: { authorization: 'Bearer ' + localStorage.getItem(LLAVE) } });
+      var r = await fetch(await servidor + '/api/' + conComo(ruta), { headers: { authorization: 'Bearer ' + localStorage.getItem(LLAVE) } });
       if (!r.ok) throw new Error((await r.json().catch(function () { return {}; })).error || 'No se pudo abrir el archivo.');
       return r.blob();
     }
@@ -76,6 +81,7 @@ window.DiRuta = (function () {
   var PUEDE = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   /** Pone en «caja» la invitación a activarlos y en «pie» el botón para quitarlos. «para» dice de qué se entera esa persona. */
   function avisos(api, caja, pie, para) {
+    if (COMO) return;
     var NO = api.LLAVE + '_sin_avisos', activos = false, nota = '';
     function registro() { return navigator.serviceWorker.register(base + 'sw.js').then(function (r) { return r.active ? r : new Promise(function (ok) { var w = r.installing || r.waiting; w.addEventListener('statechange', function () { if (w.state === 'activated') ok(r); }); }); }); }
     async function suscribir() {
@@ -216,7 +222,7 @@ window.DiRuta = (function () {
   }
 
   return {
-    avisos: avisos, avisoIphone: IPHONE && !SUELTA ? 'Para recibir avisos en el iPhone, antes de entrar toca Compartir y «Agregar a inicio». Entra desde ese ícono.' : '',
+    COMO: COMO, avisos: avisos, avisoIphone: IPHONE && !SUELTA ? 'Para recibir avisos en el iPhone, antes de entrar toca Compartir y «Agregar a inicio». Entra desde ese ícono.' : '',
     cliente: cliente, icono: icono, entrega: entrega, estado: estado, pasos: pasos, servidor: servidor,
     HORA: { manana: 'Mañana (8:00 a 12:00)', tarde: 'Tarde (12:00 a 17:00)' },
     // Dónde ve el cliente su pedido.

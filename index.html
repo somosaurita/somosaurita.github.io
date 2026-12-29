@@ -317,7 +317,7 @@
     ['juanpablo', 'Juan Pablo'], ['miller', 'Miller'], ['misael', 'Misael'], ['kelwin', 'Kelwin'], ['gabriela', 'Gabriela']];
   function manda() { return JEFES.indexOf(limpio(localStorage.getItem(YO) || '')) >= 0; }
   try { como = JSON.parse(sessionStorage.getItem(COMO)); } catch (x) { /* sin nadie elegido */ }
-  if (!manda() || !como || !GENTE.some(function (g) { return g[0] === como.u; })) { como = null; sessionStorage.removeItem(COMO); }
+  if (!manda() || !como || !(como.dr ? Rutas.es(localStorage.getItem(YO) || '') : GENTE.some(function (g) { return g[0] === como.u; }))) { como = null; sessionStorage.removeItem(COMO); }
   Object.keys(sessionStorage).forEach(function (k) { if (/_vc$/.test(k)) sessionStorage.removeItem(k); });
 
   function tiene(id) { return !!localStorage.getItem(MARCAS[id].llave) && (!como || como.marcas.indexOf(id) >= 0); }
@@ -345,6 +345,18 @@
       }));
     }).then(function (l) { return l.filter(function (p) { return (p.marcas.length || (Conc.es(p.u) && Conc.deCasa(localStorage.getItem(YO) || ''))) && p.u !== limpio(localStorage.getItem(YO) || ''); }); });
   }
+  // Las tiendas y los deliverys de DI RUTA no tienen usuario aquí: su lista la da el servidor de DI RUTA, y solo a Juan Pablo.
+  function genteDiruta(otra) {
+    if (!Rutas.es(localStorage.getItem(YO) || '')) return Promise.resolve([]);
+    var K = 'aurita_diruta_llave';
+    return fetch('diruta/config.json').then(function (r) { return r.json(); }).then(function (c) {
+      function pedir(ruta, cuerpo) { return fetch(c.servidor + '/api/' + ruta, { method: cuerpo ? 'POST' : 'GET', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + (localStorage.getItem(K) || '') }, body: cuerpo && JSON.stringify(cuerpo) }); }
+      return pedir('gente').then(function (r) {
+        if (r.status === 401 && !otra) return pedir('entrar', { conciliacion: localStorage.getItem(Conc.LLAVE) || '' }).then(function (e) { return e.ok ? e.json().then(function (x) { localStorage.setItem(K, x.llave); return genteDiruta(true); }) : []; });
+        return r.ok ? r.json().then(function (l) { return l.gente.map(function (p) { return { u: 'diruta:' + p.id, n: p.nombre, marcas: [], dr: { id: p.id, tienda: p.rol === 'comercio' } }; }); }) : [];
+      });
+    }).catch(function (e) { console.warn('Gente de DI RUTA', e); return []; });
+  }
   function pintarViendo() {
     $('viendo').hidden = !como;
     if (como) $('viendo').firstChild.textContent = 'Ves todo como ' + como.n + '. Solo para mirar: no se cambia nada.';
@@ -361,12 +373,17 @@
     preguntarCrm();
   }
   function elegirComo() {
-    gente().then(function (l) {
-      var filas = l.map(function (p) { return [p.n, function () { verComo(p); }, { aqui: !!como && como.u === p.u }]; });
+    Promise.all([gente(), genteDiruta()]).then(function (x) {
+      function fila(p) { return [p.n, function () { verComo(p); }, { aqui: !!como && como.u === p.u }]; }
+      var filas = x[0].map(fila), tiendas = x[1].filter(function (p) { return p.dr.tienda; }), motos = x[1].filter(function (p) { return !p.dr.tienda; }), corte = filas.length;
+      filas = filas.concat(tiendas.map(fila), motos.map(fila));
       cerrarHojas();
       desplegar($('b-yo'), filas, true);
       var h = document.querySelector('.hoja'), t = nodo('div', 'titulo', 'Ver todo como…');
-      if (h) h.prepend(t);
+      if (!h) return;
+      var b = h.querySelectorAll('button');
+      [[corte, tiendas, 'Tiendas de DI RUTA'], [corte + tiendas.length, motos, 'Deliverys de DI RUTA']].forEach(function (g) { if (g[1].length && b[g[0]]) b[g[0]].before(nodo('div', 'titulo', g[2])); });
+      h.prepend(t);
     }).catch(function () { alert('No se pudo cargar la lista. Revisa tu conexión.'); });
   }
   $('viendo').querySelector('button').addEventListener('click', function () { verComo(null); });
@@ -869,8 +886,8 @@
   // Las visitas de la web son solo de Juan Pablo. Los números los cuida el servidor.
   function veVisitas() { return (!como || Rutas.es(como.u)) && Rutas.es(localStorage.getItem(YO) || ''); }
   // DI RUTA, la plataforma nueva (29-dic-2026). Mientras se construye la ve solo Juan Pablo.
-  function veDiruta() { return veVisitas(); }
-  function abrirDiruta() { mostrarMarco('diruta', 'DI RUTA', 'diruta/?v=' + Date.now()); }
+  function veDiruta() { return como && como.dr ? Rutas.es(localStorage.getItem(YO) || '') : veVisitas(); }
+  function abrirDiruta() { var d = como && como.dr; mostrarMarco('diruta', 'DI RUTA', 'diruta/' + (!d ? '?' : (d.tienda ? '?comercio&' : 'repartidor/?') + 'como=' + d.id + '&') + 'v=' + Date.now()); }
   function abrirVisitas() { mostrarMarco('visitas', 'Visitas de AURA', 'visitas/?v=' + Date.now()); }
   // GangaBeast, «Todo el equipo»: la oficina 3D va donde estaba la isla. Orden de Juan Pablo, 24-dic-2026.
   // Orden de Juan Pablo (24-dic-2026): la oficina es para todo el equipo. Quien no tiene «Todo el equipo» la ve en su propia tarjeta, debajo de su GangaBeast.
@@ -949,6 +966,7 @@
 
   function dentro() {
     var con = IDS.filter(tiene);
+    if (como && como.dr) return abrirDiruta();
     // Kelwin y Gabriela solo tienen Conciliación.
     if (!con.length) return abrirConc();
     // Quien toca un aviso del teléfono va directo al CRM. Al recargar se vuelve a donde se estaba.

@@ -102,6 +102,8 @@ const REPARTIDOR = {
 
 const JEFE = {
   ...mapas.RUTAS,
+  // Para el «Ver como…» de Somos Aurita.
+  'GET gente': async (env) => ({ gente: (await env.DB.prepare("SELECT id, nombre, rol FROM personas WHERE rol<>'jefe' AND activo=1 AND prueba=0 ORDER BY rol, nombre").all()).results }),
   'GET datos': async (env, u, q) => {
     const [desde, hasta] = fechas(q);
     // Hoy también salen los de días anteriores que no se han cerrado.
@@ -288,6 +290,17 @@ async function seguir(env, b, despues) {
 }
 const ABIERTAS = { 'POST seguir': seguir, 'POST entrar': acceso.entrar, 'POST invitacion': acceso.verInvitacion, 'POST aceptar': acceso.aceptar, 'POST mapas': mapas.pedir };
 
+/** El jefe mira la pantalla de un comercio o de un repartidor. Solo lectura: nada que cambie algo pasa por aquí. */
+async function verComo(env, u, id, clave, q) {
+  exigir(u.rol === 'jefe', 403, 'Eso no lo puedes hacer.');
+  const p = await acceso.persona(env, id);
+  exigir(p && p.rol !== 'jefe', 404, 'Esa persona ya no está en DI RUTA.');
+  exigir(clave.startsWith('GET '), 403, `Estás viendo como ${p.nombre}: aquí no se cambia nada.`);
+  const suyas = p.rol === 'comercio' ? COMERCIO : REPARTIDOR;
+  exigir(Object.hasOwn(suyas, clave), 404, 'Eso no lo ve esa persona.');
+  return suyas[clave](env, p, q, {});
+}
+
 async function atender(req, env, ctx) {
   const url = new URL(req.url), clave = req.method + ' ' + url.pathname.replace(/^\/api\//, '');
   const cuerpo = req.method === 'POST' ? await req.json().catch(() => null) || {} : {};
@@ -295,6 +308,8 @@ async function atender(req, env, ctx) {
   const despues = (p) => ctx.waitUntil(p.catch((e) => console.error('después', e.stack)));
   if (Object.hasOwn(ABIERTAS, clave)) return ABIERTAS[clave](env, cuerpo, despues);
   const u = await acceso.quien(env, req);
+  const como = Number(url.searchParams.get('como')) || 0;
+  if (como) return verComo(env, u, como, clave, url.searchParams);
   u.despues = despues;
   if (clave === 'GET datos') await dePrueba(env, despues);
   if (Object.hasOwn(avisos.RUTAS, clave)) return avisos.RUTAS[clave](env, u, url.searchParams, cuerpo);

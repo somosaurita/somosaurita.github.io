@@ -258,6 +258,17 @@ try {
   }
 
   {
+  const g = (await api('gente', jp)).gente, t = g.find((x) => x.rol === 'comercio'), r = g.find((x) => x.id === uno), mira = (ruta, id, c) => api(ruta + (ruta.includes('?') ? '&' : '?') + 'como=' + id, jp, c);
+  ok(t && r && !g.some((x) => x.rol === 'jefe') && (await api('gente', co)).e === 403, 'la lista de «Ver como» solo la pide el jefe');
+  const dt = await mira('datos', t.id), mr = await mira('mis', uno);
+  ok(dt.yo?.nombre === t.nombre && dt.pedidos.length && dt.pedidos.every((x) => x.comercio === t.nombre) && dt.comercios.length === 0, 'como una tienda ve solo lo de esa tienda');
+  ok(mr.nombre === r.nombre && Array.isArray(mr.pedidos), 'como un delivery ve lo que ese delivery lleva');
+  const antes = (await api('datos', jp)).pedidos.length;
+  ok((await mira('pedido', t.id, nuevo())).e === 403 && (await mira('posicion', uno, { lat: 10, lng: -66, precision: 5 })).e === 403 && (await mira('avisos', uno, {})).e === 403 && (await api('datos', jp)).pedidos.length === antes, 'mirando como otra persona no se cambia nada');
+  ok((await api('datos?como=' + t.id, rd)).e === 403 && (await api('mis?como=' + uno, co)).e === 403 && (await mira('datos', 9999)).e === 404 && (await mira('gente', t.id)).e === 404, 'nadie más puede mirar como otra persona');
+  }
+
+  {
   const K = 'x'.repeat(39);
   ok((await api('mapas', '', { que: 'mapa' })).clave === '' && (await api('mapas', jp)).puesta === false, 'sin clave de Google se usa el mapa gratis');
   ok((await api('clave-mapas', co, { clave: K })).e === 403 && (await api('clave-mapas', rd, { clave: K })).e === 403 && (await api('clave-mapas', jp, { clave: 'corta' })).e === 400, 'la clave solo la pone el jefe, y completa');

@@ -13,7 +13,7 @@
 
   /* ---------- entrar: Juan Pablo con su sesión; el comercio con su enlace ---------- */
   async function entrar() {
-    if (TIENDA) throw new Error('Este teléfono no tiene acceso. Pide tu enlace a DI RUTA.');
+    if (TIENDA && !R.COMO) throw new Error('Este teléfono no tiene acceso. Pide tu enlace a DI RUTA.');
     var C = window.Conciliacion, c = localStorage.getItem(C.LLAVE), r;
     try { if (c) r = await api.pedir('entrar', { conciliacion: c }); } catch (e) { if (e.estado !== 401) throw e; }
     if (!r) { await C.sola(); r = await api.pedir('entrar', { conciliacion: localStorage.getItem(C.LLAVE) }); }
@@ -518,7 +518,7 @@
   }
 
   /* ---------- abrir ---------- */
-  var codigo = TIENDA && (/#entrar=([0-9a-f]{64})$/.exec(location.hash) || [])[1];
+  var codigo = TIENDA && !R.COMO && (/#entrar=([0-9a-f]{64})$/.exec(location.hash) || [])[1];
   pintar();
   if (codigo) {
     var limpia = function () { history.replaceState(null, '', location.pathname + location.search); };
