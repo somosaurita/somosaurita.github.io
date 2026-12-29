@@ -364,3 +364,9 @@ dialog .principal{margin-left:auto}
   #b-filtros{display:block;justify-self:start}
   #lista header:not(.con-filtros) .fila{display:none}
 }
+#k-tabla small{display:block;color:var(--suave)}
+#k-tabla td{overflow-wrap:break-word}
+/* Con el dedo, todo lo que se toca mide lo que mide un dedo. */
+@media (pointer:coarse){
+  .pastillas button,button.plano,#v-ltareas .plano,.acciones .plano,#p-tareas .plano,.rapida .plano,select{min-height:44px}
+}

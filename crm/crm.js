@@ -1090,21 +1090,23 @@
       var t = $('k-tabla');
       t.textContent = '';
       var h = t.appendChild(crear('thead')).appendChild(crear('tr'));
-      ['Nombre', 'Teléfono', 'Correo', 'Redes', 'Es', 'Prefiere', 'Etapa', 'Lo atiende', 'Entró', 'Última actividad'].forEach(function (x) { h.appendChild(crear('th', '', x)); });
+      ['Nombre', 'Contacto', 'Redes', 'Etapa', 'Lo atiende', 'Entró', 'Última actividad'].forEach(function (x) { h.appendChild(crear('th', '', x)); });
       var b = t.appendChild(crear('tbody'));
       r.forEach(function (c) {
         var tr = b.appendChild(crear('tr', 'abre')), n = crear('button', 'enlace', c.nombre || 'Cliente sin nombre');
         tr.onclick = function () { irAlChat(c.id); };
         tr.appendChild(con(crear('td'), n, etiquetas(c.etiquetas)));
+        if (c.genero) tr.lastChild.appendChild(crear('small', '', GENEROS[c.genero]));
         var redes = tr.appendChild(crear('td'));
-        [c.telefono, c.correo].forEach(function (x) { tr.insertBefore(crear('td', '', x), redes); });
+        // Teléfono, correo y preferencia van juntos: con una columna para cada uno, la tabla no cabía.
+        var datos = tr.insertBefore(crear('td'), redes);
+        [c.telefono, c.correo].filter(Boolean).forEach(function (x) { datos.appendChild(crear('div', '', x)); });
+        if (c.red) datos.appendChild(crear('small', '', 'Prefiere ' + REDES[c.red]));
         c.redes.forEach(function (x) { redes.appendChild(crear('div', '', [REDES[x.tipo], x.usuario || x.canal].filter(Boolean).join(' · '))); });
-        [GENEROS[c.genero] || '', REDES[c.red] || '', c.estado === 'abierto' ? c.etapa : ESTADOS[c.estado], c.asignado ? nombreDe(c.asignado) : 'Sin asignar', hora(c.creado), hora(c.ultimo)].forEach(function (x) { tr.appendChild(crear('td', '', x)); });
+        [c.estado === 'abierto' ? c.etapa : ESTADOS[c.estado], c.asignado ? nombreDe(c.asignado) : 'Sin asignar', hora(c.creado), hora(c.ultimo)].forEach(function (x) { tr.appendChild(crear('td', '', x)); });
       });
-      // Una columna sin ningún dato solo quita espacio a las demás.
-      if (r.length) Array.from(h.children).forEach(function (x, i) { if (Array.from(b.rows).every(function (f) { return !f.cells[i].textContent.trim(); })) { x.hidden = true; Array.from(b.rows).forEach(function (f) { f.cells[i].hidden = true; }); } });
-      if (!r.length) b.appendChild(crear('tr')).appendChild(crear('td', 'suave', 'No hay contactos aquí.')).colSpan = 10;
-      else if (r.length < todo.n) b.appendChild(crear('tr')).appendChild(crear('td', 'suave', 'Se ven los ' + r.length + ' más recientes. Busca por nombre, teléfono, correo o usuario para ver otros.')).colSpan = 10;
+      if (!r.length) b.appendChild(crear('tr')).appendChild(crear('td', 'suave', 'No hay contactos aquí.')).colSpan = 7;
+      else if (r.length < todo.n) b.appendChild(crear('tr')).appendChild(crear('td', 'suave', 'Se ven los ' + r.length + ' más recientes. Busca por nombre, teléfono, correo o usuario para ver otros.')).colSpan = 7;
     });
   }
   alEscribir($('k-buscar'), cargarContactos);

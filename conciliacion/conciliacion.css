@@ -384,3 +384,7 @@ li{margin:4px 0}
 #lista .comision{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:0 16px 14px}
 #lista .comision button{display:inline-block;width:auto;min-height:44px;padding:0 16px;border-radius:13px;font-weight:700;text-align:center}
 #lista .comision .principal{background:var(--tinta);color:#fff}
+/* Con el dedo, todo lo que se toca mide lo que mide un dedo. */
+@media (pointer:coarse){
+  #tipos button,.menu button,.borrador.ya button:not(.quitar),fieldset label,#f-rastro .casilla{min-height:44px}
+}
