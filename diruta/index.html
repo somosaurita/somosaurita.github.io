@@ -94,9 +94,18 @@
 
 <dialog id="d-mapa" aria-labelledby="m-titulo"><form id="f-mapa">
   <h2 id="m-titulo"></h2>
-  <div class="linea"><input class="campo" id="m-buscar" aria-label="Buscar zona o pegar ubicación" placeholder="Zona, avenida o ubicación pegada"><button>Buscar</button></div>
+  <div class="linea"><input class="campo" id="m-buscar" aria-label="Buscar zona o pegar ubicación" placeholder="Escribe la zona, avenida o sitio" autocomplete="off"><button>Buscar</button></div>
   <p id="m-aviso" class="suave" role="status"></p><div id="m-mapa"></div>
   <div class="acciones"><button type="button" id="m-usar" class="pri">Usar este punto</button><button type="button" data-cerrar>Cancelar</button></div>
+  <button type="button" id="m-google" class="plano" hidden>Conectar Google Maps</button>
+</form></dialog>
+
+<dialog id="d-google" aria-labelledby="goo-titulo"><form id="f-google">
+  <h2 id="goo-titulo">Conectar Google Maps</h2>
+  <p>Pega la clave que te da Google. Aquí se prueba antes de guardarla.</p>
+  <label>Clave de Google Maps<input class="campo" name="clave" type="password" required autocomplete="off" maxlength="120"></label>
+  <p class="suave">El panel se detiene antes de pasar lo que Google regala cada mes y sigue con el mapa gratis.</p>
+  <p class="error" role="alert"></p><div class="acciones"><button class="pri">Probar y guardar</button><button type="button" data-cerrar>Cancelar</button></div>
 </form></dialog>
 
 <dialog id="d-rep" aria-labelledby="r-titulo"><form id="f-rep-form">

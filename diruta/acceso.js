@@ -105,6 +105,116 @@ window.DiRuta = (function () {
     if (PUEDE && Notification.permission === 'granted' && !localStorage.getItem(NO)) suscribir().catch(function (e) { console.warn(e); }).then(pintar); else pintar();
   }
 
+  /* ---------- mapas: Google cuando hay clave, y si no el gratis ---------- */
+  var CARACAS = [10.4806, -66.9036], cargando = null, conGoogle = [];
+  function guion(src, firma) { return new Promise(function (ok, no) { var s = el('script'); s.src = src; if (firma) { s.integrity = firma; s.crossOrigin = ''; } s.onload = ok; s.onerror = function () { no(new Error('No cargó el mapa de Google.')); }; document.head.append(s); }); }
+  // El servidor da la clave y cuenta el uso. Vacía: no hay, o ya se gastó lo gratis del mes.
+  async function clave(que) {
+    try { var r = await fetch(await servidor + '/api/mapas', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ que: que }) }); return r.ok ? (await r.json()).clave : ''; } catch (e) { return ''; }
+  }
+  function cargarGoogle(k) {
+    return cargando = cargando || new Promise(function (ok, no) {
+      // Google avisa así cuando rechaza la clave, a veces con el mapa ya puesto.
+      window.gm_authFailure = function () { cargando = Promise.reject(new Error('Google no aceptó la clave.')); cargando.catch(function () { }); no(new Error('Google no aceptó la clave.')); conGoogle.splice(0).forEach(function (x) { x[1].remove(); gratis(x[0]); }); };
+      window.__googleListo = ok; setTimeout(function () { no(new Error('Google tardó demasiado.')); }, 12000);
+      guion('https://maps.googleapis.com/maps/api/js?' + new URLSearchParams({ key: k, v: 'weekly', loading: 'async', language: 'es', region: 'VE', callback: '__googleListo' })).catch(no);
+    });
+  }
+  function gratis(m) {
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).on('tileerror', function (e) {
+      // Si el servicio de mapas no responde, cada cuadro se pide una vez al de respaldo.
+      if (!e.tile.__otro) { e.tile.__otro = true; e.tile.src = e.tile.src.replace('tile.openstreetmap.org', 'tile.openstreetmap.de'); }
+    }).addTo(m);
+  }
+  function mapa(id) {
+    var m = L.map(id, { maxZoom: 19 }).setView(CARACAS, 12);
+    clave('mapa').then(async function (k) {
+      if (!k) return gratis(m);
+      await cargarGoogle(k); await google.maps.importLibrary('maps');
+      if (!L.gridLayer.googleMutant) await guion('https://unpkg.com/leaflet.gridlayer.googlemutant@0.15.0/dist/Leaflet.GoogleMutant.js', 'sha256-UkYyo89eACSvR8mu794nHSpV9alIWSm1rDV/YfFQO3E=');
+      conGoogle.push([m, L.gridLayer.googleMutant({ type: 'roadmap', maxZoom: 19 }).addTo(m)]);
+    }).catch(function (e) { console.warn(e); gratis(m); });
+    return m;
+  }
+
+  /* ---------- buscar zonas escribiendo ---------- */
+  var sesion = null;
+  // Google cobra por búsqueda completa: todas las letras hasta elegir van con la misma ficha.
+  function nuevaSesion() { return clave('busca').then(async function (k) { if (!k) return null; await cargarGoogle(k); var p = await google.maps.importLibrary('places'); return { p: p, ficha: new p.AutocompleteSessionToken() }; }).catch(function (e) { console.warn(e); return null; }); }
+  async function deGoogle(g, t) {
+    var r = await g.p.AutocompleteSuggestion.fetchAutocompleteSuggestions({ input: t, sessionToken: g.ficha, includedRegionCodes: ['ve'], language: 'es', region: 've', locationBias: { center: { lat: CARACAS[0], lng: CARACAS[1] }, radius: 50000 } });
+    return r.suggestions.filter(function (x) { return x.placePrediction; }).map(function (x) {
+      var q = x.placePrediction;
+      return { titulo: String(q.mainText || q.text), detalle: String(q.secondaryText || '').replace(/,? ?Venezuela$/, ''), punto: async function () { sesion = null; var l = q.toPlace(); await l.fetchFields({ fields: ['location'] }); return { lat: l.location.lat(), lng: l.location.lng() }; } };
+    });
+  }
+  function nombrar(p) {
+    var titulo = p.name || [p.street, p.housenumber].filter(Boolean).join(' ') || p.district || p.city || '', l = [];
+    [p.name && p.street, p.district, p.city, p.county, p.state].forEach(function (x) { if (x && x !== titulo && l.indexOf(x) < 0) l.push(x); });
+    return { titulo: titulo, detalle: l.slice(0, 3).join(', ') };
+  }
+  async function deGratis(t) {
+    var r = await fetch('https://photon.komoot.io/api/?' + new URLSearchParams({ q: t, lat: CARACAS[0], lon: CARACAS[1], limit: 12, bbox: '-73.4,0.6,-59.8,12.3' }));
+    if (!r.ok) throw new Error('El buscador no respondió.');
+    var ya = {};
+    return (await r.json()).features.filter(function (x) { return x.properties.countrycode === 'VE'; }).map(function (x) {
+      var c = x.geometry.coordinates; return Object.assign(nombrar(x.properties), { punto: async function () { return { lat: c[1], lng: c[0] }; } });
+    }).filter(function (x) { var k = x.titulo.toLowerCase(); if (!k || ya[k + x.detalle.split(', ')[0]]) return false; return ya[k + x.detalle.split(', ')[0]] = true; }).slice(0, 6);
+  }
+  /** Las zonas, calles y sitios que coinciden con lo escrito. */
+  async function lugares(t) {
+    sesion = sesion || nuevaSesion(); var g = await sesion;
+    if (g) try { return { de: 'Google Maps', lista: await deGoogle(g, t) }; } catch (e) { console.warn(e); }
+    return { de: '© OpenStreetMap', lista: await deGratis(t) };
+  }
+  /** Cómo se llama el sitio que se tocó en el mapa. */
+  async function cercaDe(lat, lng) {
+    var x = (await fetch('https://photon.komoot.io/reverse?' + new URLSearchParams({ lat: lat, lon: lng, limit: 1 })).then(function (r) { return r.json(); })).features[0];
+    if (!x) return ''; var n = nombrar(x.properties); return [n.titulo, n.detalle].filter(Boolean).join(', ');
+  }
+  var cuantas = 0;
+  /** Debajo del campo salen las zonas mientras se escribe. alElegir recibe el texto y el punto. */
+  function sugerir(campo, debajoDe, alElegir) {
+    var ul = el('ul', 'zonas'), id = 'zonas-' + ++cuantas, turno = 0, reloj, l = [], va = -1;
+    ul.id = id; ul.hidden = true; ul.setAttribute('role', 'listbox'); ul.setAttribute('aria-label', 'Zonas'); debajoDe.after(ul);
+    campo.setAttribute('role', 'combobox'); campo.setAttribute('aria-autocomplete', 'list'); campo.setAttribute('aria-controls', id); campo.setAttribute('aria-expanded', 'false');
+    function cerrar() { turno++; clearTimeout(reloj); ul.hidden = true; va = -1; campo.setAttribute('aria-expanded', 'false'); campo.removeAttribute('aria-activedescendant'); }
+    function marcar(n) { va = n; [].forEach.call(ul.querySelectorAll('[role=option]'), function (x, i) { x.setAttribute('aria-selected', i === n); if (i === n) { campo.setAttribute('aria-activedescendant', x.id); x.scrollIntoView({ block: 'nearest' }); } }); }
+    async function elegir(x) { cerrar(); try { var p = await x.punto(); alElegir({ titulo: x.titulo, texto: [x.titulo, x.detalle].filter(Boolean).join(', '), lat: p.lat, lng: p.lng }); } catch (e) { console.warn(e); alElegir({ titulo: x.titulo, texto: [x.titulo, x.detalle].filter(Boolean).join(', '), lat: null }); } }
+    campo.addEventListener('input', function () {
+      var t = campo.value.trim(); cerrar();
+      if (t.length < 3 || /^https?:|^-?\d+\.\d+\s*,/.test(t)) return;
+      var este = turno;
+      reloj = setTimeout(async function () {
+        var r; try { r = await lugares(t); } catch (e) { return; }
+        if (este !== turno || document.activeElement !== campo) return;
+        l = r.lista; ul.replaceChildren(); if (!l.length) return;
+        l.forEach(function (x, i) { var li = el('li'); li.id = id + '-' + i; li.setAttribute('role', 'option'); li.setAttribute('aria-selected', 'false'); li.append(el('b', '', x.titulo), el('span', '', x.detalle)); li.onclick = function () { elegir(x); }; ul.append(li); });
+        var de = el('li', 'de', r.de); de.setAttribute('role', 'presentation'); de.setAttribute('translate', 'no'); ul.append(de);
+        ul.hidden = false; campo.setAttribute('aria-expanded', 'true');
+      }, 300);
+    });
+    // Tocar una zona no le quita el foco al campo: si no, la lista se cerraría antes de elegir.
+    ul.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    campo.addEventListener('blur', cerrar);
+    campo.addEventListener('keydown', function (e) {
+      if (ul.hidden) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); marcar((va + (e.key === 'ArrowDown' ? 1 : va < 0 ? 0 : -1) + l.length) % l.length); }
+      else if (e.key === 'Enter' && va >= 0) { e.preventDefault(); elegir(l[va]); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cerrar(); }
+    });
+  }
+  /** Prueba una clave de verdad antes de guardarla: el mapa y el buscador. */
+  async function probarGoogle(k) {
+    if (window.google) try { delete window.google.maps; } catch (e) { /* se vuelve a cargar encima */ }
+    cargando = null; sesion = null; await cargarGoogle(k);
+    var M = await google.maps.importLibrary('maps'), d = el('div'); d.style.cssText = 'position:fixed;left:-600px;top:0;width:300px;height:200px'; document.body.append(d);
+    new M.Map(d, { center: { lat: CARACAS[0], lng: CARACAS[1] }, zoom: 12 }); await new Promise(function (ok) { setTimeout(ok, 3500); }); d.remove();
+    await cargando;
+    var p = await google.maps.importLibrary('places');
+    try { await deGoogle({ p: p, ficha: new p.AutocompleteSessionToken() }, 'Chacao'); } catch (e) { console.warn(e); throw new Error('El mapa funciona, pero falta activar «Places API (New)» en Google.'); }
+  }
+
   return {
     avisos: avisos, avisoIphone: IPHONE && !SUELTA ? 'Para recibir avisos en el iPhone, antes de entrar toca Compartir y «Agregar a inicio». Entra desde ese ícono.' : '',
     cliente: cliente, icono: icono, entrega: entrega, estado: estado, pasos: pasos, servidor: servidor,
@@ -121,14 +231,7 @@ window.DiRuta = (function () {
     whatsapp: function (t) { var n = String(t || '').replace(/\D/g, ''); return n.length === 11 && n[0] === '0' ? '58' + n.slice(1) : n.length === 10 ? '58' + n : n; },
     el: el, dinero: dinero,
     hora: function (t) { return new Date(t).toLocaleTimeString('es-VE', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Caracas' }); },
-    mapa: function (id) {
-      var m = L.map(id).setView([10.4806, -66.9036], 12);
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).on('tileerror', function (e) {
-        // Si el servicio de mapas no responde, cada cuadro se pide una vez al de respaldo.
-        if (!e.tile.__otro) { e.tile.__otro = true; e.tile.src = e.tile.src.replace('tile.openstreetmap.org', 'tile.openstreetmap.de'); }
-      }).addTo(m);
-      return m;
-    },
+    mapa: mapa, lugares: lugares, cercaDe: cercaDe, sugerir: sugerir, probarGoogle: probarGoogle,
     alfiler: function (letra, clase) { return L.divIcon({ html: '<div class="alfiler ' + (clase || '') + '">' + letra + '</div>', className: '', iconSize: [30, 30] }); },
     moto: function (viva) { return L.divIcon({ html: '<div class="alfiler moto' + (viva ? '' : ' quieta') + '">' + icono('moto').outerHTML + '</div>', className: 'desliza', iconSize: [42, 42] }); }
   };

@@ -319,20 +319,34 @@
   document.querySelectorAll('[data-cerrar]').forEach(function (b) { b.onclick = function () { this.closest('dialog').close(); }; });
 
   /* ---------- marcar un punto ---------- */
-  var mMapa, mAlf, cual, mPunto;
+  var mMapa, mAlf, cual, mPunto, mCerca = '', mTurno = 0;
+  // El campo donde va escrita la dirección de cada punto.
+  var DIR = { de: $('f-pedido').elements.de_dir, para: $('f-pedido').elements.para_dir, com: $('f-com').elements.dir }, puesto = {};
+  Object.keys(DIR).forEach(function (k) {
+    R.sugerir(DIR[k], DIR[k].closest('label'), function (z) { DIR[k].value = z.texto.slice(0, 200); if (z.lat == null) return avisar('No llegó el punto de esa zona. Márcala en el mapa.'); puntos[k] = { lat: z.lat, lng: z.lng }; puesto[k] = z; pintarPuntos(); });
+    // Si se borra la zona elegida, su punto ya no sirve. Agregarle el edificio o el piso no lo quita.
+    DIR[k].addEventListener('input', function () { var z = puesto[k]; if (z && puntos[k] && puntos[k].lat === z.lat && this.value.indexOf(z.titulo) < 0) { puntos[k] = null; puesto[k] = null; pintarPuntos(); } });
+  });
+  R.sugerir($('m-buscar'), $('m-buscar').parentNode, function (z) { $('m-buscar').value = z.texto; if (z.lat == null) return $('m-aviso').textContent = 'No llegó el punto. Tócalo en el mapa.'; hallado(z); });
+  function hallado(z) { marcar(z.lat, z.lng, 16); mCerca = z.texto; $('m-aviso').textContent = z.texto + '. Arrastra el punto hasta el sitio exacto.'; }
+  async function nombrarPunto() {
+    var t = ++mTurno, p = mPunto; mCerca = ''; $('m-aviso').textContent = 'Punto marcado. Puedes arrastrarlo para afinarlo.';
+    try { var n = await R.cercaDe(p.lat, p.lng); if (t === mTurno && n) { mCerca = n; $('m-aviso').textContent = 'Cerca de ' + n + '.'; } } catch (e) { /* sin nombre también sirve */ }
+  }
   function marcar(lat, lng, zoom) {
-    mPunto = { lat: lat, lng: lng }; $('m-usar').disabled = false;
-    if (mAlf) mAlf.setLatLng([lat, lng]); else mAlf = L.marker([lat, lng], { draggable: true, icon: R.alfiler(cual === 'para' ? 'B' : 'A', cual === 'para' ? 'b' : '') }).addTo(mMapa).on('dragend', function () { var x = mAlf.getLatLng(); mPunto = { lat: x.lat, lng: x.lng }; });
+    mTurno++; mPunto = { lat: lat, lng: lng }; $('m-usar').disabled = false;
+    if (mAlf) mAlf.setLatLng([lat, lng]); else mAlf = L.marker([lat, lng], { draggable: true, icon: R.alfiler(cual === 'para' ? 'B' : 'A', cual === 'para' ? 'b' : '') }).addTo(mMapa).on('dragend', function () { var x = mAlf.getLatLng(); mPunto = { lat: x.lat, lng: x.lng }; nombrarPunto(); });
     if (zoom) mMapa.setView([lat, lng], zoom);
   }
   document.querySelectorAll('[data-ubicar]').forEach(function (b) {
     b.onclick = function () {
       if (!window.L) return avisar('El mapa no cargó. Recarga la página.');
-      cual = b.dataset.ubicar; mPunto = null; $('m-usar').disabled = true; $('m-buscar').value = '';
+      cual = b.dataset.ubicar; mPunto = null; mCerca = ''; $('m-usar').disabled = true; $('m-buscar').value = puntos[cual] ? '' : DIR[cual].value;
       $('m-titulo').textContent = cual === 'para' ? '¿Dónde se entrega?' : '¿Dónde se recoge?';
-      $('m-aviso').textContent = 'Toca el mapa para marcar el sitio exacto.';
+      $('m-aviso').textContent = 'Escribe la zona y elígela, o toca el mapa para marcar el sitio exacto.';
       $('d-mapa').showModal();
-      if (!mMapa) { mMapa = R.mapa('m-mapa'); mMapa.on('click', function (x) { marcar(x.latlng.lat, x.latlng.lng); }); }
+      if (!mMapa) { mMapa = R.mapa('m-mapa'); mMapa.on('click', function (x) { marcar(x.latlng.lat, x.latlng.lng); nombrarPunto(); }); }
+      if (!TIENDA) pedir('mapas').then(function (r) { $('m-google').hidden = r.puesta; }).catch(function () { });
       mMapa.invalidateSize(); if (mAlf) { mAlf.remove(); mAlf = null; }
       if (puntos[cual]) marcar(puntos[cual].lat, puntos[cual].lng, 16); else mMapa.setView([10.4806, -66.9036], 12);
     };
@@ -342,17 +356,23 @@
     var t = $('m-buscar').value.trim(), x = t; if (!t) return;
     try { x = decodeURIComponent(t); } catch (e) { /* se usa como vino */ }
     var m = /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/.exec(x) || /(-?\d{1,2}\.\d{3,})\s*,\s*\+?(-?\d{1,3}\.\d{3,})/.exec(x);
-    if (m) { marcar(Number(m[1]), Number(m[2]), 17); $('m-aviso').textContent = 'Punto encontrado. Puedes arrastrarlo para afinarlo.'; return; }
+    if (m) { marcar(Number(m[1]), Number(m[2]), 17); nombrarPunto(); return; }
     if (/^https?:/.test(t)) { $('m-aviso').textContent = 'Ese enlace corto no trae el punto. Ábrelo, copia los números (10.48, -66.90) y pégalos aquí.'; return; }
     con(ev.submitter || this.querySelector('button'), async function () {
       try {
-        var r = await fetch('https://nominatim.openstreetmap.org/search?' + new URLSearchParams({ q: t, format: 'json', limit: 1, countrycodes: 've', viewbox: '-67.3,10.75,-66.3,10.2', 'accept-language': 'es' })).then(function (y) { return y.json(); });
+        var r = (await R.lugares(t)).lista;
         if (!r.length) { $('m-aviso').textContent = 'No lo encontré. Prueba solo con la zona o la avenida, y toca el punto en el mapa.'; return; }
-        marcar(Number(r[0].lat), Number(r[0].lon), 16); $('m-aviso').textContent = r[0].display_name + '. Arrastra el punto hasta el sitio exacto.';
+        var z = await r[0].punto(); hallado({ texto: [r[0].titulo, r[0].detalle].filter(Boolean).join(', '), lat: z.lat, lng: z.lng });
       } catch (e) { $('m-aviso').textContent = 'El buscador no respondió. Toca el punto en el mapa.'; }
     });
   });
-  $('m-usar').onclick = function () { puntos[cual] = mPunto; pintarPuntos(); $('d-mapa').close(); };
+  $('m-usar').onclick = function () { puntos[cual] = mPunto; puesto[cual] = null; if (!DIR[cual].value.trim() && mCerca) DIR[cual].value = mCerca.slice(0, 200); pintarPuntos(); $('d-mapa').close(); };
+
+  $('m-google').onclick = function () { $('f-google').reset(); $('f-google').querySelector('.error').textContent = ''; $('d-google').showModal(); };
+  alGuardar('f-google', async function (e) {
+    var k = e.clave.value.trim(); await R.probarGoogle(k); await pedir('clave-mapas', { clave: k });
+    $('d-google').close(); $('d-mapa').close(); $('m-google').hidden = true; avisar('Listo: el mapa ya es de Google. Recarga la página para verlo.');
+  });
 
   /* ---------- repartidores ---------- */
   var gMapa, gCapa, gFirma = '';

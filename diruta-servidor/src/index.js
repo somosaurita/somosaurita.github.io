@@ -2,6 +2,7 @@
 import * as acceso from './acceso.js';
 import * as avisos from './avisos.js';
 import * as crm from './crm.js';
+import * as mapas from './mapas.js';
 import * as prueba from './prueba.js';
 import { aleatoria } from './cripto.js';
 import { Falla, exigir } from './falla.js';
@@ -100,6 +101,7 @@ const REPARTIDOR = {
 };
 
 const JEFE = {
+  ...mapas.RUTAS,
   'GET datos': async (env, u, q) => {
     const [desde, hasta] = fechas(q);
     // Hoy también salen los de días anteriores que no se han cerrado.
@@ -284,7 +286,7 @@ async function seguir(env, b, despues) {
     faltan: va && p.para_lat != null ? Math.round(recta(r.lat, r.lng, p.para_lat, p.para_lng) * 15.5) / 10 : null,
   };
 }
-const ABIERTAS = { 'POST seguir': seguir, 'POST entrar': acceso.entrar, 'POST invitacion': acceso.verInvitacion, 'POST aceptar': acceso.aceptar };
+const ABIERTAS = { 'POST seguir': seguir, 'POST entrar': acceso.entrar, 'POST invitacion': acceso.verInvitacion, 'POST aceptar': acceso.aceptar, 'POST mapas': mapas.pedir };
 
 async function atender(req, env, ctx) {
   const url = new URL(req.url), clave = req.method + ' ' + url.pathname.replace(/^\/api\//, '');

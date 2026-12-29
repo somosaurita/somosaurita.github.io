@@ -257,6 +257,19 @@ try {
   ok(await llega('jefe', 'Café Inventado canceló su solicitud') && avisos.filter((x) => x.a === 'tienda').length === nT, 'quien los quita ya no recibe avisos');
   }
 
+  {
+  const K = 'x'.repeat(39);
+  ok((await api('mapas', '', { que: 'mapa' })).clave === '' && (await api('mapas', jp)).puesta === false, 'sin clave de Google se usa el mapa gratis');
+  ok((await api('clave-mapas', co, { clave: K })).e === 403 && (await api('clave-mapas', rd, { clave: K })).e === 403 && (await api('clave-mapas', jp, { clave: 'corta' })).e === 400, 'la clave solo la pone el jefe, y completa');
+  await api('clave-mapas', jp, { clave: K });
+  ok((await api('mapas', '', { que: 'mapa' })).clave === K && (await api('mapas', '', { que: 'busca' })).clave === K && (await api('mapas', '', { que: 'otra' })).e === 400, 'con clave, el mapa y el buscador la reciben');
+  const g = await api('mapas', jp); ok(g.puesta && g.mapas === 1 && g.busquedas === 1 && !JSON.stringify(g).includes(K), 'cuenta cada uso');
+  const mes = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }).slice(0, 7);
+  execSync(`${W} d1 execute aurita-diruta --local --command "UPDATE ajustes SET valor='9000' WHERE clave='uso-mapa-${mes}'"`, { cwd: aqui, stdio: 'ignore' });
+  ok((await api('mapas', '', { que: 'mapa' })).clave === '' && (await api('mapas', jp)).mapas === 9000, 'al llegar al tope gratis deja de usar Google');
+  await api('clave-mapas', jp, { clave: '' }); ok(!(await api('mapas', jp)).puesta, 'se puede quitar');
+  }
+
   await api('quitar', jp, { id: uno });
   ok((await api('mis', ru)).e === 401 && (await api('asignar', jp, { pedido: sin.id, repartidor: uno })).e === 404, 'al quitarlo queda fuera al momento');
   const viejo = (await api('enlace', jp, { id: dos })).enlace.split('#entrar=')[1];
