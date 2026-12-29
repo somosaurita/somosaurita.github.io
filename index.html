@@ -311,7 +311,7 @@
   var porEnlazar = null;
   var servidorCrm = fetch('crm/config.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (c) { return c.servidor; }).catch(function () { return ''; });
   var urgente = 0; // clientes esperando más de 15 minutos y tareas de hoy, según el CRM
-  var hayCrm = false, hayConc = false, Conc = window.Conciliacion, hayRutas = false, Rutas = window.Rutas;
+  var hayCrm = false, hayConc = false, Conc = window.Conciliacion, Rutas = window.Rutas;
 
   // El usuario «auramarket» pasó a ser «raul», solo en AURA. Quien lo tenía abierto sigue adentro sin volver a entrar.
   if (limpio(localStorage.getItem(YO) || localStorage.getItem('aura_eq_u') || '') === 'auramarket') {
@@ -484,7 +484,7 @@
   // Las secciones salen del menú del propio panel: cada quien ve solo las suyas.
   function secciones() {
     // En la computadora, desde un módulo se pasa a otro sin volver a General. CRM y DI RUTA ya traen su propio menú.
-    if (actual === 'general' || (!telefono.matches && /^(conciliacion|rutas|visitas|informes)$/.test(actual))) return lugares().map(function (l) {
+    if (actual === 'general' || (!telefono.matches && /^(conciliacion|visitas|informes)$/.test(actual))) return lugares().map(function (l) {
       return { clave: l[3], nombre: MARCAS[l[3]] && (telefono.matches || l[0].length > 16) ? MARCAS[l[3]].corto : l[0], aqui: l[3] === actual, cuenta: l[2].cuenta || '', ir: l[1] };
     });
     var w = panel(actual);
@@ -584,7 +584,6 @@
     if (veDiruta()) r.push(['DI RUTA', abrirDiruta, { aqui: actual === 'diruta' }, 'diruta']);
     if (hayCrm && IDS.some(tiene)) r.push(['CRM', abrirCrm, { aqui: actual === 'crm', cuenta: urgente ? (urgente > 99 ? '99+' : String(urgente)) : '' }, 'crm']);
     if (veConc()) r.push(['Conciliación', abrirConc, { aqui: actual === 'conciliacion' }, 'conciliacion']);
-    if (veRutas()) r.push(['Rutas', abrirRutas, { aqui: actual === 'rutas' }, 'rutas']);
     if (veInformes()) r.push(['Informes', abrirInformes, { aqui: actual === 'informes' }, 'informes']);
     if (veVisitas()) r.push(['Visitas de AURA', abrirVisitas, { aqui: actual === 'visitas' }, 'visitas']);
     return r;
@@ -748,7 +747,7 @@
     if (actual !== id) { limpiarBusca(); actual = id; firmaLado = ''; grupoAbierto = null; }
     var b = $('b-lugar'), yo = como ? como.n : localStorage.getItem('ita_eq_n') || localStorage.getItem(YO) || '', u = $('b-yo');
     b.innerHTML = '<span></span>' + (hayAdonde() ? FL : '');
-    b.firstChild.textContent = MARCAS[id] ? MARCAS[id][telefono.matches ? 'corto' : 'nombre'] : { general: 'General', crm: 'CRM', conciliacion: 'Conciliación', rutas: 'Rutas', visitas: telefono.matches ? 'Visitas' : 'Visitas de AURA', informes: 'Informes', diruta: 'DI RUTA' }[id];
+    b.firstChild.textContent = MARCAS[id] ? MARCAS[id][telefono.matches ? 'corto' : 'nombre'] : { general: 'General', crm: 'CRM', conciliacion: 'Conciliación', visitas: telefono.matches ? 'Visitas' : 'Visitas de AURA', informes: 'Informes', diruta: 'DI RUTA' }[id];
     u.innerHTML = '<span class="cara"></span><span></span>' + FL;
     u.firstChild.textContent = yo.charAt(0);
     u.children[1].textContent = yo;
@@ -894,9 +893,6 @@
       if (!va) { mio.listo[k] = true; delete mio.n[k]; delete mio.falla[k]; return; }
       abrir().then(contar).then(function (n) { if (n !== undefined) mio.n[k] = n; mio.falla[k] = false; }, function () { mio.falla[k] = true; }).then(function () { mio.listo[k] = true; });
     }
-    una('rutas', puedeRutas(), function () { return Rutas.abierta() ? Promise.resolve() : Rutas.conConciliacion(); }, function () {
-      return Rutas.pedir('datos?fecha=' + hoyCaracas()).then(function (r) { return (r.atrasados || []).length; });
-    });
     una('conc', puedeConc(), function () { return Conc.abierta() || !casa ? Promise.resolve() : Conc.sola(); }, function () {
       return Conc.pedir('datos?mes=' + hoyCaracas().slice(0, 7) + (mio.v ? '&v=' + mio.v : '')).then(function (r) {
         mio.v = r.v;
@@ -918,7 +914,6 @@
       usa = true;
       if (n > 0) filas.push([n, n === 1 ? uno : varios, donde, hacer, dibujo, ir]);
     }
-    if (puedeRutas()) pon('rutas', toca.n.rutas, 'Entrega atrasada', 'Entregas atrasadas', 'Rutas', 'Revisar', 'ruta', abrirRutas);
     if (hayCrm) {
       pon('crm', porCrm && porCrm.esperan, 'Chat por responder', 'Chats por responder', 'CRM', 'Responder', 'chat', abrirCrm);
       pon('crm', porCrm && porCrm.tareas, 'Tarea con un cliente', 'Tareas con clientes', 'CRM', 'Ver tareas', 'Ventas', abrirCrm);
@@ -928,12 +923,11 @@
       if (n !== null) pon('log', n, 'Pedido por despachar', 'Pedidos por despachar', 'Logística de ' + MARCAS[id].corto, 'Ver pedidos', 'camion', function () { abrirEn(id, '#/logistica'); });
     });
     if (puedeConc()) pon('conc', toca.n.conc, 'Pago sin dueño', 'Pagos sin dueño', 'Conciliación', 'Buscar dueño', 'recibo', function () { abrirConc('pendiente'); });
-    if (toca.falla.rutas) faltan2.push('Rutas');
     if (toca.falla.conc) faltan2.push('Conciliación');
     var tarde = Date.now() - toca.desde > 12000;
     if (hayCrm && !porCrm && tarde) faltan2.push('CRM');
     // Sale completa de una vez, para que las filas no salten mientras cargan.
-    if (!toca.visto) toca.visto = tarde || (toca.listo.rutas && toca.listo.conc && (!hayCrm || !!porCrm) && IDS.filter(tiene).every(function (id) { return panelListo(id) && leer(id); }));
+    if (!toca.visto) toca.visto = tarde || (toca.listo.conc && (!hayCrm || !!porCrm) && IDS.filter(tiene).every(function (id) { return panelListo(id) && leer(id); }));
     var ya = g.querySelector('.toca'), firma = toca.visto ? JSON.stringify([filas.map(function (f) { return f.slice(0, 3); }), faltan2]) : 'espera';
     if (!usa) { if (ya) ya.remove(); return; }
     if (ya && ya.__firma === firma) return;
@@ -1041,10 +1035,7 @@
     if (ya && tarea && ya.contentWindow.verTarea) ya.contentWindow.verTarea(tarea);
   }
 
-  // En prueba: solo lo ve Juan Pablo y quien tenga un enlace suyo. La entrada la cuida el servidor.
-  function puedeRutas() { return (!como || Rutas.es(como.u)) && (Rutas.abierta() || Rutas.es(localStorage.getItem(YO) || '')); }
-  function veRutas() { return hayRutas && puedeRutas(); }
-  function abrirRutas() { mostrarMarco('rutas', 'Rutas', 'rutas/?v=' + Date.now()); }
+  // Rutas salió del menú el 29-dic-2026 (orden de Juan Pablo): los deliverys se llevan en DI RUTA. Su servidor sigue guardando el historial que usan Informes y la ficha del cliente.
 
   // Informes es solo de Juan Pablo y Miller. Los números los cuida el servidor.
   function veInformes() { return (!como || Conc.deCasa(como.u)) && Conc.deCasa(localStorage.getItem(YO) || ''); }
@@ -1146,7 +1137,6 @@
     }
     if (antes === 'crm' && hayCrm) return abrirCrm();
     if (antes === 'conciliacion' && puedeConc()) return abrirConc();
-    if (antes === 'rutas' && puedeRutas()) return abrirRutas();
     if (antes === 'visitas' && veVisitas()) return abrirVisitas();
     if (antes === 'informes' && veInformes()) return abrirInformes();
     if (antes === 'diruta' && veDiruta()) return abrirDiruta();
@@ -1202,7 +1192,6 @@
   pintarViendo();
   if (IDS.some(tiene)) { hayCrm = !como && !!localStorage.getItem(TOCA); preguntarCrm(); }
   Conc.servidor.then(function (s) { if (s) { hayConc = true; repintar(); } });
-  Rutas.servidor.then(function (s) { if (s) { hayRutas = true; repintar(); } });
 
   function aviso(x) { return x === 'red' ? 'No se pudo cargar. Revisa tu conexión.' : 'Usuario o clave incorrectos.'; }
 

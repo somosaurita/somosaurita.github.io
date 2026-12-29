@@ -4,7 +4,7 @@
  */
 (function () {
   'use strict';
-  var CRM = 'https://aurita-crm.bodydear633.workers.dev', RUTAS = 'https://aurita-rutas.bodydear633.workers.dev', DURA = 120000, guardado = {}, vista = {};
+  var CRM = 'https://aurita-crm.bodydear633.workers.dev', DURA = 120000, guardado = {}, vista = {};
   var FILTROS = [['', 'Todo'], ['chat', 'Chat'], ['compra', 'Compras'], ['pago', 'Pagos'], ['entrega', 'Entregas']];
   var NADA = { '': 'Todavía no hay nada anotado.', chat: 'Sin chat encontrado.', compra: 'Sin compras desde junio.', pago: 'Sin fechas de pago a la vista.', entrega: 'Sin entregas a la vista: POS Gold solo manda los pedidos recientes.' };
   var DIBUJOS = {
@@ -125,11 +125,11 @@
       return { ev: ev.concat(r[3]) };
     });
   }
-  // Los viajes de DI RUTA los ve quien ya tiene abierta la sección Rutas, y solo los que se sabe que son de esta marca.
+  // El historial de deliverys lo guarda el servidor de Rutas y es solo de Juan Pablo. Salen los que se sabe que son de esta marca.
   function viajes(marca, c) {
-    var k = localStorage.getItem('aurita_rutas_llave');
-    if (!k || como()) return Promise.resolve([]);
-    return fetch(RUTAS + '/api/diruta?desde=' + new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10), { headers: { authorization: 'Bearer ' + k } }).then(function (r) { return r.ok ? r.json() : {}; }).then(function (r) {
+    var R = window.Rutas;
+    if (como() || !R || !(R.abierta() || R.es(localStorage.getItem('hub_usuario')))) return Promise.resolve([]);
+    return (R.abierta() ? Promise.resolve() : R.conConciliacion()).then(function () { return R.pedir('diruta?desde=' + new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10)); }).then(function (r) {
       return (r.viajes || []).filter(function (v) { return (v.gold || []).some(function (g) { return g.m === marca && solo(g.c) === solo(c.n); }); }).map(function (v) {
         return { t: v.entregado || v.recogido || v.creado, tipo: 'entrega', txt: v.estado === 'delivered' ? 'Entregado' : v.estado === 'cancelled' ? 'Entrega cancelada' : v.recogido ? 'En camino' : 'Delivery pedido', sub: ['DI RUTA', v.repartidor, v.gold.map(function (g) { return g.doc; }).join(' + ')].filter(Boolean).join(' · ') };
       });
