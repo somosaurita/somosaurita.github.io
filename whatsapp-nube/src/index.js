@@ -16,6 +16,8 @@ const MINUTO = 60000, ESPERAS = [1, 5, 30, 180, 720, 1440]; // minutos entre un 
 const SIN_ABRIR = 'nota:WhatsApp todavía no dejó abrir este mensaje. Míralo en el teléfono; si el teléfono lo entrega, aparecerá aquí solo';
 const NUNCA = 'nota:El cliente protegió este mensaje y WhatsApp solo lo muestra en el teléfono';
 const RARO = 'nota:Mensaje que el CRM no sabe mostrar. Míralo en el teléfono';
+// DI RUTA es otro negocio: sus avisos van a su propio servidor, y no se copian chats de antes, ni etiquetas, ni la agenda.
+const deRuta = (sesion) => sesion.startsWith('diruta_');
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 let ultimaFalla = ''; // solo la descripción técnica, nunca el contenido de un mensaje
 const mudo = { level: 'silent', child: () => mudo, trace() {}, debug() {}, info() {}, warn() {}, error(o, m) { ultimaFalla = new Date().toISOString() + ' ' + [m, o && (o.err || o.error || o).message].filter(Boolean).join(': ').slice(0, 200); console.error('wa', ultimaFalla); } };
@@ -222,9 +224,10 @@ export class Numeros extends DurableObject {
     try {
       do {
         this.otra = false;
-        for (const f of this.sql.exec('SELECT c.n, c.id, c.sesion, c.aviso, s.clave FROM cola c JOIN sesiones s ON s.nombre=c.sesion ORDER BY c.n LIMIT 100').toArray()) {
+        // Cada servidor lleva su propia fila: si el de DI RUTA no contesta, los mensajes de los asesores siguen entrando, y al revés.
+        for (const ruta of [0, 1]) for (const f of this.sql.exec("SELECT c.n, c.id, c.sesion, c.aviso, s.clave FROM cola c JOIN sesiones s ON s.nombre=c.sesion WHERE (substr(c.sesion,1,7)='diruta_')=? ORDER BY c.n LIMIT 100", ruta).toArray()) {
           const r = await this.alCrm(f);
-          if (!r.ok) throw new Error('El CRM respondió ' + r.status);
+          if (!r.ok) { console.error('entrega', ruta ? 'DI RUTA' : 'CRM', r.status); break; }
           // 2 = el CRM no lo tenía: de verdad se había perdido, y ya entró.
           if (r.causa === 'nuevo') this.sql.exec('UPDATE perdidos SET llego=2 WHERE sesion=? AND id=? AND llego=1', f.sesion, f.id);
           this.sql.exec('DELETE FROM cola WHERE n=? AND aviso=?', f.n, f.aviso);
@@ -236,7 +239,7 @@ export class Numeros extends DurableObject {
   /** Un número que ya estaba vinculado solo manda cambios: una vez se le pide la lista completa de etiquetas y la agenda. */
   async pedirEtiquetas(nombre, v, l, sock) {
     const s = this.sesion(nombre);
-    if (!s?.clave || s.etiquetado > 1 || v.sock !== sock || !l.creds.myAppStateKeyId) return;
+    if (!s?.clave || deRuta(nombre) || s.etiquetado > 1 || v.sock !== sock || !l.creds.myAppStateKeyId) return;
     await l.keys.set({ 'app-state-sync-version': { regular: null, critical_unblock_low: null } });
     await sock.resyncAppState(['regular', 'critical_unblock_low'], true);
     if ((await l.keys.get('app-state-sync-version', ['regular'])).regular) this.sql.exec('UPDATE sesiones SET etiquetado=2 WHERE nombre=?', nombre);
@@ -254,6 +257,7 @@ export class Numeros extends DurableObject {
 
   /** Las etiquetas llegan de a muchas: se espera a que paren y se manda al CRM la lista entera, en un solo aviso. */
   etiquetar(nombre, v) {
+    if (deRuta(nombre)) return;
     clearTimeout(v.reloj);
     v.reloj = setTimeout(() => {
       const chats = {};
@@ -272,7 +276,7 @@ export class Numeros extends DurableObject {
 
   /** ¿Se baja este paquete del historial? Solo para el CRM, y no más de dos veces: si tumba el objeto, no entra en un ciclo. */
   cabe(nombre, h) {
-    if (!this.sesion(nombre)?.clave || h.syncType === proto.HistorySync.HistorySyncType.FULL) return false;
+    if (!this.sesion(nombre)?.clave || deRuta(nombre) || h.syncType === proto.HistorySync.HistorySyncType.FULL) return false;
     if (!h.directPath && !h.initialHistBootstrapInlinePayload) return true; // Baileys solo pregunta por el tipo
     const id = h.directPath || 'inicial', peso = Number(h.fileLength) || 0;
     const { intentos } = this.sql.exec('INSERT INTO paquetes (sesion, id, intentos) VALUES (?,?,1) ON CONFLICT DO UPDATE SET intentos=intentos+1 RETURNING intentos', nombre, id).one();
@@ -445,7 +449,7 @@ export class Numeros extends DurableObject {
         WHERE nombre<>?3 AND (agenda=0 OR ?4=1)`, nombre, c, n, agenda).rowsWritten ? 1 : 0;
     }
     const v = this.vivos.get(nombre);
-    if (!nuevos || !v) return;
+    if (!nuevos || !v || deRuta(nombre)) return;
     clearTimeout(v.relojNombres);
     v.relojNombres = setTimeout(() => {
       const todos = this.sql.exec("SELECT contacto, nombre FROM contactos WHERE sesion=? AND nombre<>'' ORDER BY contacto", nombre).toArray();
@@ -488,7 +492,7 @@ export class Numeros extends DurableObject {
         if (x) nombres[c] = x.nombre;
       }
       Object.assign(a.payload, { nombres: { ...a.payload.nombres, ...nombres } });
-      const r = await this.alCrm({ clave: f.clave, aviso: JSON.stringify(a) });
+      const r = await this.alCrm({ sesion: f.sesion, clave: f.clave, aviso: JSON.stringify(a) });
       if (r.status === 429) this.pausa = Date.now() + 1800000;
       if (!r.ok) return mudo.error({ message: r.status + ' ' + r.causa }, 'tandas');
       this.sql.exec('DELETE FROM tandas WHERE n=?', f.n);
@@ -497,8 +501,8 @@ export class Numeros extends DurableObject {
     }
   }
 
-  async alCrm({ clave, aviso }) {
-    const r = await this.env.CRM.fetch('https://crm/entrada/whatsapp', { method: 'POST', body: aviso, headers: { 'content-type': 'application/json', 'x-webhook-hmac': await firmar(clave, aviso) } });
+  async alCrm({ sesion, clave, aviso }) {
+    const r = await (deRuta(sesion) ? this.env.DIRUTA : this.env.CRM).fetch('https://crm/entrada/whatsapp', { method: 'POST', body: aviso, headers: { 'content-type': 'application/json', 'x-webhook-hmac': await firmar(clave, aviso) } }).catch((e) => new Response(e.message, { status: 503 }));
     return { ok: r.ok, status: r.status, causa: (await r.text()).slice(0, 150) };
   }
 
