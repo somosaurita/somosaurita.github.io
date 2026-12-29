@@ -88,7 +88,10 @@ window.DiRuta = (function () {
     hora: function (t) { return new Date(t).toLocaleTimeString('es-VE', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Caracas' }); },
     mapa: function (id) {
       var m = L.map(id).setView([10.4806, -66.9036], 12);
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(m);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).on('tileerror', function (e) {
+        // Si el servicio de mapas no responde, cada cuadro se pide una vez al de respaldo.
+        if (!e.tile.__otro) { e.tile.__otro = true; e.tile.src = e.tile.src.replace('tile.openstreetmap.org', 'tile.openstreetmap.de'); }
+      }).addTo(m);
       return m;
     },
     alfiler: function (letra, clase) { return L.divIcon({ html: '<div class="alfiler ' + (clase || '') + '">' + letra + '</div>', className: '', iconSize: [30, 30] }); },
