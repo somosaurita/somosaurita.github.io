@@ -450,7 +450,15 @@
     try { sessionStorage.setItem('crm_borradores', JSON.stringify(borradores)); } catch (e) { /* no cupo */ }
   }
   // Cada chat abre con sus últimos 80 mensajes; al subir se traen los anteriores, y siguen ahí mientras esté abierto.
-  var cuantos = 80, subiendo = false;
+  var cuantos = 80, subiendo = false, pegado = true, altura = 0;
+  // Una foto que termina de cargar baja el chat solo si la persona no ha subido a leer.
+  function alFondo() { var caja = $('mensajes'); if (pegado) caja.scrollTop = caja.scrollHeight; altura = caja.scrollTop; }
+  function alMover() {
+    var caja = $('mensajes');
+    if (caja.scrollTop < altura) pegado = false; else if (caja.scrollHeight - caja.scrollTop - caja.clientHeight < 80) pegado = true;
+    altura = caja.scrollTop;
+    verAnteriores();
+  }
   function verAnteriores() {
     var caja = $('mensajes'), id = abierta && abierta.id;
     if (!id || subiendo || caja.scrollTop > 60 || abierta.mensajes.length < cuantos || cuantos >= 5000) return;
@@ -634,14 +642,16 @@
     linea.forEach(function (m, i) {
       var huella = JSON.stringify(m) + abierta.vias.length, g = caja.children[i];
       if (g && g.huella === huella) return;
-      var nuevo = globo(m, function () { if (abajo) caja.scrollTop = caja.scrollHeight; });
+      var nuevo = globo(m, alFondo);
       nuevo.huella = huella;
       nuevo.dataset.id = m.id;
       if (g && g.dataset.id === String(m.id)) g.replaceWith(nuevo); else caja.insertBefore(nuevo, g || null);
     });
+    pegado = abajo;
     if (abajo) caja.scrollTop = caja.scrollHeight;
     // Al llegar mensajes de más arriba, lo que se estaba leyendo se queda en su sitio.
     else if (primero && primero !== caja.firstChild && primero.parentNode === caja) caja.scrollTop = primero.offsetTop - alto;
+    altura = caja.scrollTop;
   }
   function pintarFicha() {
     $('p-origen').textContent = '';
@@ -754,7 +764,7 @@
   $('b-foto').onclick = function () { $('foto').click(); };
   $('foto').onchange = function () { var f = this.files[0]; this.value = ''; if (f) adjuntar(f); };
   function adjuntar(f) { ponerArchivo(null); if (/^image\//.test(f.type)) return cargarFoto(f); ponerFoto(null); return cargarArchivo(f, f.name); }
-  $('mensajes').onscroll = verAnteriores;
+  $('mensajes').onscroll = alMover;
   $('f-enviar').ondragover = $('mensajes').ondragover = function (ev) { ev.preventDefault(); };
   $('f-enviar').ondrop = $('mensajes').ondrop = function (ev) { ev.preventDefault(); if (!como && ev.dataTransfer.files[0]) adjuntar(ev.dataTransfer.files[0]); };
 
