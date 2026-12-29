@@ -94,6 +94,13 @@ const PUENTE = '<script>(' + function (base, crm) {
     return h;
   }
   window.__asis = function (h) {
+    // Italiana ya no tiene el catálogo de la web vieja: el asistente usa el inventario en vivo y la lista de fragancias guardada junto al panel.
+    // El inventario puede mostrar solo lo que se está acabando (el botón lo pone tema.js).
+    h = h.split('(!INVS||p[3]>0)').join("(!INVS||p[3]>0)&&(!window.__poco||estado(p[3],p)[0]==='poco')");
+    h = h.split('const hbCargar=async f=>{').join('window.__biblio=()=>hbCargar();const hbCargar=async f=>{');
+    if (h.indexOf('cargarFragancias=') >= 0) h = h.split("await fetch(B+'/pages/fragancias')").join("await fetch('fragancias.html')")
+      .split('pintarModo();cargarCatalogo();cargarFragancias();').join('pintarModo();cargarFragancias();')
+      .split("' · cargando catálogo…'").join("' · con el inventario en vivo'+(FRGN?' y '+FRGN+' fragancias':'')");
     h = textos(sinHistorial(codigoPropio(devueltoAparte(notasConFactura(h)))));
     var hechos = function (q, R) {
       var l = [], v = {}, mete = function (t) { if (t && !v[t]) { v[t] = 1; l.push('- ' + t); } };
@@ -269,7 +276,11 @@ async function principal(salida) {
   ]);
   const aura = armarAura(a);
   const italiana = armarItaliana(i);
+  // El asistente de Italiana lee la lista de fragancias de la web; desde el hub el navegador no puede pedirla, así que va guardada aquí.
+  const frg = /<script[^>]*id="frg-datos"[^>]*>[\s\S]*?<\/script>/.exec(await traer(ITALIANA + '/fragancias.html').catch(() => ''));
+  if (!frg) console.warn('::warning::Italiana: sin lista de fragancias');
   escribir(salida, aura, italiana, await candados(a, i));
+  if (frg) fs.writeFileSync(path.join(salida, 'italiana/fragancias.html'), frg[0]);
   console.log(
     'Hub armado: AURA ' + Object.keys(aura.usuarios).length +
     ' usuarios, Italiana ' + Object.keys(italiana.usuarios).length + ' usuarios'

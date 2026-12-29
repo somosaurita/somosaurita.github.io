@@ -62,6 +62,17 @@ th:first-child,td:first-child{text-align:left;white-space:normal;min-width:130px
   function plano(h) { var x = document.createElement('template'); x.innerHTML = String(h).replace(/<br>/g, ' · '); return x.content.textContent; }
   function numeros(r) { var t = r.total, v = t.visitas; return [['Visitas', n(v)], ['Personas', n(t.personas)], ['Se fue enseguida', pc(t.fugas, v)], ['Tiempo promedio', n(t.segundos) + ' s'], ['Tocó WhatsApp', n(t.whatsapp)], ['Cotizó' + (t.cotizo ? ' ($' + n(Math.round((t.monto || 0) / 100)) + ')' : ''), n(t.cotizo)]]; }
   function pasos(r) { var t = r.total, v = t.visitas; return [['Entraron', v], ['Se quedaron', v - (t.fugas || 0)], ['Vieron un producto', t.productos], ['Agregaron al carrito', t.carritos], ['Abrieron su pedido', t.pedidos], ['Enviaron la cotización', t.cotizo]].map(function (x) { return { que: x[0], v: x[1] || 0 }; }); }
+  // Dónde se pierde más gente, dicho en palabras: es lo primero que hay que arreglar en la página.
+  function fuga(r) {
+    var p = pasos(r), peor = null;
+    if (p[0].v < 30) return '';
+    for (var i = 1; i < p.length; i++) { var a = p[i - 1].v, se = a - p[i].v; if (se > 0 && (!peor || se > peor.se)) peor = { se: se, de: a, antes: p[i - 1].que, luego: p[i].que }; }
+    return peor ? 'Donde más gente se pierde: de «' + peor.antes.toLowerCase() + '» a «' + peor.luego.toLowerCase() + '». Ahí se fueron ' + n(peor.se) + ' de ' + n(peor.de) + ' (' + pc(peor.se, peor.de) + ').' : '';
+  }
+  // Las cifras solas no dicen si va bien: debajo sale la del período anterior, de los mismos días.
+  function comparar(previo) {
+    numeros(previo).forEach(function (x, i) { var s = document.querySelector('#todo .k .t:nth-child(' + (i + 1) + ')'); if (s) s.insertAdjacentHTML('beforeend', '<span class="suave">antes ' + x[1] + '</span>'); });
+  }
   function listas(r) { return [['Productos más vistos', r.productos], ['Lo que más agregan', r.carritos], ['Lo que buscan', r.buscas], ['Lo que más tocan', r.toques]]; }
   var ORIGEN = [['Origen', function (f) { return e(f.canal); }]].concat(COMUN), DIA = [['Día', function (f) { return corta(f.dia); }]].concat(COMUN);
   var ANUNCIO = [['Anuncio', function (f) { return e([f.campana || 'Sin etiqueta', f.anuncio, f.lugar].filter(Boolean).join(' · ')) + '<br><span class="suave">' + e(f.canal) + '</span>'; }]].concat(COMUN);
@@ -80,7 +91,8 @@ th:first-child,td:first-child{text-align:left;white-space:normal;min-width:130px
     $('sub').textContent = 'auramarketve.com, sin contar al equipo (' + n(r.equipo.n) + ' visitas aparte)' + (r.desde.dia ? '. Cuenta desde el ' + corta(r.desde.dia) : '');
     var emb = pasos(r);
     var cuantas = function (x) { return x.visitas; }, veces = function (x) { return n(x.visitas); };
-    $('todo').innerHTML = '<div class="g k">' + numeros(r).map(function (x) { return '<div class="t"><span class="suave">' + x[0] + '</span><span class="n">' + x[1] + '</span></div>'; }).join('') + '</div>' +
+    var pierde = fuga(r);
+    $('todo').innerHTML = (pierde ? '<p class="t" style="margin-top:14px;background:var(--claro);font-weight:600">' + pierde + '</p>' : '') + '<div class="g k">' + numeros(r).map(function (x) { return '<div class="t"><span class="suave">' + x[0] + '</span><span class="n">' + x[1] + '</span></div>'; }).join('') + '</div>' +
       '<div class="g d">' + caja('Hasta dónde llegan', 'De cada visita, qué pasos dio', v ? barras(emb, function (x) { return x.v; }, function (x) { return n(x.v) + ' · ' + pc(x.v, v); }) : '') +
       caja('Qué miran en el inicio', 'Visitas que se detuvieron en cada parte y cuánto tiempo', r.secciones.length ? barras(r.secciones, cuantas, function (x) { return n(x.visitas) + ' · ' + n(x.segundos) + ' s'; }) : '') + '</div>' +
       '<div class="g">' + caja('De dónde vienen', '', tabla(r.canales, ORIGEN)) +
@@ -88,8 +100,8 @@ th:first-child,td:first-child{text-align:left;white-space:normal;min-width:130px
       caja('Día por día', '', tabla(r.dias.slice().reverse(), DIA)) + '</div>' +
       '<div class="g d">' + listas(r).map(function (x) { return caja(x[0], '', x[1].length ? barras(x[1], cuantas, veces) : ''); }).join('') + '</div>';
   }
-  async function traer() {
-    var R = RANGOS[actual], r = await fetch(S + '/api/resumen?desde=' + dia(R[1]) + '&hasta=' + dia(R[2]), { headers: { authorization: 'Bearer ' + (localStorage.getItem(C.LLAVE) || '') } });
+  async function traer(corre) {
+    var R = RANGOS[actual], r = await fetch(S + '/api/resumen?desde=' + dia(R[1] + (corre || 0)) + '&hasta=' + dia(R[2] + (corre || 0)), { headers: { authorization: 'Bearer ' + (localStorage.getItem(C.LLAVE) || '') } });
     if (r.status === 401) throw Object.assign(new Error(''), { estado: 401 });
     if (!r.ok) throw new Error('Algo falló. Intenta de nuevo.');
     return r.json();
@@ -102,6 +114,8 @@ th:first-child,td:first-child{text-align:left;white-space:normal;min-width:130px
       var r; try { r = await traer(); } catch (x) { if (x.estado !== 401) throw x; await C.sola(); r = await traer(); }
       if (ultimo !== pedido) return; // ya se pidió otro período
       pintar(r); visto = { r: r, desde: dia(R[1]), hasta: dia(R[2]) }; $('bajar').disabled = false; $('aviso').textContent = '';
+      // Hoy va a medias: compararlo con un día completo engañaría.
+      if (R[2] || R[1]) traer(R[1] - R[2] + 1).then(function (p) { if (ultimo === pedido && p.total.visitas && !(p.desde && p.desde.dia && p.desde.dia > dia(R[1] + R[1] - R[2] + 1))) comparar(p); }, function () { });
     } catch (x) {
       if (ultimo !== pedido) return;
       $('todo').innerHTML = '';

@@ -52,6 +52,7 @@ h2:focus{outline:0}
   <header class="no"><h1>Informes</h1><p class="suave">Solo los ven Juan Pablo y Miller. Las cifras son las del momento en que lo pides.</p></header>
   <form id="pedir" class="t no" hidden>
     <div class="caja"><input id="pregunta" maxlength="400" autocomplete="off" aria-label="Escribe qué quieres saber" placeholder="Escribe qué quieres saber. Ejemplo: ¿quién vendió más esta semana en Italiana?"><button class="p" id="sacar">Sacar informe</button></div>
+    <div class="fila" id="ejemplos" role="group" aria-label="Preguntas de ejemplo"><span>Prueba con</span><button type="button">¿Quién vendió más?</button><button type="button">¿Qué clientes dejaron de comprar?</button><button type="button">¿Qué me preocupa hoy?</button></div>
     <div class="fila" id="marcas" role="group" aria-label="Marca"><span>Marca</span></div>
     <div class="fila" id="tiempos" role="group" aria-label="Período"><span>Período</span></div>
     <div class="fila" id="libre" hidden><span></span><div class="fechas"><input type="date" id="desde" aria-label="Desde"> al <input type="date" id="hasta" aria-label="Hasta"></div></div>
@@ -98,6 +99,7 @@ h2:focus{outline:0}
     $('libre').hidden = q.tiempo !== 'libre';
   }
   function toca(id, hacer) { $(id).addEventListener('click', function (x) { var b = x.target.closest('button'); if (!b) return; hacer(b.dataset.v); botones(); var d = $(id).querySelector('[data-v="' + b.dataset.v + '"]'); if (d) d.focus(); }); }
+  $('ejemplos').addEventListener('click', function (x) { var b = x.target.closest('button'); if (b) { $('pregunta').value = b.textContent; $('pregunta').focus(); } });
   toca('marcas', function (v) { q.marca = v; });
   toca('tiempos', function (v) { if (v === 'libre') { var f = fechas(); $('desde').value = f[0]; $('hasta').value = f[1]; $('desde').max = $('hasta').max = dia(0); } q.tiempo = v; });
   toca('temas', function (v) { if (!v) q.temas = []; else { var i = q.temas.indexOf(v); if (i < 0) q.temas.push(v); else q.temas.splice(i, 1); } });

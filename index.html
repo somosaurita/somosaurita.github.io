@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <title>Somos Aurita</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2317181b'/%3E%3Cpath d='M0 8a8 8 0 0 1 8-8h11L11 32H8a8 8 0 0 1-8-8z' fill='%23d3d4d7'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231c1a18'/%3E%3Cpath d='M0 8a8 8 0 0 1 8-8h11L11 32H8a8 8 0 0 1-8-8z' fill='%23f3cdb4'/%3E%3C/svg%3E">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="img/icono-192.png">
 <meta name="theme-color" content="#efe7da">
@@ -189,13 +189,13 @@
     #taller #b-blade{width:44px;height:44px;margin:0}
     #b-blade canvas{width:38px;height:38px}
     #lado,#lado.abierto{position:relative;grid-area:3/1;flex-direction:row;gap:2px;width:auto;margin:0 10px 10px;padding:5px;overflow:visible;box-shadow:0 4px 24px rgba(28,26,24,.18)}
-    #lado>button{flex:1 1 0;min-width:0;flex-direction:column;justify-content:center;gap:2px;min-height:54px;padding:0 2px;font-size:11px}
+    #lado>button{position:relative;flex:1 1 0;min-width:0;flex-direction:column;justify-content:center;gap:2px;min-height:54px;padding:0 2px;font-size:11px}
     #lado>button>span{display:block!important;flex:none;max-width:100%}
     #lado :is(.fl,small),#lado .pie{display:none}
-    #lado>button>small{display:block!important;position:absolute;margin:-30px 0 0 34px;padding:0 5px;border-radius:9px;background:var(--noche);color:#fff;font-size:10.5px;line-height:17px}
-    /* Con muchas pantallas los nombres no caben: el menú se desliza. */
+    #lado>button>small{display:block!important;position:absolute;top:3px;left:calc(50% + 1px);margin:0;padding:0 5px;border-radius:9px;background:var(--noche);color:#fff;font-size:10.5px;line-height:17px}
+    /* Con muchas pantallas los nombres no caben: el menú se desliza, y la última se ve cortada para que se note. */
     #lado:has(>button:nth-child(9)){overflow:auto hidden}
-    #lado:has(>button:nth-child(9))>button{flex:0 0 70px}
+    #lado:has(>button:nth-child(9))>button{flex:0 0 77px}
     #lado .dentro{position:absolute;z-index:6;inset:auto 0 calc(100% + 8px);display:grid!important;grid-template-columns:1fr 1fr;padding:8px;border-radius:18px;background:#fffdf9;box-shadow:0 8px 30px rgba(28,26,24,.25)}
     #lado .dentro button{min-height:46px;padding:0 14px;font-size:14px}
     #lado .dentro span{display:block!important}
@@ -482,8 +482,9 @@
   }
   // Las secciones salen del menú del propio panel: cada quien ve solo las suyas.
   function secciones() {
-    if (actual === 'general') return lugares().map(function (l) {
-      return { clave: l[3], nombre: MARCAS[l[3]] && (telefono.matches || l[0].length > 16) ? MARCAS[l[3]].corto : l[0], aqui: l[3] === 'general', cuenta: l[2].cuenta || '', ir: l[1] };
+    // En la computadora, desde un módulo se pasa a otro sin volver a General. CRM y DI RUTA ya traen su propio menú.
+    if (actual === 'general' || (!telefono.matches && /^(conciliacion|rutas|visitas|informes)$/.test(actual))) return lugares().map(function (l) {
+      return { clave: l[3], nombre: MARCAS[l[3]] && (telefono.matches || l[0].length > 16) ? MARCAS[l[3]].corto : l[0], aqui: l[3] === actual, cuenta: l[2].cuenta || '', ir: l[1] };
     });
     var w = panel(actual);
     if (!w || !w.document.body) return [];
@@ -496,7 +497,7 @@
         clave: k, nombre: k ? (n || a).textContent.trim() : 'Resumen', aqui: k === ruta,
         cuenta: g && g.style.display !== 'none' && !g.hidden ? g.textContent.trim() : '', ir: function () { a.click(); }
       };
-    }).filter(function (x) { return x.clave !== 'cotizar'; });
+    }).filter(function (x) { return x.clave !== 'cotizar' && !(x.clave === 'biblio' && !x.aqui && w.document.documentElement.hasAttribute('data-sin-biblio')); });
     // El menú del panel no la trae porque allá sigue apagada.
     if (ss.length && w.OCULTAR_COT === false && w.document.getElementById('cotizar')) ss.splice(1, 0, { clave: 'cotizar', nombre: 'Cotización', aqui: ruta === 'cotizar', cuenta: '', ir: function () { saltar(w, '#/cotizar'); } });
     return ss;
@@ -774,7 +775,7 @@
     if (jefe ? c.length < 4 || !/\d/.test(c[3].querySelector('b').textContent) : c.length < 2 || !/\d/.test(pct)) return null;
     var lista = d.querySelector('#sxmini h4');
     return {
-      cifras: Array.prototype.slice.call(c, 0, 4).filter(function (x, i) { return c.length < 4 ? i < 2 : i !== 2; }).map(function (x) { return ['small', 'b', 'em'].map(function (s) { return t(x.querySelector(s)); }); }).concat(c.length < 4 ? [['Meta del mes', pct, 'de todo el equipo']] : []),
+      cifras: Array.prototype.slice.call(c, 0, 4).filter(function (x, i) { return c.length < 4 ? i < 2 : i !== 2; }).map(function (x) { return ['small', 'b', 'em'].map(function (s) { return t(x.querySelector(s)); }); }).map(function (x) { x[2] = x[2].replace(/ · (\d+ de días anteriores)/, ', y aparte $1'); return x; }).concat(c.length < 4 ? [['Meta del mes', pct, 'de todo el equipo']] : []),
       meta: parseFloat(t(d.getElementById('hpct'))) || 0,
       titulo: t(lista),
       pendientes: Array.prototype.map.call(d.querySelectorAll('#sxmini a'), function (a) {
@@ -921,7 +922,7 @@
     }
     IDS.forEach(function (id) {
       var n = logistica(id);
-      if (n !== null) pon('log', n, 'Pedido por despachar', 'Pedidos por despachar', 'Logística de ' + MARCAS[id].corto, 'Ver pedidos', 'camion', function () { abrirPanel(id); saltar(panel(id), '#/logistica'); });
+      if (n !== null) pon('log', n, 'Pedido por despachar', 'Pedidos por despachar', 'Logística de ' + MARCAS[id].corto, 'Ver pedidos', 'camion', function () { abrirEn(id, '#/logistica'); });
     });
     if (puedeConc()) pon('conc', toca.n.conc, 'Pago sin dueño', 'Pagos sin dueño', 'Conciliación', 'Buscar dueño', 'recibo', function () { abrirConc('pendiente'); });
     if (toca.falla.rutas) faltan2.push('Rutas');
@@ -1022,6 +1023,8 @@
 
   function prepararPanel(id) { vestir(id, crearMarco(id, MARCAS[id].nombre, MARCAS[id].url)); }
   function abrirPanel(id) { prepararPanel(id); mostrar(id); }
+  // Directo a una sección, como un solo paso: «atrás» vuelve a donde se tocó y no al Resumen.
+  function abrirEn(id, sec) { porPoner = { lugar: id, sec: sec, hasta: Date.now() + 15000 }; abrirPanel(id); }
 
   function abrirCrm() { mostrarMarco('crm', 'CRM', 'crm/?v=' + Date.now()); }
 

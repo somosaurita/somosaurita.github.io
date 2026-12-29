@@ -102,8 +102,21 @@ window.Ceniza = (function () {
     '#biblio a.p{border:0!important;border-radius:14px!important;background:' + TINTA + '!important;color:#fff!important}' +
     // Los avisos se atienden tocándolos: quitarlos es lo segundo.
     '#home .hm .hm-ok{width:auto!important;min-height:44px;padding:0 18px!important;border:1.5px solid #9a8d7c!important;border-radius:12px!important;background:none!important;color:' + TINTA + '!important}' +
-    // «A favor» de Italiana es larguísima: las tarjetas que no se ven no se dibujan.
-    '#sflist .sx-card{content-visibility:auto;contain-intrinsic-size:auto 420px}' +
+    // «A favor» de Italiana es larguísima: salen 15 y un botón para el resto. Al buscar se ven todas.
+    '#sflist:not(.cz-todas) .sx-card:nth-of-type(n+16){display:none!important}#sflist .sx-mut{display:none!important}#sflist .sx-sff>p{text-transform:none!important;letter-spacing:0!important;font-weight:400!important;font-size:13px!important}' +
+    '#cz-mas{flex:0 0 auto!important;min-height:46px;margin:12px 0 0;padding:0 20px;border:0;border-radius:14px;background:' + TINTA + ';color:#fff;font:600 14px Montserrat,system-ui,sans-serif;cursor:pointer}' +
+    // Facturas suma los últimos 6 meses; Cartera, toda la deuda. Sin decirlo parecían dos cifras en pelea.
+    '#fxkp>div:nth-child(2) span::after{content:", de los últimos 6 meses"}#ckp>div:first-child span::after{content:", con las deudas más viejas"}' +
+    // Cuanto más vieja la deuda, más oscura. Lo que no tiene fecha, aparte.
+    '#cedad i:nth-child(1){background:#f3cdb4!important}#cedad i:nth-child(2){background:#d98f68!important}#cedad i:nth-child(3){background:#9c5a38!important}#cedad i:nth-child(4){background:' + TINTA + '!important}#cedad i:nth-child(5){background:#cfc4b2!important}' +
+    '#cley span:nth-child(1){--c:#f3cdb4!important}#cley span:nth-child(2){--c:#d98f68!important}#cley span:nth-child(3){--c:#9c5a38!important}#cley span:nth-child(4){--c:' + TINTA + '!important}#cley span:nth-child(5){--c:#cfc4b2!important}' +
+    '.cz-guion section{padding:12px 0;border-top:1px solid #ece4d7}.cz-guion p{margin:0 0 6px;line-height:1.5}.cz-guion .cuando{font-weight:700}.cz-guion small{display:block;font-size:12.5px;color:' + SUAVE + '}#biblio .hb-t>pre[hidden]{display:none!important}' +
+    '#biblio .hb-t{border:0!important;border-radius:20px!important;background:#fffdf9!important}#biblio [data-hbg]{border:0!important;border-radius:14px!important;background:' + TINTA + '!important;color:#fff!important}' +
+    '#ichips button{min-height:44px;border:0!important;border-radius:14px!important;background:#fffdf9!important;color:' + TINTA + '!important}#ichips button[aria-pressed=true]{background:' + TINTA + '!important;color:#fff!important}#iq{border:0!important;border-radius:14px!important;background:#fffdf9!important}' +
+    '#inventario .hx-foto{border:0!important;border-radius:14px!important;background:#f0e8da!important}' +
+    '#fxlist .sx-act{gap:4px 14px!important}#fxlist .sx-act>*{white-space:nowrap}' +
+    // Dos productos con el mismo nombre se distinguen por su código.
+    '#catalogo [data-cod]::after{content:" · Cód. " attr(data-cod)}' +
     // Las barras de avance, del mismo durazno que el resto y sin degradado.
     '#mimes .barra i,.mc-bar>i{background:'+DURAZNO+'!important}' +
     '@media(max-width:760px){' +
@@ -112,7 +125,10 @@ window.Ceniza = (function () {
     // Las cifras en dos columnas, para que la lista se vea sin bajar.
     ':is(.sx-kp,.kp):not(:empty){grid-template-columns:1fr 1fr!important;gap:8px!important}:is(.sx-kp,.kp)>div{min-height:84px;gap:8px;padding:12px 14px!important}:is(.sx-kp,.kp)>div:first-child:nth-last-child(odd){grid-column:1/-1}' +
     // El buscador general no existía en el teléfono.
-    '#home#home label.sx-q{display:flex!important;order:0;margin:0!important}}' +
+    '#home#home label.sx-q{display:flex!important;order:0;margin:0!important}' +
+    // Cuatro acciones no caben en una fila: dos y dos.
+    '#fxlist .sx-act{display:grid!important;grid-template-columns:1fr 1fr!important;gap:4px 8px!important}#fxlist .sx-act>*{justify-content:flex-start!important;min-width:0;min-height:44px;margin:0!important;white-space:nowrap}' +
+    '#inventario .hx-foto{width:100%;font-size:14px!important}}' +
     '#submenu .mod .n{font-family:Montserrat,system-ui,sans-serif!important;font-style:normal!important;font-weight:600!important}';
 
   var BASE =
@@ -502,6 +518,72 @@ window.Ceniza = (function () {
 
   function monto(t) { return parseFloat(t.replace(/[^\d,]/g, '').replace(',', '.')) || 0; }
   // Resumen: la barra de cada quien en el ranking y el bloque de lo que falta por cobrar.
+  function saldos(d) {
+    var l = d.getElementById('sflist'), q = d.getElementById('sfq'), b = d.getElementById('cz-mas');
+    if (!l) return;
+    var n = l.querySelectorAll(':scope>.sx-card').length;
+    if (!b) {
+      b = d.createElement('button'); b.type = 'button'; b.id = 'cz-mas';
+      b.addEventListener('click', function () { l.__todas = true; saldos(d); });
+      l.after(b);
+    }
+    var todas = !!l.__todas || !!(q && q.value.trim());
+    marcar(l, 'cz-todas', todas);
+    if (b.hidden !== (todas || n <= 15)) b.hidden = todas || n <= 15;
+    var t = 'Ver los ' + (n - 15) + ' que faltan';
+    if (b.textContent !== t) b.textContent = t;
+  }
+  function repetidos(d) {
+    var veces = {}, l = d.querySelectorAll('#catalogo label.hx-it');
+    l.forEach(function (x) { var t = x.querySelector('b').textContent; veces[t] = (veces[t] || 0) + 1; });
+    l.forEach(function (x) {
+      var s = x.querySelector('small'), i = x.querySelector('input[data-c]'), c = i && veces[x.querySelector('b').textContent] > 1 ? i.dataset.c : '';
+      if (s && (s.dataset.cod || '') !== c) { if (c) s.dataset.cod = c; else delete s.dataset.cod; }
+    });
+  }
+  // Los guiones venían como una tabla de rayitas: cada momento pasa a ser un renglón que se lee. «Copiar guion» sigue copiando el original.
+  function guiones(d) {
+    d.querySelectorAll('#hblist .hb-t>pre').forEach(function (p) {
+      if (p.hidden) return;
+      var c = d.createElement('div'), cab = null;
+      c.className = 'cz-guion';
+      function pon(padre, tag, texto, clase) { var n = d.createElement(tag); n.textContent = texto.replace(/\*/g, ''); if (clase) n.className = clase; padre.appendChild(n); return n; }
+      p.textContent.split('\n').forEach(function (l) {
+        l = l.trim();
+        if (!l || /^-{3,}$/.test(l) || /^\|[\s|:-]+\|$/.test(l)) return;
+        if (l[0] !== '|') { cab = null; return pon(c, 'p', l); }
+        var x = l.replace(/^\||\|$/g, '').split('|').map(function (t) { return t.trim(); });
+        if (!cab) { cab = x; return; }
+        var f = pon(c, 'section', '');
+        x.forEach(function (t, i) { if (t) { var r = pon(f, 'p', '', i ? '' : 'cuando'); if (i) pon(r, 'small', cab[i] || ''); r.appendChild(d.createTextNode(t.replace(/\*/g, ''))); } });
+      });
+      p.hidden = true;
+      p.after(c);
+    });
+  }
+  function inventario(d) {
+    var w = d.defaultView, z = d.getElementById('ichips'), q = d.getElementById('iq'), h = d.getElementById('ibtit'), f = d.querySelector('#inventario .hx-foto');
+    if (!z || !q) return;
+    var b = d.getElementById('cz-poco');
+    if (!b) {
+      b = d.createElement('button'); b.type = 'button'; b.id = 'cz-poco'; b.textContent = 'Se está acabando';
+      b.addEventListener('click', function () { w.__poco = !w.__poco; b.setAttribute('aria-pressed', !!w.__poco); q.dispatchEvent(new w.Event('input', { bubbles: true })); });
+      b.setAttribute('aria-pressed', !!w.__poco);
+    }
+    if (b.parentElement !== z) z.appendChild(b);
+    if (!q.__corto) { q.__corto = true; q.placeholder = 'Nombre, aroma o código'; }
+    if (h && h.textContent === 'Inventario · todos los productos') h.textContent = 'Inventario';
+    if (f && /acabando/.test(f.lastChild.nodeValue || '')) f.lastChild.nodeValue = 'Revisar con una foto del anaquel';
+  }
+  // Mientras Instagram no esté conectado, la Biblioteca abre en los guiones, que sí están.
+  function biblioteca(d) {
+    var b = d.getElementById('biblio'), m = b && b.querySelector('.hb-msg'), g = b && b.querySelector('[data-hbc="Guiones"]');
+    if (!m || !/conectando/.test(m.textContent)) return;
+    if (g && !b.__guiones) { b.__guiones = true; g.click(); }
+    // Sin videos ni guiones no hay nada que ver: el menú deja de ofrecerla.
+    d.documentElement.toggleAttribute('data-sin-biblio', !g);
+  }
+
   function resumen(d) {
     var r = d.getElementById('sxrank');
     if (!r) return;
@@ -534,6 +616,11 @@ window.Ceniza = (function () {
     if (q && !q.__cz) { q.__cz = true; q.addEventListener('input', function () { d.documentElement.toggleAttribute('data-busca', !!q.value.trim()); }); }
     d.querySelectorAll('.sx-tabs,#evper,#logistica .lgtab,.dstab').forEach(function (f) { desplegable(f, d); });
     logistica(d);
+    saldos(d);
+    repetidos(d);
+    biblioteca(d);
+    guiones(d);
+    inventario(d);
     d.querySelectorAll('section.band h2,section.band h3').forEach(function (h) {
       var n = h.firstChild;
       if (n && n.nodeType === 3 && DIBUJO.test(n.nodeValue) && sinDibujo(n.nodeValue)) n.nodeValue = n.nodeValue.replace(DIBUJO, '');
@@ -666,6 +753,8 @@ window.Ceniza = (function () {
     rotular();
     function poner() { var v = d.querySelector('#home .sx-home'); if (v && mas.parentElement !== v) v.appendChild(mas); }
 
+    // Sin guiones, la Biblioteca solo sirve si Instagram contesta: se pregunta una vez para saber si el menú la ofrece.
+    if (w.__biblio && !(w.SX_BIBG || []).length) w.setTimeout(function () { w.__biblio(); }, 6000);
     // Si un arreglo falla, el panel se queda como venía.
     function arreglar() { try { ordenar(d); } catch (e) { if (w.console) w.console.error('Orden del panel', e); } }
     arreglar();

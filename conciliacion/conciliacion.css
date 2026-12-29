@@ -288,7 +288,10 @@ li{margin:4px 0}
 #personas li{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;margin:0;border-top:1px solid var(--linea)}
 #enlace{margin-top:12px;padding:12px;border-radius:13px;background:#fffdf9;overflow-wrap:anywhere}
 
+#b-filtros{display:none}
 @media(max-width:1240px){
+  #app>header button{padding-inline:12px}
+  #mes{max-width:165px}
   #filtros{grid-template-columns:repeat(6,minmax(0,1fr))}
   #tipos,#buscar{grid-column:span 3}
   #tipos button{flex:1}
@@ -329,8 +332,8 @@ li{margin:4px 0}
   #app>header h1{width:100%}
   #app>header{gap:8px}
   #estado{width:100%}
-  #mes{flex:1 1 100%;min-width:0}
-  #app>header button{flex:1}
+  #mes{flex:1 1 100%;min-width:0;max-width:none}
+  #app>header button{flex:1 1 auto;padding-inline:10px;white-space:nowrap}
   #saldos{margin:22px 0}
   #cajas{grid-template-columns:1fr;gap:8px}
   #cajas li{grid-template-columns:1fr auto;align-items:center;gap:0 12px;padding:12px 16px}
@@ -354,8 +357,13 @@ li{margin:4px 0}
   #rapido .borrador:has(.quitar) .pie{display:block;padding-right:46px;min-height:30px}
   #b-rapido span{display:none}
   #r-tt{width:100%;order:-1;margin:0}
-  #filtros{grid-template-columns:1.4fr 1fr}
-  #tipos,#buscar,#filtros #caja{grid-column:1/-1}
+  /* Los tres desplegables salen al tocar «Filtros», para que la lista se vea antes. */
+  #filtros{grid-template-columns:minmax(0,1fr) auto}
+  #tipos,#filtros #caja{grid-column:1/-1}
+  #filtros #buscar{grid-column:1}
+  #filtros #b-filtros{display:block;padding-inline:14px}
+  #filtros:not(.abierto) select{display:none}
+  .numeros{align-items:center}
   #filtros select{grid-column:auto}
   #tipos button{flex:1;padding:0 6px}
   .botones button{flex:1 1 100%}

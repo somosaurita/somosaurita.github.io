@@ -332,7 +332,13 @@
   $('r-busca').addEventListener('input', function () { clearTimeout(espera); espera = setTimeout(rastrear, 350); });
   $('r-mas').addEventListener('click', function () { rastrear(true); });
 
+  function contarFiltros() {
+    var n = ['caja', 'concepto', 'tipo'].filter(function (x) { return $(x).value; }).length;
+    $('b-filtros').textContent = n ? 'Filtros (' + n + ')' : 'Filtros';
+  }
+  $('b-filtros').addEventListener('click', function () { this.setAttribute('aria-expanded', $('filtros').classList.toggle('abierto')); });
   function listar() {
+    contarFiltros();
     // El efectivo en dólares está en dos cajas de POS Gold: se pueden ver juntas.
     var junto = $('caja').value === 'efectivo', cual = junto ? 0 : Number($('caja').value), cuales = junto ? EFECTIVO : cual ? [cual] : null, de = $('concepto').value, q = $('buscar').value.trim().toLowerCase(), num = CODIGO.exec(q);
     // «IT 6884» o «RCBN-3841» es un número completo: no se busca «it» por un lado y «6884» por otro.

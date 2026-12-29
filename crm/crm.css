@@ -359,3 +359,8 @@ dialog .principal{margin-left:auto}
   .rapida .plano{display:none}
   #zona:has(#rapidas:not([hidden])) #cola{display:none}
 }
+#b-filtros{display:none}
+@media(max-width:760px){
+  #b-filtros{display:block;justify-self:start}
+  #lista header:not(.con-filtros) .fila{display:none}
+}

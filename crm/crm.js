@@ -417,6 +417,9 @@
     var mio = ++turno, q = { marca: marca, buscar: $('buscar').value.trim(), antes: antes || '' };
     FILTROS.forEach(function (f) { q[f] = $('f-' + f).value; });
     $('f-quitar').hidden = !vista && !q.buscar && !FILTROS.some(function (f) { return q[f]; });
+    // En el celular los desplegables se guardan detrás de un botón que dice cuántos hay puestos.
+    var puestos = FILTROS.filter(function (f) { return q[f] && $('f-' + f).selectedIndex > 0; }).length;
+    $('b-filtros').textContent = puestos ? 'Filtros (' + puestos + ')' : 'Filtros';
     $('n-auto').hidden = vista !== 'auto';
     if (vista === 'mias') q.asignado = yo.usuario; else if (vista) q[vista] = 1;
     return pedir('GET', 'conversaciones?' + new URLSearchParams(q)).then(function (r) {
@@ -1063,6 +1066,7 @@
   opciones($('f-tiempo'), TIEMPOS);
   opciones($('f-prioridad'), PRIORIDADES);
   FILTROS.forEach(function (f) { $('f-' + f).onchange = function () { $('conversaciones').scrollTop = 0; cargarLista().catch(avisar); }; });
+  $('b-filtros').onclick = function () { this.setAttribute('aria-expanded', this.parentNode.classList.toggle('con-filtros')); };
   $('f-quitar').onclick = function () {
     FILTROS.forEach(function (f) { $('f-' + f).value = ''; });
     $('buscar').value = vista = '';
