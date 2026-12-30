@@ -156,7 +156,7 @@ const PG = { cajas: [], traslados: [], pide: [], viva: '', cae: false, entradas:
 const posgold = createServer(async (q, r) => {
   const u = new URL(q.url, 'http://x'), c = q.headers.cookie || '', json = (o) => { r.writeHead(200, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)); };
   PG.pide.push(q.method + ' ' + u.pathname);
-  if (u.pathname === '/DefaultCaptcha/Generate') { r.writeHead(c.includes('ASP.NET_SessionId=s1') ? 200 : 500, { 'content-type': 'image/gif' }); return r.end(Buffer.from('R0lGODlhAQABAAAAACw=', 'base64')); }
+  if (u.pathname === '/DefaultCaptcha/Generate') { r.writeHead(c.includes('ASP.NET_SessionId=s1') && /User.Login/.test(q.headers.referer || '') ? 200 : 500, { 'content-type': 'image/gif' }); return r.end(Buffer.from('R0lGODlhAQABAAAAACw=', 'base64')); }
   if (u.pathname === '/User/Login') {
     if (q.method === 'POST') {
       let t = ''; for await (const x of q) t += x;

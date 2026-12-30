@@ -26,7 +26,8 @@ export class ParaCajas extends WorkerEntrypoint {
     let galletas = juntar({}, r);
     const ficha = campo(h, '__RequestVerificationToken'), codigo = campo(h, 'CaptchaDeText'), src = /<img[^>]*id="CaptchaImage"[^>]*src="([^"]+)"/.exec(h)?.[1];
     if (!ficha || !codigo || !src?.startsWith('/')) throw new Error('La entrada de POS Gold cambió.');
-    const f = await fetch(this.casa() + src.replace(/&amp;/g, '&'), { headers: { cookie: decir(galletas) }, signal: AbortSignal.timeout(20000) }), tipo = (f.headers.get('content-type') || '').split(';')[0];
+    // Sin decir de qué página viene, POS Gold entrega un cuadro negro en vez de las letras.
+    const f = await fetch(this.casa() + src.replace(/&amp;/g, '&'), { headers: { cookie: decir(galletas), referer: this.casa() + PUERTA }, signal: AbortSignal.timeout(20000) }), tipo = (f.headers.get('content-type') || '').split(';')[0];
     if (!f.ok || !/^image\/(jpeg|png|gif)$/.test(tipo)) throw new Error('POS Gold no entregó la imagen.');
     galletas = juntar(galletas, f);
     const b = new Uint8Array(await f.arrayBuffer());
