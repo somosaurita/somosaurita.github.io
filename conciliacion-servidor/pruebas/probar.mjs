@@ -151,17 +151,45 @@ for (const [u, clave] of [['juanpablo', 'clave-jp'], ['misael', 'clave-mis']]) {
   llaves[u] = { italiana: k.toString('base64') };
 }
 const SESIONES = Object.fromEntries(['juanpablo de antes', 'miller de antes', 'misael de antes', 'kelwin de antes', 'juanpablo nueva'].map((x) => ['Bearer ' + createHash('sha256').update(x).digest('hex'), { usuario: x.split(' ')[0], desde: x.endsWith('nueva') ? Date.parse('2026-12-22') : Date.parse('2026-12-18') }]));
+// POS Gold inventado: entrada con letras, sesión que se puede cerrar y las cajas.
+const PG = { cajas: [], traslados: [], pide: [], viva: '', cae: false, entradas: 0 };
+const posgold = createServer(async (q, r) => {
+  const u = new URL(q.url, 'http://x'), c = q.headers.cookie || '', json = (o) => { r.writeHead(200, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)); };
+  PG.pide.push(q.method + ' ' + u.pathname);
+  if (u.pathname === '/DefaultCaptcha/Generate') { r.writeHead(c.includes('ASP.NET_SessionId=s1') ? 200 : 500, { 'content-type': 'image/gif' }); return r.end(Buffer.from('R0lGODlhAQABAAAAACw=', 'base64')); }
+  if (u.pathname === '/User/Login') {
+    if (q.method === 'POST') {
+      let t = ''; for await (const x of q) t += x;
+      const b = new URLSearchParams(t);
+      if (b.get('CaptchaInputText') === 'ABCDEF' && b.get('CaptchaDeText') === 'cod1' && b.get('__RequestVerificationToken') === 'ficha1' && b.get('Empresa_nit') === '12345' && b.get('UserName') === 'lector' && b.get('Password') === 'inventada' && c.includes('ficha=f1')) {
+        PG.viva = 'v' + ++PG.entradas; r.writeHead(302, { location: '/', 'set-cookie': ['auth=' + PG.viva + '; path=/; HttpOnly', 'ficha=; expires=Thu, 01 Jan 1970 00:00:00 GMT'] }); return r.end();
+      }
+      r.writeHead(200, { 'content-type': 'text/html' }); return r.end('<div class="validation-summary-errors text-danger"><ul><li>' + (b.get('CaptchaInputText') === 'MALCLAVE' ? 'Usuario inactivo' : 'El captcha no es correcto') + '</li></ul></div>');
+    }
+    r.writeHead(200, { 'content-type': 'text/html', 'set-cookie': ['ASP.NET_SessionId=s1; path=/', 'ficha=f1; path=/'] });
+    return r.end('<form><input name="__RequestVerificationToken" type="hidden" value="ficha1" /><img id="CaptchaImage" src="/DefaultCaptcha/Generate?t=cod1"/><input id="CaptchaDeText" name="CaptchaDeText" type="hidden" value="cod1" /></form>');
+  }
+  if (!PG.viva || !c.includes('auth=' + PG.viva) || c.includes('ficha=')) { r.writeHead(302, { location: '/User/Login?ReturnUrl=x' }); return r.end(); }
+  if (PG.cae) { r.writeHead(500); return r.end('x'); }
+  if (u.pathname.endsWith('/GetDataIndex')) return json({ Cajas: PG.cajas.map((x) => ({ cajaid: x.id, saldo: x.saldo })) });
+  if (u.pathname.endsWith('/GetMovimientos')) { const x = PG.cajas.find((y) => y.id === Number(u.searchParams.get('cajaid'))); return json({ SaldoInicial_vr: x.saldo - x.mov.reduce((t, m) => t + m.valor, 0), SaldoFinal_vr: x.saldo, Movimientos: x.mov }); }
+  if (u.pathname.endsWith('/CajaTraslado/DataIndex')) return json({ Data: PG.traslados });
+  json({ Data: [] });
+}).listen(8797);
 const falso = createServer((q, r) => { if (q.url === '/api/toca') { const s = SESIONES[q.headers.authorization]; r.writeHead(s ? 200 : 401); return r.end(JSON.stringify(s || {})); }
   r.writeHead(200, { 'access-control-allow-origin': '*' }); r.end(JSON.stringify(mapa)); }).listen(8796);
 rmSync(aqui + '.wrangler', { recursive: true, force: true });
-writeFileSync(aqui + '.dev.vars', `SECRETO=prueba\nORIGEN=${process.env.ORIGEN || 'http://localhost:8791'}\nLLAVES_URL=http://127.0.0.1:8796/llaves.json\nCRM_URL=http://127.0.0.1:8796\n`);
+writeFileSync(aqui + '.dev.vars', `SECRETO=prueba\nORIGEN=${process.env.ORIGEN || 'http://localhost:8791'}\nLLAVES_URL=http://127.0.0.1:8796/llaves.json\nCRM_URL=http://127.0.0.1:8796\nPOSGOLD_URL=http://127.0.0.1:8797\nPOSGOLD_USUARIO=lector\nPOSGOLD_CLAVE=inventada\n`);
 // El CRM de verdad, con su propia base, para probar el cruce de punta a punta. Va sin la IA ni sus otros servidores.
-const CONF = '-c prueba.jsonc', CRM = '-c prueba-crm.jsonc';
+const CONF = '-c prueba.jsonc', CRM = '-c prueba-crm.jsonc -c prueba-datos.jsonc';
+// Del servidor de datos, solo la puerta de las cajas.
+writeFileSync(aqui + 'prueba-datos.mjs', "export { ParaCajas } from '../datos-servidor/src/cajas.js';\nexport default { fetch: () => new Response('') };\n");
+writeFileSync(aqui + 'prueba-datos.jsonc', JSON.stringify({ name: 'aurita-datos', main: 'prueba-datos.mjs', compatibility_date: '2026-12-01', compatibility_flags: ['nodejs_compat'] }));
 writeFileSync(aqui + 'prueba.jsonc', readFileSync(aqui + 'wrangler.jsonc', 'utf8').replace('PENDIENTE', 'conciliacion').replace('COPIAS_ID', 'copias'));
 writeFileSync(aqui + 'prueba-crm.jsonc', JSON.stringify({ name: 'aurita-crm', main: '../crm-servidor/src/index.js', compatibility_date: '2026-12-01', d1_databases: [{ binding: 'DB', database_name: 'aurita-crm', database_id: 'crm', migrations_dir: '../crm-servidor/migraciones' }] }));
-for (const [b, c] of [['aurita-conciliacion', CONF], ['aurita-crm', CRM]]) execSync(`${W} d1 migrations apply ${b} --local ${c}`, { cwd: aqui, stdio: 'ignore', env: { ...process.env, CI: '1' } });
+for (const [b, c] of [['aurita-conciliacion', CONF], ['aurita-crm', '-c prueba-crm.jsonc']]) execSync(`${W} d1 migrations apply ${b} --local ${c}`, { cwd: aqui, stdio: 'ignore', env: { ...process.env, CI: '1' } });
 const srv = spawn(`${W} dev ${CONF} ${CRM} --port 8795 --test-scheduled --ip 127.0.0.1`, { cwd: aqui, shell: true, stdio: 'ignore' });
-const fin = (c) => { falso.close(); if (process.platform === 'win32') { try { execSync(`taskkill /pid ${srv.pid} /t /f`, { stdio: 'ignore' }); } catch {} } else srv.kill(); for (const x of ['.dev.vars', 'prueba.jsonc', 'prueba-crm.jsonc']) rmSync(aqui + x, { force: true }); process.exit(c); };
+const fin = (c) => { falso.close(); posgold.close(); posgold.closeAllConnections(); if (process.platform === 'win32') { try { execSync(`taskkill /pid ${srv.pid} /t /f`, { stdio: 'ignore' }); } catch {} } else srv.kill(); for (const x of ['.dev.vars', 'prueba.jsonc', 'prueba-crm.jsonc', 'prueba-datos.jsonc', 'prueba-datos.mjs']) rmSync(aqui + x, { force: true }); process.exit(c); };
 for (let i = 0; i < 120; i++) { try { await fetch(S); break; } catch { await new Promise((r) => setTimeout(r, 500)); } }
 const api = async (ruta, llave, cuerpo) => {
   const r = await fetch(S + '/api/' + ruta, { method: cuerpo ? 'POST' : 'GET', headers: { ...(llave && { authorization: 'Bearer ' + llave }), 'content-type': 'application/json' }, body: cuerpo && JSON.stringify(cuerpo) });
@@ -587,6 +615,40 @@ try {
     ok(solo.lista.every((y) => /Kelwin/.test(y.por)) && solo.quienes.includes('POS Gold') && pos.lista.length > 1 && pos.lista.every((y) => y.origen === 'posgold') && din.lista.length && !din.lista.some((y) => /^Cerró|cruzó/.test(y.que)), 'se filtra por persona, por caja y por dinero');
     const todo = await ras(), sig = todo.mas ? (await ras('antes=' + todo.lista.at(-1).id)).lista : [];
     ok(!sig.some((y) => todo.lista.some((z) => z.id === y.id)) && (await api('historial?clave=', ke)).lista.every((y) => !y.origen), 'se ve por partes sin repetir, y los demás no ven lo de POS Gold');
+
+    // El servidor cuadra solo: una persona escribe las letras y él compara.
+    {
+      const espera = async (f, seg = 45) => { for (let i = 0; i < seg * 4; i++) { const x = await f(); if (x) return x; await new Promise((z) => setTimeout(z, 250)); } return null; };
+      const hoy = hoyVe(), F = `/Date(${Date.parse(hoy + 'T05:00Z')})/`, antes = await mes(hoy.slice(0, 7)), de = (d, i) => d.cajas.find((y) => y.id === i);
+      const desde = new Date(Date.UTC(Number(hoy.slice(0, 4)), Number(hoy.slice(5, 7)) - 2, 1)).toISOString().slice(0, 10);
+      PG.cajas = antes.cajas.map((y) => ({ id: y.id, saldo: y.saldo / 100, mov: bd.prepare("SELECT documento, nat, fecha, valor FROM pos WHERE caja=? AND fecha>=? AND valor<>0").all(y.id, desde).map((m, i) => ({ contabdetid: 8e8 + y.id * 1e4 + i, prefijo: m.documento.split(' ')[0], numero: Number(m.documento.split(' ')[1]), nat: m.nat, fecha: `/Date(${Date.parse(m.fecha + 'T05:00Z')})/`, valor: (m.nat === 'D' ? 1 : -1) * m.valor / 100 })) }));
+      const pasa = (n, v) => { for (const [i, nat, s] of [[49, 'C', -1], [44, 'D', 1]]) { const y = PG.cajas.find((q) => q.id === i); y.saldo = Math.round((y.saldo + s * v) * 100) / 100; y.mov.push({ contabdetid: 9e8 + n * 10 + i, prefijo: 'TRC', numero: n, nat, fecha: F, valor: s * v }); } PG.traslados.push({ Documento: 'TRC - ' + n, Usuario_Creacion: 'GABRIELA DE PRUEBA LOPEZ' }); };
+      pasa(7001, 12.34);
+      ok((await api('conectar-foto', ke, {})).e === 403 && (await api('conectar', ke, { letras: 'ABCDEF' })).e === 403 && (await api('conectar-foto', '', {})).e === 401 && antes.cerrada === undefined, 'POS Gold solo lo conectan Juan Pablo y Miller');
+      const f1 = await api('conectar-foto', jp, {});
+      ok(/^data:image\/gif;base64,R0lG/.test(f1.foto) && f1.nit === false && Object.keys(f1).sort().join() === 'e,foto,nit', 'trae la imagen de las letras y nada más');
+      ok(/NIT/.test((await api('conectar', jp, { letras: 'ABCDEF' })).error) && /no coinciden/.test((await api('conectar', jp, { letras: 'XXXXXX', nit: '12345' })).error) && /vencieron/.test((await api('conectar', jp, { letras: 'ABCDEF', nit: '12345' })).error), 'con otras letras no entra, y cada imagen sirve una vez');
+      await api('conectar-foto', jp, {}); ok(/Usuario inactivo/.test((await api('conectar', jp, { letras: 'MALCLAVE', nit: '12345' })).error), 'si POS Gold no acepta la cuenta, dice por qué');
+      await api('conectar-foto', jp, {}); const con1 = await api('conectar', jp, { letras: 'ABCDEF', nit: '12345' });
+      ok(con1.ok && Object.keys(con1).sort().join() === 'e,ok', 'con las letras buenas queda conectado' + (con1.error || ''));
+      const listo = await espera(async () => { const d = await mes(hoy.slice(0, 7)); return de(d, 49).saldo === de(antes, 49).saldo - 1234 && d.vivo && d; });
+      ok(listo && de(listo, 44).saldo === de(antes, 44).saldo + 1234 && listo.cerrada === 0 && listo.cuadrada.mal === 0 && listo.cuadrada.por === 'El servidor', 'trae solo el traslado que faltaba y las cajas dan igual');
+      ok((await ras('q=TRC 7001')).lista.some((y) => y.por === 'Gabriela'), 'y dice quién lo hizo');
+      if (!dejar) {
+        const n0 = PG.pide.length, v0 = listo.vivo, sigue = await espera(async () => { const d = await mes(hoy.slice(0, 7)); return d.vivo > v0 && d; });
+        ok(sigue && sigue.vivo - v0 < 40000 && PG.pide.slice(n0).join() === 'GET /Tesoreria/CajaControl/GetDataIndex' && sigue.v === listo.v, 'vuelve a los 30 segundos y, si todo da igual, hace una sola consulta y no mueve nada');
+        pasa(7002, 5); PG.cae = true; const caidaV = await espera(async () => PG.pide.length > n0 + 1); PG.cae = false;
+        ok(caidaV && (await mes(hoy.slice(0, 7))).cerrada === 0, 'si POS Gold falla un momento, no se da por cerrada');
+        const otro = await espera(async () => { const d = await mes(hoy.slice(0, 7)); return de(d, 49).saldo === de(antes, 49).saldo - 1734 && d; });
+        ok(otro && otro.cuadrada.mal === 0, 'y a la siguiente trae el traslado nuevo');
+        PG.viva = ''; const cerro = await espera(async () => { const d = await mes(hoy.slice(0, 7)); return d.cerrada > 0 && d; });
+        ok(cerro, 'si POS Gold cierra la sesión, queda dicho');
+        const n1 = PG.pide.length; await new Promise((z) => setTimeout(z, 3000)); ok(PG.pide.length === n1, 'y no insiste sin que alguien escriba las letras');
+        ok((await api('conectar-foto', mi.llave, {})).nit === true && (await api('conectar', mi.llave, { letras: 'ABCDEF' })).ok, 'Miller vuelve a conectar sin escribir el NIT');
+      }
+      ok(PG.pide.every((y) => y.startsWith('GET ') || y === 'POST /User/Login'), 'en POS Gold solo lee');
+      for (const n of dejar ? [] : [7001, 7002]) { bd.prepare('DELETE FROM pos WHERE documento=?').run('TRC ' + n); }
+    }
 
     // Copia de seguridad: se hace sola, se puede bajar y con ella se vuelve a armar todo.
     ok((await api('copiar', ke, {})).e === 403 && (await api('copia?dia=' + hoyVe(), ke)).e === 403, 'la copia no la maneja cualquiera');

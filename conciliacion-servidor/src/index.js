@@ -8,6 +8,7 @@ import { observacion, facturas } from './leer.js';
 import * as cruces from './cruces.js';
 import * as control from './control.js';
 import { abierto, apuntar, diferencias } from './control.js';
+import { crearLector, conectar } from './lector.js';
 
 const SENTIDO = { RC: 'entra', RCBS: 'entra', RCEBC: 'entra', GV: 'sale', GF: 'sale', GP: 'sale', PP: 'sale', TRC: 'traslado' };
 const TASAS = ['negociada', 'personal'], LINEAS = ['', 'italiana', 'miller', 'ebc', 'maracaibo'];
@@ -144,7 +145,7 @@ const RUTAS = {
     const mes = p.get('mes');
     exigir(/^\d{4}-(0[1-9]|1[0-2])$/.test(mes), 400, 'Elige un mes.');
     const aj = Object.fromEntries((await env.DB.prepare('SELECT * FROM ajustes').all()).results.map((x) => [x.clave, x.valor]));
-    const comun = { v: aj.version, revisado: aj.revisado, ahora: Date.now() };
+    const comun = { v: aj.version, revisado: aj.revisado, ahora: Date.now(), vivo: aj.cajas_vivo, cerrada: aj.cajas_cerrada, desde: aj.cajas_desde };
     if (p.get('v') === String(aj.version)) return { ...comun, igual: true };
     const yo = { nombre: u.nombre, invita: !!u.invita, aviso: u.aviso === 1 }, hecho = MESES.get(mes);
     if (hecho?.v === aj.version) return { ...comun, yo, ...hecho.d };
@@ -388,6 +389,10 @@ const RUTAS = {
   'GET comparar': (env) => comparar(env),
   'POST invitar': (env, u, p, b) => { exigir(u.invita, 403, 'Solo Juan Pablo o Miller pueden invitar.'); return acceso.invitar(env, acceso.limpio(b.usuario)); },
 };
+
+Object.assign(RUTAS, conectar);
+/** El que compara las cajas con POS Gold cada 30 segundos. */
+export const Lector = crearLector(RUTAS, async (env) => (await env.DB.prepare(`SELECT c.id, ${SALDO} saldo FROM cajas c`).all()).results);
 
 const ABIERTAS = { 'POST entrar': acceso.entrar, 'POST invitacion': (env, b) => acceso.verInvitacion(env, b.codigo), 'POST aceptar': acceso.aceptar };
 

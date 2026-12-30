@@ -4,7 +4,7 @@ name: Publicar servidor de Conciliación
 on:
   push:
     branches: [main]
-    paths: ['conciliacion-servidor/**', '.github/workflows/conciliacion.yml']
+    paths: ['conciliacion-servidor/**', 'conciliacion/cuadrar.js', '.github/workflows/conciliacion.yml']
   workflow_dispatch:
 
 permissions:

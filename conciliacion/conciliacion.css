@@ -235,6 +235,11 @@ dialog form{display:grid;gap:14px}
 .historial li{display:grid;gap:3px;overflow-wrap:anywhere}
 .historial li+li{padding-top:14px;border-top:1px solid var(--linea)}
 .historial small{color:var(--suave)}
+#d-conectar{width:min(420px,calc(100vw - 24px))}
+#caja-letras{display:grid;place-items:center;min-height:92px;padding:10px;border-radius:12px;background:#fff}
+#caja-letras p:empty{display:none}
+#foto-letras{width:min(260px,100%);height:auto}
+#letras{font-size:20px;letter-spacing:.18em}
 #d-rastro{width:min(760px,calc(100vw - 24px));height:calc(100dvh - 24px)}
 #d-rastro>p{margin-top:4px}
 #f-rastro{grid-template-columns:1fr 190px 190px;gap:10px;margin:16px 0 4px}

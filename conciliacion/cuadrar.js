@@ -124,8 +124,10 @@
     }, 3e5);
   }
   // Va en la página y no en config.json: ese archivo se reescribe solo al publicar el servidor.
+  if (typeof document === 'undefined') return;
   C.posgold = document.currentScript.dataset.posgold;
   C.favorito = function () {
     return 'javascript:' + encodeURIComponent('(' + enPosGold.toString().replace(/\n\s*/g, ' ') + ')(' + JSON.stringify(C.posgold) + ',' + JSON.stringify(new URL('../', location.href).href) + ')');
   };
-})(window.Conciliacion);
+  // El servidor usa esta misma comparación, sin pantalla.
+})(typeof window === 'undefined' ? (globalThis.Conciliacion = {}) : window.Conciliacion);

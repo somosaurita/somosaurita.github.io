@@ -8,7 +8,11 @@
   // Reconoce los aparatos donde Juan Pablo y Miller ya estaban adentro.
   "services": [{ "binding": "CRM", "service": "aurita-crm" },
     // Para cruzar cada pago con su chat. Publicar primero el CRM.
-    { "binding": "CHATS", "service": "aurita-crm", "entrypoint": "ParaConciliacion" }],
+    { "binding": "CHATS", "service": "aurita-crm", "entrypoint": "ParaConciliacion" },
+    // Para entrar a las cajas de POS Gold: la clave se queda allá. Publicar primero el servidor de datos.
+    { "binding": "DATOS", "service": "aurita-datos", "entrypoint": "ParaCajas" }],
+  "durable_objects": { "bindings": [{ "name": "LECTOR", "class_name": "Lector" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Lector"] }],
   "d1_databases": [{ "binding": "DB", "database_name": "aurita-conciliacion", "database_id": "PENDIENTE", "migrations_dir": "migraciones" },
     // La copia de seguridad diaria va en otra base. También la crea el flujo de GitHub.
     { "binding": "COPIAS", "database_name": "aurita-conciliacion-copias", "database_id": "COPIAS_ID" }],
