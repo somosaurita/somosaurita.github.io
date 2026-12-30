@@ -11,13 +11,14 @@ function texto(d) {
   if (d.t === 'equipo') return [clientes(d.n) + ' del equipo' + (d.n === 1 ? ' pasó' : ' pasaron') + ' 1 hora sin respuesta', 'En total hay ' + d.total + ' esperando más de una hora.'];
   if (d.t === 'recordar') return [(d.de || 'Tu supervisor') + ' te recuerda responder', clientes(d.n) + va + rato(d.hace) + '.'];
   if (d.t === 'caida') return [d.n === 1 ? 'Se desconectó ' + ({ whatsapp: 'el WhatsApp de ', instagram: 'Instagram ', facebook: 'Facebook ', tiktok: 'TikTok ' }[d.tipo] || '') + d.nombre : 'Hay ' + d.n + ' cuentas desconectadas', 'No entran ni salen mensajes. Abre el CRM para volver a conectar.'];
+  if (d.t === 'cajas') return ['POS Gold cerró la sesión de las cajas', 'Abre Conciliación, toca «Conectar» y escribe las letras.'];
   return ['Somos Aurita', 'Tienes clientes esperando respuesta o una tarea para hoy.'];
 }
 self.addEventListener('push', function (ev) {
   var d = {};
   try { d = (ev.data && ev.data.json()) || {}; } catch (e) { /* aviso sin cifras */ }
   var t = texto(d);
-  ev.waitUntil(self.registration.showNotification(t[0], { body: t[1], icon: '/img/icono-192.png', badge: '/img/icono-192.png', tag: 'crm-' + (d.t || 'crm'), renotify: true, data: { chat: d.id || 0, marca: d.marca || '' } }));
+  ev.waitUntil(self.registration.showNotification(t[0], { body: t[1], icon: '/img/icono-192.png', badge: '/img/icono-192.png', tag: 'crm-' + (d.t || 'crm'), renotify: true, data: { chat: d.id || 0, marca: d.marca || '', cajas: d.t === 'cajas' } }));
 });
 self.addEventListener('notificationclick', function (ev) {
   var d = ev.notification.data || {};
@@ -25,8 +26,9 @@ self.addEventListener('notificationclick', function (ev) {
   ev.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (l) {
     // La ventana de afuera: el CRM también cuenta como una, pero va dentro de ella.
     var v = l.filter(function (x) { return x.frameType !== 'nested'; })[0];
+    if (!v && d.cajas) return self.clients.openWindow('/?conciliacion');
     if (!v) return self.clients.openWindow('/?crm' + (d.chat ? '=' + d.marca + '.' + d.chat : ''));
-    if (d.chat) v.postMessage(d);
+    if (d.chat || d.cajas) v.postMessage(d);
     return v.focus();
   }));
 });

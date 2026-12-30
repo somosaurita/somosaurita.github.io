@@ -9,6 +9,7 @@ import { catalogo } from './catalogo.js';
 import { pedidos } from './pedidos.js';
 import { informes } from './informes.js';
 import { oficina } from './oficina.js';
+export { ParaCajas } from './cajas.js';
 import aura from '../marcas/aura.js';
 import italiana from '../marcas/italiana.js';
 
@@ -32,9 +33,13 @@ export class Marca extends DurableObject {
     const comun = env.MARCA.get(env.MARCA.idFromName('gangabeast'), { locationHint: 'enam' });
     const GBX = Object.fromEntries(['todo', 'guardar', 'nacer', 'meta', 'ventas', 'tareas', 'rev'].map((f) => [f, (...a) => comun.gangabeast(f, a)]));
     this.m = MARCAS[this.nombre]({ ...this.g, GBX });
+    // Dos lecturas de Conciliación nunca van a la vez.
+    if (this.m.concLeer) { const leer = this.m.concLeer; let turno = Promise.resolve(); this.m.concLeer = (n) => { const va = turno.then(() => leer(n)); turno = va.catch(() => {}); return va; }; }
     // La llave del lector de Conciliación nace aquí; hacia afuera solo sale su huella.
     if (this.nombre === 'aura' && !this.p.getProperty('CONC_LLAVE')) this.p.setProperty('CONC_LLAVE', huella(crypto.randomUUID() + crypto.randomUUID()));
   }
+  /** Conciliación vio un recibo nuevo: se lee ya. */
+  async leerRecibos() { if (this.nombre === 'aura' && this.encendida()) { this.m.reiniciar(); await this.m.concLeer(40); } }
   encendida() { return this.p.getProperty('MOTOR') === '1'; }
 
   async pedir(p) {

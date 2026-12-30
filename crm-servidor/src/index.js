@@ -493,6 +493,7 @@ export class ParaConciliacion extends WorkerEntrypoint {
   chats(x) { return pagos.chats(this.env, x); }
   cruzar(x) { return pagos.cruzar(this.env, x); }
   descruzar(x) { return pagos.descruzar(this.env, x); }
+  avisarCajas() { return avisos.cajas(this.env); }
 }
 
 export default {

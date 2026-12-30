@@ -145,6 +145,14 @@ export async function avisar(env, ahora = Date.now()) {
   }));
 }
 
+/** POS Gold cerró la sesión que lee las cajas: lo saben solo Juan Pablo y Miller, que son quienes la abren. */
+export async function cajas(env) {
+  const l = (await env.DB.prepare("SELECT * FROM equipos_aviso WHERE usuario IN ('juanpablo','miller')").all()).results;
+  if (!l.length) return 0;
+  const [k, firma] = await firmante(env);
+  return (await Promise.all(l.map((e) => mandar(env, e, { t: 'cajas' }, k, firma)))).filter(Boolean).length;
+}
+
 /** Los mensajes que le acaban de llegar a esta persona y cuántos tiene sin leer. Con esto suena la pantalla. */
 export async function novedades(env, u, p) {
   if (!u.usuario) return { nuevos: [], sinLeer: 0, caidas: [], ahora: Date.now() };
