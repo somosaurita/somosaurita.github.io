@@ -248,15 +248,15 @@
     else if (cuando < datos.ultimo) dice = ['Hoy no se han cuadrado las cajas.', ' La última vez fue el ' + momento(c.cuando) + ', ' + c.por + '. Si hubo traslados, faltan.'];
     else if (cuando === hoy() && horas >= 3) dice = ['Hace ' + Math.floor(horas) + ' horas que no se cuadran las cajas.', ' Si hubo traslados desde entonces, faltan.'];
     else return null;
-    return dice.join('') + (datos.yo.invita ? ' Toca «Conectar» y escribe las letras de POS Gold.' : ' Avísale a Juan Pablo o a Miller para que conecten POS Gold.');
+    return dice.join('') + ' Abre POS Gold y toca «Cuadrar cajas».';
   }
   /* El día en orden: primero que los saldos estén bien, después los pagos y al final contar lo que hay. */
   function pasos() {
     var l = [];
     if ('cuadrada' in datos) {
-      var q = sinCuadrar(), une = !enlazado() && datos.yo.invita;
-      l.push({ nombre: 'Cuadrar cajas', dice: une ? (datos.cerrada ? 'POS Gold cerró la sesión el ' + sinPunto(datos.cerrada) + '.' : 'El servidor todavía no está conectado a POS Gold.') + ' Escribe las letras una vez y las cajas se cuadran solas.' : q || (enlazado() ? 'Se cuadran solas cada 30 segundos.' : datos.cuadrada.por + ' las cuadró el ' + sinPunto(datos.cuadrada.cuando) + '.'),
-        falta: !!q || une, boton: une ? 'Conectar' : 'Ver cómo va', hacer: une ? conectar : ajustes });
+      var q = sinCuadrar();
+      l.push({ nombre: 'Cuadrar cajas', dice: q || (enlazado() ? 'Se cuadran solas cada 30 segundos.' : datos.cuadrada.por + ' las cuadró el ' + sinPunto(datos.cuadrada.cuando) + '.'),
+        falta: !!q, boton: 'Cómo se cuadra', hacer: ajustes });
     }
     Object.keys(TAREAS).forEach(function (k) {
       var t = TAREAS[k], n = filas.filter(function (f) { return f.cuenta === 1 && t[2](f); }).length;
@@ -282,25 +282,6 @@
       return li;
     }));
   }
-  /* ---------- conectar el servidor con POS Gold ---------- */
-  // La persona escribe las letras; la clave la pone el servidor y nunca pasa por aquí.
-  async function letras(aviso) {
-    $('e-conectar').textContent = aviso || ''; $('letras').value = ''; $('b-entrar').disabled = true; $('foto-letras').hidden = true; $('n-letras').textContent = 'Trayendo las letras…';
-    try {
-      var r = await C.pedir('conectar-foto', {});
-      $('foto-letras').src = r.foto; $('foto-letras').hidden = false; $('n-letras').textContent = ''; $('s-nit').hidden = r.nit; $('nit').required = !r.nit; $('b-entrar').disabled = false; $(r.nit ? 'letras' : 'nit').focus();
-    } catch (e) { $('n-letras').textContent = ''; $('e-conectar').textContent = e.message; }
-  }
-  function conectar() { if ($('d-ajustes').open) $('d-ajustes').close(); $('d-conectar').showModal(); letras(); }
-  $('b-otras').addEventListener('click', function () { letras(); });
-  $('b-conectar').addEventListener('click', conectar);
-  $('f-conectar').addEventListener('submit', async function (ev) {
-    ev.preventDefault();
-    if ($('b-entrar').disabled) return;
-    $('b-entrar').disabled = true; $('e-conectar').textContent = ''; $('n-letras').textContent = 'Entrando a POS Gold…';
-    try { await C.pedir('conectar', { letras: $('letras').value, nit: $('nit').value }); $('d-conectar').close(); aviso('Conectado. Las cajas se cuadran solas.'); setTimeout(function () { traer(true); }, 6000); await traer(true); }
-    catch (e) { await letras(e.message); }
-  });
   function sinPunto(ms) { return momento(ms).replace(/\.$/, ''); }
   function diaDe(ms) { return new Date(ms - 4 * 36e5).toISOString().slice(0, 10); }
 
@@ -1191,8 +1172,6 @@
     $('e-ajustes').textContent = $('n-favorito').textContent = '';
     $('s-favorito').hidden = false;
     $('favorito').href = C.favorito();
-    $('n-cajas').textContent = enlazado() ? 'El servidor está conectado a POS Gold desde el ' + momento(datos.desde) + ' y compara las cajas cada 30 segundos. Última vez: ' + hace(datos.vivo) + '. No hay que dejar nada abierto.' : 'El servidor no está conectado a POS Gold. ' + (datos.yo.invita ? 'Al conectarlo se escriben unas letras, una sola vez, y después trabaja solo.' : 'Lo conectan Juan Pablo o Miller.');
-    $('b-conectar').hidden = enlazado() || !datos.yo.invita;
     if (!$('d-ajustes').open) { $('enlace').hidden = true; $('d-ajustes').showModal(); }
     try {
       var a = await C.pedir('ajustes');

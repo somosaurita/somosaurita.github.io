@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <title>Conciliación · Somos Aurita</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="conciliacion.css?v=3000">
+<link rel="stylesheet" href="conciliacion.css?v=3011">
 </head>
 <body>
 
@@ -147,18 +147,6 @@
 
 <div id="aviso-corto" role="status" hidden></div>
 
-<dialog id="d-conectar" aria-labelledby="t-conectar">
-  <form id="f-conectar" method="dialog">
-    <div class="fila"><h2 id="t-conectar">Conectar con POS Gold</h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
-    <p class="suave">Escribe las letras de la imagen. La clave la pone el servidor, que solo lee: no cambia nada en POS Gold.</p>
-    <div id="caja-letras"><img id="foto-letras" alt="Letras que pide POS Gold para entrar" hidden><p id="n-letras" role="status"></p></div>
-    <div id="s-nit" hidden><label for="nit">NIT de la empresa</label><input id="nit" inputmode="numeric" autocomplete="off"></div>
-    <div><label for="letras">Letras</label><input id="letras" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" required></div>
-    <p id="e-conectar" class="error" role="alert"></p>
-    <div class="fila"><button type="button" id="b-otras" class="plano">Otras letras</button><button id="b-entrar" class="principal">Entrar</button></div>
-  </form>
-</dialog>
-
 <dialog id="d-saldo" aria-labelledby="t-saldo">
   <form id="f-saldo" method="dialog">
     <div class="fila"><h2 id="t-saldo">Saldo del banco</h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
@@ -228,18 +216,16 @@
   <div class="fila"><h2 id="t-ajustes">Ajustes</h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
   <h3>Lectura de POS Gold</h3>
   <p id="nube"></p>
-  <h3>Cajas iguales a POS Gold</h3>
-  <p id="n-cajas"></p>
-  <p class="botones"><button type="button" id="b-conectar" class="principal" hidden>Conectar con POS Gold</button></p>
+  <p class="suave">Los traslados entre cajas no salen en esa lectura: se traen con «Cuadrar cajas» o se anotan con «Anotar movimiento».</p>
   <section id="s-favorito" hidden>
-    <details><summary>Si el servidor no se puede conectar</summary>
-    <p>Este botón también trae los traslados, corrige los centavos y quita lo que anularon allá. No hay que escribir nada.</p>
+    <h3>Cuadrar las cajas con POS Gold</h3>
+    <p>Trae los traslados, corrige los centavos y quita lo que anularon allá. No hay que escribir nada.</p>
     <ol>
       <li>Una sola vez, en la computadora: arrastra este botón a la barra de favoritos de Chrome. <a id="favorito" class="principal">Cuadrar cajas</a> Si no ves la barra, presiona Ctrl + Shift + B.</li>
       <li>Al empezar el día: abre POS Gold en una pestaña aparte y toca «Cuadrar cajas» en esa barra. Desde ahí se cuadra solo cada 5 minutos.</li>
       <li>Deja abiertas esa pestaña, que dirá «NO CERRAR», y la de Conciliación. Si POS Gold cierra la sesión, vuelve a entrar allá y sigue solo.</li>
       <li>Si tu botón es de antes del 30 de diciembre, bórralo de la barra y arrastra este.</li>
-    </ol></details>
+    </ol>
     <p id="n-favorito" class="error" role="status"></p>
   </section>
   <h3>Historial</h3>
@@ -254,8 +240,8 @@
 </dialog>
 
 <script src="acceso.js?v=2112"></script>
-<script src="cuadrar.js?v=3000" data-posgold="https://comercializadoracc.goldpos.com.co"></script>
+<script src="cuadrar.js?v=3011" data-posgold="https://comercializadoracc.goldpos.com.co"></script>
 <script src="pegar.js?v=2131"></script>
-<script src="conciliacion.js?v=3000"></script>
+<script src="conciliacion.js?v=3011"></script>
 </body>
 </html>
