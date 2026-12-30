@@ -1080,22 +1080,25 @@
   function lista(l) { return l.length > 1 ? l.slice(0, -1).join(', ') + ' y ' + l[l.length - 1] : l[0]; }
   function cuantos(l, uno, varios) { return (l.length === 1 ? '1 ' + uno : l.length + ' ' + varios) + ': ' + (l.length > 12 ? l.slice(0, 12).join(', ') + ' y ' + (l.length - 12) + ' más' : lista(l)) + '.'; }
   // Abre la ventana y espera los movimientos que manda el favorito desde POS Gold.
-  function esperar() {
-    var de = window.opener, reloj;
+  // POS Gold vuelve a mandar cada 5 minutos: de la segunda en adelante se cuadra callado, sin abrir la ventana.
+  function esperar(callado) {
+    var de = window.opener, reloj, ocupado = false;
     history.replaceState(null, '', location.pathname);
-    ['q-hecho', 'q-cajas', 'q-revisar'].forEach(function (x) { $(x).textContent = ''; }); $('q-tabla').hidden = true;
-    $('d-pos').showModal();
+    if (!callado) ['q-hecho', 'q-cajas', 'q-revisar'].forEach(function (x) { $(x).textContent = ''; }); $('q-tabla').hidden = true;
+    if (!callado) $('d-pos').showModal();
     if (!de) { $('q-estado').textContent = 'Abre POS Gold y toca «Cuadrar cajas» en tu barra de favoritos.'; return; }
     $('q-estado').textContent = 'Leyendo POS Gold…';
-    window.addEventListener('message', function oir(e) {
+    window.addEventListener('message', function (e) {
       if (e.source !== de || e.origin !== C.posgold || !e.data || (!e.data.error && !Array.isArray(e.data.cajas))) return;
-      window.removeEventListener('message', oir); clearTimeout(reloj);
-      cuadrar(e.data).catch(function (x) { $('q-estado').textContent = x.message; });
+      clearTimeout(reloj);
+      if (ocupado) return;
+      ocupado = true;
+      cuadrar(e.data, callado).catch(function (x) { $('q-estado').textContent = x.message; }).then(function () { ocupado = false; callado = true; });
     });
-    reloj = setTimeout(function () { $('q-estado').textContent = 'POS Gold no respondió. Vuelve a tocar «Cuadrar cajas» allá.'; }, 90000);
+    if (!callado) reloj = setTimeout(function () { $('q-estado').textContent = 'POS Gold no respondió. Vuelve a tocar «Cuadrar cajas» allá.'; }, 90000);
     de.postMessage('aurita-lista', C.posgold);
   }
-  async function cuadrar(paquete) {
+  async function cuadrar(paquete, callado) {
     if (paquete.error) throw new Error('Tu sesión de POS Gold está cerrada. Entra allá y vuelve a tocar «Cuadrar cajas».');
     $('q-estado').textContent = 'Comparando documento por documento…';
     var meses = [], m = paquete.desde.slice(0, 7), mes = hoy().slice(0, 7);
@@ -1131,9 +1134,10 @@
     await C.pedir('cuadrado', { mal: p.recientes.length && !p.revisar.length ? 0 : mal, revisar: p.revisar });
     if (ver.length) { var ul = el('ul'); ver.forEach(function (t) { ul.append(el('li', t)); }); $('q-revisar').replaceChildren(el('h3', 'Por revisar'), ul); }
     else if (mal && !p.recientes.length) $('q-revisar').replaceChildren(el('p', 'Todos los documentos coinciden desde el ' + dia(paquete.desde) + '. La diferencia es de antes o de un saldo corregido a mano.'));
-    await traer(true);
+    await traer(!callado);
   }
-  var alAbrir = /[?&]cuadrar=/.test(location.search) ? esperar : null;
+  // Si recargan esta pestaña, sigue recibiendo.
+  var alAbrir = /[?&]cuadrar=/.test(location.search) ? function () { esperar(false); } : window.opener && window.name === 'auritaCuadre' ? function () { esperar(true); } : null;
   // «Te toca hoy», en la portada, abre directo en una de las cosas por hacer.
   window.verTarea = function (k) {
     if (!datos || !TAREAS[k]) return;
