@@ -61,8 +61,19 @@ export class Marca extends DurableObject {
       if (min % cada) continue;
       try { await this.m[n](); hecho[n] = 1; } catch (e) { console.error(this.nombre, n, String(e)); hecho[n] = String(e).slice(0, 120); }
     }
+    if (this.nombre === 'aura') await this.probarCajas().catch((e) => { hecho.cajas = String(e).slice(0, 80); });
     if (!(min % 60)) this.g.limpiar();
     this.p.setProperty('ultima_vuelta', JSON.stringify({ t, ms: Date.now() - t, hecho }));
+  }
+
+  // Prueba del 30-dic-2026, una sola vez: si «Control de cajas» acepta la entrada de la API. Guarda si respondió y cuántas cajas hay, nunca montos.
+  async probarCajas() {
+    const jwt = this.g.CacheService.getScriptCache().get('jwt');
+    if (!jwt || this.p.getProperty('CAJAS_PRUEBA')) return;
+    this.p.setProperty('CAJAS_PRUEBA', 'leyendo');
+    const hoy = new Date(Date.now() - 4 * 36e5).toISOString().slice(0, 10) + 'T12:00:00.000Z', r = await fetch('https://comercializadoracc.goldpos.com.co/Tesoreria/CajaControl/GetDataIndex?Fecha=' + hoy + '&Sucursalid=null', { headers: { authorization: 'Bearer ' + jwt }, redirect: 'manual', signal: AbortSignal.timeout(20000) });
+    const j = r.status === 200 ? await r.json().catch(() => null) : null, l = Array.isArray(j) ? j : j && Object.values(j).find(Array.isArray);
+    this.p.setProperty('CAJAS_PRUEBA', JSON.stringify({ estado: r.status, cajas: l ? l.length : null }));
   }
 
   /** Mudanza: solo quien tenga la llave de un uso que se creó dentro de Google. */
@@ -90,7 +101,7 @@ export class Marca extends DurableObject {
     const n = (q) => this.ctx.storage.sql.exec(q).toArray()[0].n;
     let v = null; try { v = JSON.parse(this.p.getProperty('ultima_vuelta')); } catch {}
     const conc = this.nombre === 'aura' ? huella(this.p.getProperty('CONC_LLAVE')) : undefined;
-    return { conc, motor: this.encendida(), propiedades: n('SELECT COUNT(*) n FROM props'), cache: n('SELECT COUNT(*) n FROM cache'), vuelta: v, clave: !!(this.env.POSGOLD_USUARIO && this.env.POSGOLD_CLAVE) };
+    return { conc, motor: this.encendida(), propiedades: n('SELECT COUNT(*) n FROM props'), cache: n('SELECT COUNT(*) n FROM cache'), vuelta: v, cajas: this.p.getProperty('CAJAS_PRUEBA') || undefined, clave: !!(this.env.POSGOLD_USUARIO && this.env.POSGOLD_CLAVE) };
   }
 }
 
