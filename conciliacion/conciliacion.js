@@ -1100,7 +1100,7 @@
   function lista(l) { return l.length > 1 ? l.slice(0, -1).join(', ') + ' y ' + l[l.length - 1] : l[0]; }
   function cuantos(l, uno, varios) { return (l.length === 1 ? '1 ' + uno : l.length + ' ' + varios) + ': ' + (l.length > 12 ? l.slice(0, 12).join(', ') + ' y ' + (l.length - 12) + ' más' : lista(l)) + '.'; }
   // Abre la ventana y espera los movimientos que manda el favorito desde POS Gold.
-  // POS Gold vuelve a mandar cada 5 minutos: de la segunda en adelante se cuadra callado, sin abrir la ventana.
+  // POS Gold vuelve a mandar cuando un saldo cambia, o cada 5 minutos: de la segunda en adelante se cuadra callado, sin abrir la ventana.
   function esperar(callado) {
     var de = window.opener, reloj, ocupado = false;
     history.replaceState(null, '', location.pathname);

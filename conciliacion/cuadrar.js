@@ -75,24 +75,27 @@
 
   // Esto es lo que corre en POS Gold al tocar el favorito. Va entero dentro del enlace: allá no se carga nada de afuera. Sin comentarios adentro: queda en una sola línea.
   // «traslados» dice quién hizo cada uno; «registro» y «docs», quién guardó cada recibo o pago (POS Gold lo borra a los 3 días y entrega 300 por búsqueda). Son extras: si esas pantallas fallan, el cuadre sigue igual.
-  // Después de la primera lectura se repite sola cada 5 minutos mientras esa pestaña siga abierta; quién hizo cada recibo se busca una vez por hora.
+  // Después mira los saldos cada 30 segundos mientras esa pestaña siga abierta. Si uno cambió, o cada 5 minutos, trae todo; quién hizo cada recibo se busca una vez por hora.
+  // El reloj va en un Worker: a una pestaña que no se está viendo, Chrome le atrasa el suyo.
   async function enPosGold(H, A) {
     if (location.origin !== H) { open(H + '/Tesoreria/CajaControl/Index'); alert('Te abrí POS Gold en otra pestaña. Cuando cargue, toca allá «Cuadrar cajas».'); return; }
     var W = open(A + 'conciliacion/?cuadrar=' + Date.now(), 'auritaCuadre'), O = new URL(A).origin;
     if (!W) { alert('Chrome bloqueó la ventana. Permite las ventanas emergentes de POS Gold y toca otra vez «Cuadrar cajas».'); return; }
     var lista = new Promise(function (r) { addEventListener('message', function (e) { if (e.source === W && e.origin === O && e.data === 'aurita-lista') r(); }); });
-    var d, hoy, desde, hasta, vuelta = 0, dos = function (n) { return ('0' + n).slice(-2); }, f = function (x) { return x.getFullYear() + '-' + dos(x.getMonth() + 1) + '-' + dos(x.getDate()); };
+    var d, hoy, desde, hasta, vuelta = 0, ultimo = '', completa = 0, andando = false, dos = function (n) { return ('0' + n).slice(-2); }, f = function (x) { return x.getFullYear() + '-' + dos(x.getMonth() + 1) + '-' + dos(x.getDate()); };
     var h = 'T12:00:00.000Z';
     var leer = async function (u) { var r = await fetch('/Tesoreria/CajaControl/' + u); return r.json(); };
     var ronda = async function () {
     hoy = new Date(); desde = f(new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1)); hasta = f(hoy);
     try {
-      var i = await leer('GetDataIndex?Fecha=' + hasta + h + '&Sucursalid=null'), l = Array.isArray(i) ? i : Object.values(i).find(Array.isArray);
+      var i = await leer('GetDataIndex?Fecha=' + hasta + h + '&Sucursalid=null'), l = Array.isArray(i) ? i : Object.values(i).find(Array.isArray), s = JSON.stringify(l.map(function (c) { return [c.cajaid, c.saldo]; }));
+      if (s === ultimo && Date.now() - completa < 3e5) return;
       d = { desde: desde, cajas: await Promise.all(l.map(async function (c) {
         var m = await leer('GetMovimientos?cajaid=' + c.cajaid + '&fechaini=' + desde + h + '&fechafin=' + hasta + h);
         return { id: c.cajaid, inicial: m.SaldoInicial_vr, final: m.SaldoFinal_vr, movimientos: m.Movimientos };
       })) };
       if (!d.cajas.length) throw 0;
+      ultimo = s; completa = Date.now();
       try {
         var t = await fetch('/Tesoreria/CajaTraslado/DataIndex?caja_destinoid=null&caja_origenid=null&fechafinal=' + f(new Date(hoy.getTime() + 864e5)) + h + '&fechainicial=' + desde + h).then(function (r) { return r.json(); });
         d.traslados = (Array.isArray(t) ? t : Object.values(t).find(Array.isArray)).map(function (x) { return [x.Documento, x.Usuario_Creacion]; });
@@ -117,11 +120,19 @@
     };
     await ronda();
     if (window.auritaReloj) clearInterval(window.auritaReloj);
+    if (window.auritaObrero) { window.auritaObrero.terminate(); window.auritaObrero = null; }
     document.title = 'NO CERRAR · Cuadrando cajas';
-    window.auritaReloj = setInterval(function () {
-      if (W.closed) { clearInterval(window.auritaReloj); document.title = 'Cuadre detenido'; return; }
-      ronda();
-    }, 3e5);
+    var toca = async function () {
+      if (W.closed) { clearInterval(window.auritaReloj); if (window.auritaObrero) window.auritaObrero.terminate(); document.title = 'Cuadre detenido'; return; }
+      if (andando) return;
+      andando = true;
+      try { await ronda(); } finally { andando = false; }
+    };
+    try {
+      window.auritaObrero = new Worker(URL.createObjectURL(new Blob(['setInterval(function () { postMessage(1); }, 30000);'], { type: 'text/javascript' })));
+      window.auritaObrero.onmessage = toca;
+      window.auritaObrero.onerror = function () { window.auritaObrero = null; window.auritaReloj = setInterval(toca, 3e4); };
+    } catch (e) { window.auritaReloj = setInterval(toca, 3e4); }
   }
   // Va en la página y no en config.json: ese archivo se reescribe solo al publicar el servidor.
   if (typeof document === 'undefined') return;

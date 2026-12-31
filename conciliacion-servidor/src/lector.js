@@ -38,7 +38,7 @@ export const crearLector = (rutas, saldos) => class extends DurableObject {
     return { foto, nit: !!(await this.ctx.storage.get('nit')) };
   }
 
-  async entrar(letras, nit, por) {
+  async entrar(letras, nit, por, nueva) {
     const s = this.ctx.storage, puerta = await s.get('puerta'), ahora = Date.now(), fallos = ((await s.get('fallos')) || []).filter((x) => x > ahora - HORA);
     nit = nit || (await s.get('nit')) || '';
     if (!/^\d{4,12}$/.test(nit)) return { error: 'Escribe el NIT de la empresa.' };
@@ -46,7 +46,9 @@ export const crearLector = (rutas, saldos) => class extends DurableObject {
     // Muchos intentos seguidos podrían bloquear la cuenta en POS Gold.
     if (fallos.length >= 5) return { error: 'Ya van 5 intentos. Espera una hora para no bloquear la cuenta de POS Gold.' };
     await s.delete('puerta');
-    const r = await this.env.DATOS.entrar(puerta, nit, letras);
+    // La cuenta de la API no entra a la página: se usa la que escribió la persona. Solo se guarda aquí, si sirvió, y nunca se devuelve.
+    const cuenta = nueva || (await s.get('cuenta'));
+    const r = await this.env.DATOS.entrar(puerta, nit, letras, cuenta);
     if (!r.galletas) {
       await s.put('fallos', [...fallos, ahora]);
       console.warn('entrada de POS Gold:', r.motivo, r.dice || '');
@@ -55,7 +57,7 @@ export const crearLector = (rutas, saldos) => class extends DurableObject {
     this.galletas = r.galletas;
     // Antes de darla por buena se comprueba que esa cuenta sí puede ver las cajas.
     try { await this.saldosAlla(hoyVe()); } catch (e) { this.galletas = null; console.warn('cajas:', e.message); return { error: e instanceof Cerrada ? 'La cuenta entró, pero POS Gold no le deja ver las cajas.' : 'La cuenta entró, pero POS Gold no entregó las cajas. Intenta otra vez.' }; }
-    await s.put({ sesion: { galletas: this.galletas, desde: ahora, por }, nit });
+    await s.put({ sesion: { galletas: this.galletas, desde: ahora, por }, nit, ...(nueva && { cuenta: nueva }) });
     await s.delete(['fallos', 'huella', 'entera', 'registro', 'avisado', 'dijo']);
     await this.env.DB.batch([ajustar(this.env, 'cajas_cerrada', 0), ajustar(this.env, 'cajas_desde', ahora)]);
     await s.setAlarm(ahora + 200);
@@ -172,7 +174,9 @@ export const conectar = {
     exigir(u.invita, 403, 'Solo Juan Pablo o Miller conectan POS Gold.');
     const letras = String(b.letras ?? '').trim();
     exigir(/^[A-Za-z0-9]{3,12}$/.test(letras), 400, 'Escribe las letras de la imagen.');
-    const r = await elLector(env).entrar(letras, String(b.nit ?? '').replace(/\D/g, ''), u.nombre);
+    const usuario = String(b.usuario ?? '').trim(), clave = String(b.clave ?? '');
+    exigir(!usuario === !clave && usuario.length <= 80 && clave.length <= 200, 400, 'Escribe el usuario y la clave de POS Gold.');
+    const r = await elLector(env).entrar(letras, String(b.nit ?? '').replace(/\D/g, ''), u.nombre, usuario ? { usuario, clave } : null);
     exigir(r.ok, 409, r.error);
     return r;
   },

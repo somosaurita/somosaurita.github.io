@@ -57,21 +57,22 @@ const centavos = (x) => Math.round(Number(x) * 100);
     const T = Math.floor(Date.now() / 1000) * 1000 - 2 * 864e5, todo = [...Array.from({ length: 400 }, (_, i) => [T + 6e5 + i * 3e5, 'MIRA', 'GET', 'GetDetalles/9']), [T + 5000, 'KELWINX', 'GET', 'GetDetalles/77'], [T, 'KELWINX', 'POST', 'UpdateEncabezado']].sort((a, b) => b[0] - a[0]);
     const registro = (u) => { const q = new URL(u, 'https://pos').searchParams, a = Date.parse(q.get('FechaInicial') + '-05:00'), b = Date.parse(q.get('FechaFinal') + '-05:00'); return { Data: /Recibo/.test(q.get('Peticion')) ? todo.filter((x) => x[0] >= a && x[0] <= b).slice(0, 300).map((x) => ({ usuario: x[1], Inicio: colombia(x[0]), metodo: x[2], url: 'https://pos/Tesoreria/Recibo/' + x[3] })) : [] }; };
     W.T = T;
-    const lee = async (u) => { pide.push(u); if (/CajaTraslado|Auditoria/.test(u) && falla) throw 1; if (/Auditoria/.test(u)) return { json: async () => registro(u) }; if (/(Recibo|Pago).DataIndex/.test(u)) return { json: async () => (/Recibo/.test(u) ? [{ id: 77, Documento: 'RC - 8' }, { id: 9, Documento: 'RC - 9' }] : []) }; return { json: async () => (/GetDataIndex/.test(u) ? [{ cajaid: 1 }] : /CajaTraslado/.test(u) ? [{ Documento: 'TRC - 4', Usuario_Creacion: 'KELWIN DE PRUEBA' }] : { SaldoInicial_vr: 100, SaldoFinal_vr: 80, Movimientos: [m('TRC', 4, -20)] }) }; };
+    const lee = async (u) => { pide.push(u); if (/CajaTraslado|Auditoria/.test(u) && falla) throw 1; if (/Auditoria/.test(u)) return { json: async () => registro(u) }; if (/(Recibo|Pago).DataIndex/.test(u)) return { json: async () => (/Recibo/.test(u) ? [{ id: 77, Documento: 'RC - 8' }, { id: 9, Documento: 'RC - 9' }] : []) }; return { json: async () => (/GetDataIndex/.test(u) ? [{ cajaid: 1, saldo: reloj.saldo || 0 }] : /CajaTraslado/.test(u) ? [{ Documento: 'TRC - 4', Usuario_Creacion: 'KELWIN DE PRUEBA' }] : { SaldoInicial_vr: 100, SaldoFinal_vr: 80, Movimientos: [m('TRC', 4, -20)] }) }; };
     new Function('location', 'open', 'alert', 'fetch', 'addEventListener', 'window', 'document', 'setInterval', 'clearInterval', decodeURIComponent(w.Conciliacion.favorito().slice(11)))({ origin: 'https://pos' }, () => W, () => {}, lee, (t, g) => setTimeout(() => g({ source: W, origin: 'http://x', data: 'aurita-lista' }), 5), reloj, {}, (g, t) => { reloj.g = g; reloj.t = t; return 1; }, () => { reloj.alto = 1; });
     for (let i = 0; i < 100 && !W.d; i++) await new Promise((z) => setTimeout(z, 5));
     if (otra) {
       for (let i = 0; i < 100 && !reloj.g; i++) await new Promise((z) => setTimeout(z, 5));
-      const antes = pide.length; W.d = null; await reloj.g();
+      const quieto = pide.length; W.d = null; await reloj.g(); reloj.quieto = pide.slice(quieto).length === 1 && !W.d;
+      reloj.saldo = 5; const antes = pide.length; await reloj.g();
       for (let i = 0; i < 100 && !W.d; i++) await new Promise((z) => setTimeout(z, 5));
-      const l = [W.d, pide.slice(antes), reloj.t]; W.closed = true; await reloj.g(); return [...l, reloj.alto];
+      const l = [W.d, pide.slice(antes), reloj.t]; W.closed = true; await reloj.g(); return [...l, reloj.alto, reloj.quieto];
     }
     return [W.d, pide, W.T];
   };
   const [d1, u1, T1] = await tocar(), [d2] = await tocar(true), pl = (d) => w.Conciliacion.plan([], [{ id: 1, saldo: 10000 }], d, '2026-12-24').enviar;
   ok(!d1.error && pl(d1)[0].usuario === 'KELWIN DE PRUEBA' && u1.length > 7 && u1.every((x) => /^\/(Tesoreria\/(CajaControl\/Get|(CajaTraslado|Recibo|Pago)\/DataIndex\?)|AuditoriaPeticion\/GetData\?)/.test(x)), 'el favorito trae quién hizo cada traslado y solo consulta');
-  const [d5, u5, cada, alto] = await tocar(false, true);
-  ok(pl(d5).length === 1 && cada === 300000 && u5.length > 1 && !u5.some((x) => /Auditoria/.test(x)) && alto === 1, 'se repite solo cada 5 minutos y para si cierran la pantalla');
+  const [d5, u5, cada, alto, quieto] = await tocar(false, true);
+  ok(pl(d5).length === 1 && cada === 30000 && quieto && u5.length > 1 && !u5.some((x) => /Auditoria/.test(x)) && alto === 1, 'mira los saldos cada 30 segundos, trae todo solo si uno cambió y para si cierran la pantalla');
   ok(JSON.stringify(w.Conciliacion.quienes(d1)) === JSON.stringify([['RC 8', 'KELWINX', T1 + 5000, 0]]), 'dice quién guardó cada recibo, no quién solo lo miró, aunque haya cientos de renglones');
   const R = (u, s, me, p) => [u, '28-12-2026 10:00:' + s, me, 'https://pos/Tesoreria/' + p], q2 = w.Conciliacion.quienes({ docs: [[5, 'GV - 1'], [6, 'RC - 2']], registro: [R('A', '01', 'POST', 'Pago/CrearPago'), R('B', '02', 'GET', 'Recibo/GetDetalles/6'), R('A', '03', 'GET', 'Pago/ReContabilizarPago/5'), R('B', '04', 'GET', 'Recibo/ReContabilizarRecibo?id=6'), R('B', '05', 'GET', 'Recibo/GetDetalles/6'), R('B', '06', 'GET', 'Recibo/ReContabilizarRecibo?id=99')] });
   const q4 = w.Conciliacion.quienes({ docs: [[5, 'RC - 5'], [6, 'RC - 6']], registro: [R('A', '01', 'POST', 'Recibo/Anular'), R('A', '02', 'GET', 'Recibo/GetDetalles/6'), R('B', '03', 'POST', 'Recibo/Anular?id=5&x=1'), R('C', '04', 'POST', 'Recibo/DeleteDetalle/40'), R('C', '05', 'POST', 'Recibo/UpdateEncabezado'), R('C', '06', 'GET', 'Recibo/GetInfo?id=6&tipodocumentoid='), R('C', '07', 'GET', 'Recibo/GetDetalles/6')] });
@@ -161,7 +162,7 @@ const posgold = createServer(async (q, r) => {
     if (q.method === 'POST') {
       let t = ''; for await (const x of q) t += x;
       const b = new URLSearchParams(t);
-      if (b.get('CaptchaInputText') === 'ABCDEF' && b.get('CaptchaDeText') === 'cod1' && b.get('__RequestVerificationToken') === 'ficha1' && b.get('Empresa_nit') === '12345' && b.get('UserName') === 'lector' && b.get('Password') === 'inventada' && c.includes('ficha=f1')) {
+      if (b.get('CaptchaInputText') === 'ABCDEF' && b.get('CaptchaDeText') === 'cod1' && b.get('__RequestVerificationToken') === 'ficha1' && b.get('Empresa_nit') === '12345' && ['lector/inventada', 'otra/Clave + rara&=ñ'].includes(PG.quien = b.get('UserName') + '/' + b.get('Password')) && c.includes('ficha=f1')) {
         PG.viva = 'v' + ++PG.entradas; r.writeHead(302, { location: '/', 'set-cookie': ['auth=' + PG.viva + '; path=/; HttpOnly', 'ficha=; expires=Thu, 01 Jan 1970 00:00:00 GMT'] }); return r.end();
       }
       r.writeHead(200, { 'content-type': 'text/html' }); return r.end('<div class="validation-summary-errors text-danger"><ul><li>' + (b.get('CaptchaInputText') === 'MALCLAVE' ? 'Usuario inactivo' : 'El captcha no es correcto') + '</li></ul></div>');
@@ -645,6 +646,10 @@ try {
         ok(cerro, 'si POS Gold cierra la sesión, queda dicho');
         const n1 = PG.pide.length; await new Promise((z) => setTimeout(z, 3000)); ok(PG.pide.length === n1, 'y no insiste sin que alguien escriba las letras');
         ok((await api('conectar-foto', mi.llave, {})).nit === true && (await api('conectar', mi.llave, { letras: 'ABCDEF' })).ok, 'Miller vuelve a conectar sin escribir el NIT');
+        const otra = { usuario: 'otra', clave: 'Clave + rara&=ñ' };
+        await api('conectar-foto', mi.llave, {}); ok((await api('conectar', mi.llave, { letras: 'ABCDEF', usuario: 'otra' })).e === 400, 'usuario sin clave no se intenta');
+        const c1 = await api('conectar', mi.llave, { letras: 'ABCDEF', ...otra }); ok(c1.ok && PG.quien === 'otra/' + otra.clave && !JSON.stringify(c1).includes('rara'), 'entra con otro usuario y la clave no vuelve en la respuesta');
+        await api('conectar-foto', mi.llave, {}); ok((await api('conectar', mi.llave, { letras: 'ABCDEF' })).ok && PG.quien === 'otra/' + otra.clave, 'la próxima vez ya solo pide las letras');
       }
       ok(PG.pide.every((y) => y.startsWith('GET ') || y === 'POST /User/Login'), 'en POS Gold solo lee');
       for (const n of dejar ? [] : [7001, 7002]) { bd.prepare('DELETE FROM pos WHERE documento=?').run('TRC ' + n); }

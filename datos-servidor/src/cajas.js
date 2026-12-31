@@ -34,12 +34,13 @@ export class ParaCajas extends WorkerEntrypoint {
     return { puerta: { galletas, ficha, codigo }, foto: `data:${tipo};base64,` + btoa(b.reduce((s, x) => s + String.fromCharCode(x), '')) };
   }
 
-  /** Entra con las letras que escribió la persona. Devuelve la sesión o por qué no se pudo. */
-  async entrar({ galletas, ficha, codigo }, nit, letras) {
-    if (!this.env.POSGOLD_USUARIO || !this.env.POSGOLD_CLAVE) return { motivo: 'sin clave' };
+  /** Entra con las letras que escribió la persona, con la cuenta del servidor o con otra {usuario, clave}. Devuelve la sesión o por qué no se pudo. */
+  async entrar({ galletas, ficha, codigo }, nit, letras, cuenta) {
+    const { usuario, clave } = cuenta || { usuario: this.env.POSGOLD_USUARIO, clave: this.env.POSGOLD_CLAVE };
+    if (!usuario || !clave) return { motivo: 'sin clave' };
     const r = await fetch(this.casa() + PUERTA, {
       method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(25000), headers: { cookie: decir(galletas), referer: this.casa() + PUERTA },
-      body: new URLSearchParams({ __RequestVerificationToken: ficha, Empresa_nit: nit, UserName: this.env.POSGOLD_USUARIO, Password: this.env.POSGOLD_CLAVE, CaptchaDeText: codigo, CaptchaInputText: letras }),
+      body: new URLSearchParams({ __RequestVerificationToken: ficha, Empresa_nit: nit, UserName: usuario, Password: clave, CaptchaDeText: codigo, CaptchaInputText: letras }),
     });
     if (r.status === 302) {
       const a = new URL(r.headers.get('location') || '/', this.casa()).pathname;
