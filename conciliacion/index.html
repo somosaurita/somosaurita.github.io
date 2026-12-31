@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <title>Conciliación · Somos Aurita</title>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="conciliacion.css?v=3011">
+<link rel="stylesheet" href="conciliacion.css?v=3030">
 </head>
 <body>
 
@@ -147,6 +147,22 @@
 
 <div id="aviso-corto" role="status" hidden></div>
 
+<dialog id="d-conectar" aria-labelledby="t-conectar">
+  <form id="f-conectar" method="dialog">
+    <div class="fila"><h2 id="t-conectar">Volver a conectar las cajas</h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
+    <p class="suave">POS Gold cerró la sesión. Escribe las letras de la imagen: solo se leen las cajas, no cambia nada allá.</p>
+    <div id="caja-letras"><img id="foto-letras" alt="Letras que pide POS Gold para entrar" hidden><p id="n-letras" role="status"></p></div>
+    <div><label for="letras">Letras</label><input id="letras" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" required></div>
+    <details id="s-cuenta"><summary>Entrar con mi usuario de POS Gold</summary>
+      <div><label for="pos-nit">NIT de la empresa</label><input id="pos-nit" inputmode="numeric" autocomplete="off" maxlength="20"></div>
+      <div><label for="pos-usuario">Usuario</label><input id="pos-usuario" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="80"></div>
+      <div><label for="pos-clave">Clave</label><input id="pos-clave" type="password" autocomplete="new-password" maxlength="200"></div>
+      <p class="suave">Queda guardada solo en el servidor, si POS Gold la acepta.</p>
+    </details>
+    <p id="e-conectar" class="error" role="alert"></p>
+    <div class="fila"><button type="button" id="b-otras" class="plano">Otras letras</button><button id="b-entrar" class="principal">Entrar</button></div>
+  </form>
+</dialog>
 <dialog id="d-saldo" aria-labelledby="t-saldo">
   <form id="f-saldo" method="dialog">
     <div class="fila"><h2 id="t-saldo">Saldo del banco</h2><button type="button" class="cerrar" aria-label="Cerrar">✕</button></div>
@@ -242,6 +258,6 @@
 <script src="acceso.js?v=2112"></script>
 <script src="cuadrar.js?v=3020" data-posgold="https://comercializadoracc.goldpos.com.co"></script>
 <script src="pegar.js?v=2131"></script>
-<script src="conciliacion.js?v=3020"></script>
+<script src="conciliacion.js?v=3030"></script>
 </body>
 </html>

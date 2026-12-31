@@ -8,7 +8,7 @@ import { observacion, facturas } from './leer.js';
 import * as cruces from './cruces.js';
 import * as control from './control.js';
 import { abierto, apuntar, diferencias } from './control.js';
-import { crearLector, conectar } from './lector.js';
+import { crearLector, conectar, puedeConectar } from './lector.js';
 
 const SENTIDO = { RC: 'entra', RCBS: 'entra', RCEBC: 'entra', GV: 'sale', GF: 'sale', GP: 'sale', PP: 'sale', TRC: 'traslado' };
 const TASAS = ['negociada', 'personal'], LINEAS = ['', 'italiana', 'miller', 'ebc', 'maracaibo'];
@@ -147,7 +147,7 @@ const RUTAS = {
     const aj = Object.fromEntries((await env.DB.prepare('SELECT * FROM ajustes').all()).results.map((x) => [x.clave, x.valor]));
     const comun = { v: aj.version, revisado: aj.revisado, ahora: Date.now(), vivo: aj.cajas_vivo, cerrada: aj.cajas_cerrada, desde: aj.cajas_desde };
     if (p.get('v') === String(aj.version)) return { ...comun, igual: true };
-    const yo = { nombre: u.nombre, invita: !!u.invita, aviso: u.aviso === 1 }, hecho = MESES.get(mes);
+    const yo = { nombre: u.nombre, invita: !!u.invita, aviso: u.aviso === 1, conecta: puedeConectar(u) }, hecho = MESES.get(mes);
     if (hecho?.v === aj.version) return { ...comun, yo, ...hecho.d };
     const [pos, anotados, cajas, cuadres, cierres, cuadradas, ultimo] = await env.DB.batch([
       // saldo y saldo_bs: cómo quedó la caja después de cada movimiento, como en la hoja.

@@ -35,7 +35,7 @@ export const crearLector = (rutas, saldos) => class extends DurableObject {
   async foto() {
     const { puerta, foto } = await this.env.DATOS.foto();
     await this.ctx.storage.put('puerta', { ...puerta, cuando: Date.now() });
-    return { foto, nit: !!(await this.ctx.storage.get('nit')) };
+    return { foto, nit: !!(await this.ctx.storage.get('nit')), cuenta: !!(await this.ctx.storage.get('cuenta')) };
   }
 
   async entrar(letras, nit, por, nueva) {
@@ -56,7 +56,14 @@ export const crearLector = (rutas, saldos) => class extends DurableObject {
     }
     this.galletas = r.galletas;
     // Antes de darla por buena se comprueba que esa cuenta sí puede ver las cajas.
-    try { await this.saldosAlla(hoyVe()); } catch (e) { this.galletas = null; console.warn('cajas:', e.message); return { error: e instanceof Cerrada ? 'La cuenta entró, pero POS Gold no le deja ver las cajas.' : 'La cuenta entró, pero POS Gold no entregó las cajas. Intenta otra vez.' }; }
+    let alla;
+    try { alla = await this.saldosAlla(hoyVe()); } catch (e) { this.galletas = null; console.warn('cajas:', e.message); return { error: e instanceof Cerrada ? 'La cuenta entró, pero POS Gold no le deja ver las cajas.' : 'La cuenta entró, pero POS Gold no entregó las cajas. Intenta otra vez.' }; }
+    // Cada quien entra con su usuario y su NIT: si abre otra empresa, sus cajas nunca deben mezclarse con estas.
+    const suyas = new Map(alla.map((c) => [c.id, c.saldo])), nuestras = await saldos(this.env);
+    if (!nuestras.every((c) => suyas.has(c.id)) || nuestras.filter((c) => suyas.get(c.id) === c.saldo).length * 2 < nuestras.length) {
+      this.galletas = null;
+      return { error: 'Ese usuario entró, pero sus cajas no son las de Conciliación. No se guardó nada.' };
+    }
     await s.put({ sesion: { galletas: this.galletas, desde: ahora, por }, nit, ...(nueva && { cuenta: nueva }) });
     await s.delete(['fallos', 'huella', 'entera', 'registro', 'avisado', 'dijo']);
     await this.env.DB.batch([ajustar(this.env, 'cajas_cerrada', 0), ajustar(this.env, 'cajas_desde', ahora)]);
@@ -165,13 +172,15 @@ export const crearLector = (rutas, saldos) => class extends DurableObject {
 };
 
 export const elLector = (env) => env.LECTOR.get(env.LECTOR.idFromName('cajas'), { locationHint: 'enam' });
+/** Quiénes pueden volver a abrir la sesión de POS Gold (orden de Juan Pablo, 30-dic-2026). */
+export const puedeConectar = (u) => !!u.invita || ['gabriela', 'kelwin'].includes(u.usuario);
 export const conectar = {
   'POST conectar-foto': async (env, u) => {
-    exigir(u.invita, 403, 'Solo Juan Pablo o Miller conectan POS Gold.');
+    exigir(puedeConectar(u), 403, 'Tu usuario no conecta POS Gold.');
     try { return await elLector(env).foto(); } catch (e) { console.warn('entrada:', e.message); exigir(false, 502, 'POS Gold no respondió. Intenta en un momento.'); }
   },
   'POST conectar': async (env, u, p, b) => {
-    exigir(u.invita, 403, 'Solo Juan Pablo o Miller conectan POS Gold.');
+    exigir(puedeConectar(u), 403, 'Tu usuario no conecta POS Gold.');
     const letras = String(b.letras ?? '').trim();
     exigir(/^[A-Za-z0-9]{3,12}$/.test(letras), 400, 'Escribe las letras de la imagen.');
     const usuario = String(b.usuario ?? '').trim(), clave = String(b.clave ?? '');

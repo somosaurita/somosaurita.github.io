@@ -254,9 +254,10 @@
   function pasos() {
     var l = [];
     if ('cuadrada' in datos) {
-      var q = sinCuadrar();
+      var q = sinCuadrar(), cayo = datos.cerrada > 0;
+      if (cayo) q = 'POS Gold cerró la sesión el ' + sinPunto(datos.cerrada) + '. ' + (datos.yo.conecta ? 'Escribe las letras y las cajas se ponen al día solas.' : 'Avísale a Juan Pablo.');
       l.push({ nombre: 'Cuadrar cajas', dice: q || (enlazado() ? 'Se cuadran solas cada 30 segundos.' : datos.cuadrada.por + ' las cuadró el ' + sinPunto(datos.cuadrada.cuando) + '.'),
-        falta: !!q, boton: 'Cómo se cuadra', hacer: ajustes });
+        falta: !!q, boton: cayo && datos.yo.conecta ? 'Escribir letras' : 'Cómo se cuadra', hacer: cayo && datos.yo.conecta ? conectar : ajustes });
     }
     Object.keys(TAREAS).forEach(function (k) {
       var t = TAREAS[k], n = filas.filter(function (f) { return f.cuenta === 1 && t[2](f); }).length;
@@ -282,6 +283,30 @@
       return li;
     }));
   }
+  /* ---------- volver a abrir POS Gold: solo si cerró la sesión ---------- */
+  // Las letras las escribe una persona. El usuario guardado vive en el servidor y nunca pasa por aquí.
+  async function letras(error) {
+    $('e-conectar').textContent = error || ''; $('letras').value = ''; $('b-entrar').disabled = true; $('foto-letras').hidden = true; $('n-letras').textContent = 'Trayendo las letras…';
+    try {
+      var r = await C.pedir('conectar-foto', {});
+      $('foto-letras').src = r.foto; $('foto-letras').hidden = false; $('n-letras').textContent = ''; $('b-entrar').disabled = false;
+      if (!r.cuenta || !r.nit) $('s-cuenta').open = true;
+      $(r.cuenta ? 'letras' : 'pos-usuario').focus();
+    } catch (e) { $('n-letras').textContent = ''; $('e-conectar').textContent = (error ? error + ' ' : '') + e.message; }
+  }
+  function conectar() { $('pos-nit').value = $('pos-usuario').value = $('pos-clave').value = ''; $('s-cuenta').open = false; $('d-conectar').showModal(); letras(); }
+  $('b-otras').addEventListener('click', function () { letras(); });
+  $('d-conectar').addEventListener('close', function () { $('pos-clave').value = ''; });
+  $('f-conectar').addEventListener('submit', async function (ev) {
+    ev.preventDefault();
+    if ($('b-entrar').disabled) return;
+    $('b-entrar').disabled = true; $('e-conectar').textContent = ''; $('n-letras').textContent = 'Entrando a POS Gold…';
+    var propia = $('s-cuenta').open;
+    try {
+      await C.pedir('conectar', { letras: $('letras').value, nit: propia ? $('pos-nit').value : '', usuario: propia ? $('pos-usuario').value : '', clave: propia ? $('pos-clave').value : '' });
+      $('d-conectar').close(); aviso('Conectado. Las cajas se ponen al día solas.'); setTimeout(function () { traer(true); }, 6000); await traer(true);
+    } catch (e) { await letras(e.message); }
+  });
   function sinPunto(ms) { return momento(ms).replace(/\.$/, ''); }
   function diaDe(ms) { return new Date(ms - 4 * 36e5).toISOString().slice(0, 10); }
 
@@ -1160,10 +1185,12 @@
   var alAbrir = /[?&]cuadrar=/.test(location.search) ? function () { esperar(false); } : window.opener && window.name === 'auritaCuadre' ? function () { esperar(true); } : null;
   // «Te toca hoy», en la portada, abre directo en una de las cosas por hacer.
   window.verTarea = function (k) {
+    if (datos && k === 'cajas') { if (datos.cerrada > 0 && datos.yo.conecta && !$('d-conectar').open) conectar(); return; }
     if (!datos || !TAREAS[k]) return;
     tarea = k; vista = 'todo'; $('tipo').value = $('caja').value = $('concepto').value = $('buscar').value = ''; cuantas = PAGINA; listar(); $('movimientos').scrollIntoView();
   };
   var pide = (/[?&]hacer=(\w+)/.exec(location.search) || [])[1];
+  // «cajas» llega del aviso de que POS Gold cerró la sesión.
   if (pide && !alAbrir) alAbrir = function () { window.verTarea(pide); };
   $('favorito').addEventListener('click', function (ev) { ev.preventDefault(); $('n-favorito').textContent = 'Aquí no se toca: arrástralo hasta la barra de favoritos.'; });
 

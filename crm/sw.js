@@ -11,7 +11,7 @@ function texto(d) {
   if (d.t === 'equipo') return [clientes(d.n) + ' del equipo' + (d.n === 1 ? ' pasó' : ' pasaron') + ' 1 hora sin respuesta', 'En total hay ' + d.total + ' esperando más de una hora.'];
   if (d.t === 'recordar') return [(d.de || 'Tu supervisor') + ' te recuerda responder', clientes(d.n) + va + rato(d.hace) + '.'];
   if (d.t === 'caida') return [d.n === 1 ? 'Se desconectó ' + ({ whatsapp: 'el WhatsApp de ', instagram: 'Instagram ', facebook: 'Facebook ', tiktok: 'TikTok ' }[d.tipo] || '') + d.nombre : 'Hay ' + d.n + ' cuentas desconectadas', 'No entran ni salen mensajes. Abre el CRM para volver a conectar.'];
-  if (d.t === 'cajas') return ['POS Gold cerró la sesión de las cajas', 'Las cajas dejaron de compararse solas.'];
+  if (d.t === 'cajas') return ['POS Gold cerró la sesión de las cajas', 'Toca aquí y escribe las letras para que las cajas sigan al día.'];
   return ['Somos Aurita', 'Tienes clientes esperando respuesta o una tarea para hoy.'];
 }
 self.addEventListener('push', function (ev) {

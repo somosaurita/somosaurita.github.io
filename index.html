@@ -1119,7 +1119,7 @@
 
   // Se tocó un aviso con Somos Aurita ya abierto.
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.addEventListener('message', function (ev) { var d = ev.data || {}; if (d.chat && hayCrm && IDS.some(tiene)) window.hubChat(d.marca, d.chat); if (d.cajas && puedeConc() && actual !== 'conciliacion') abrirConc(); if (d.diruta && veDiruta() && actual !== 'diruta') abrirDiruta(); });
+    navigator.serviceWorker.addEventListener('message', function (ev) { var d = ev.data || {}; if (d.chat && hayCrm && IDS.some(tiene)) window.hubChat(d.marca, d.chat); if (d.cajas && puedeConc()) abrirConc('cajas'); if (d.diruta && veDiruta() && actual !== 'diruta') abrirDiruta(); });
     navigator.serviceWorker.startMessages();
   }
 
@@ -1138,7 +1138,7 @@
       return abrirPanel(antes);
     }
     if (antes === 'crm' && hayCrm) return abrirCrm();
-    if (antes === 'conciliacion' && puedeConc()) return abrirConc();
+    if (antes === 'conciliacion' && puedeConc()) return abrirConc(cajas ? 'cajas' : '');
     if (antes === 'visitas' && veVisitas()) return abrirVisitas();
     if (antes === 'informes' && veInformes()) return abrirInformes();
     if (antes === 'diruta' && veDiruta()) return abrirDiruta();

@@ -625,11 +625,15 @@ try {
       PG.cajas = antes.cajas.map((y) => ({ id: y.id, saldo: y.saldo / 100, mov: bd.prepare("SELECT documento, nat, fecha, valor FROM pos WHERE caja=? AND fecha>=? AND valor<>0").all(y.id, desde).map((m, i) => ({ contabdetid: 8e8 + y.id * 1e4 + i, prefijo: m.documento.split(' ')[0], numero: Number(m.documento.split(' ')[1]), nat: m.nat, fecha: `/Date(${Date.parse(m.fecha + 'T05:00Z')})/`, valor: (m.nat === 'D' ? 1 : -1) * m.valor / 100 })) }));
       const pasa = (n, v) => { for (const [i, nat, s] of [[49, 'C', -1], [44, 'D', 1]]) { const y = PG.cajas.find((q) => q.id === i); y.saldo = Math.round((y.saldo + s * v) * 100) / 100; y.mov.push({ contabdetid: 9e8 + n * 10 + i, prefijo: 'TRC', numero: n, nat, fecha: F, valor: s * v }); } PG.traslados.push({ Documento: 'TRC - ' + n, Usuario_Creacion: 'GABRIELA DE PRUEBA LOPEZ' }); };
       pasa(7001, 12.34);
-      ok((await api('conectar-foto', ke, {})).e === 403 && (await api('conectar', ke, { letras: 'ABCDEF' })).e === 403 && (await api('conectar-foto', '', {})).e === 401 && antes.cerrada === undefined, 'POS Gold solo lo conectan Juan Pablo y Miller');
+      ok((await api('conectar-foto', ke, {})).foto && antes.yo.conecta && (await api('conectar-foto', '', {})).e === 401 && (await api('conectar', '', { letras: 'ABCDEF' })).e === 401 && antes.cerrada === undefined, 'el equipo de Conciliación puede conectar POS Gold; sin entrar, nadie');
       const f1 = await api('conectar-foto', jp, {});
-      ok(/^data:image\/gif;base64,R0lG/.test(f1.foto) && f1.nit === false && Object.keys(f1).sort().join() === 'e,foto,nit', 'trae la imagen de las letras y nada más');
+      ok(/^data:image\/gif;base64,R0lG/.test(f1.foto) && f1.nit === false && Object.keys(f1).sort().join() === 'cuenta,e,foto,nit', 'trae la imagen de las letras y nada más');
       ok(/NIT/.test((await api('conectar', jp, { letras: 'ABCDEF' })).error) && /no coinciden/.test((await api('conectar', jp, { letras: 'XXXXXX', nit: '12345' })).error) && /vencieron/.test((await api('conectar', jp, { letras: 'ABCDEF', nit: '12345' })).error), 'con otras letras no entra, y cada imagen sirve una vez');
       await api('conectar-foto', jp, {}); ok(/Usuario inactivo/.test((await api('conectar', jp, { letras: 'MALCLAVE', nit: '12345' })).error), 'si POS Gold no acepta la cuenta, dice por qué');
+      for (const otras of [PG.cajas.map((y) => ({ ...y, id: y.id + 500 })), PG.cajas.map((y) => ({ ...y, saldo: y.saldo + 7 }))]) {
+        const suyas = PG.cajas; PG.cajas = otras; await api('conectar-foto', jp, {}); const x = await api('conectar', jp, { letras: 'ABCDEF', nit: '12345' }); PG.cajas = suyas;
+        ok(/no son las de Conciliación/.test(x.error) && (await mes(hoy.slice(0, 7))).cerrada === undefined, 'si el usuario abre las cajas de otra empresa, no se conecta');
+      }
       await api('conectar-foto', jp, {}); const con1 = await api('conectar', jp, { letras: 'ABCDEF', nit: '12345' });
       ok(con1.ok && Object.keys(con1).sort().join() === 'e,ok', 'con las letras buenas queda conectado' + (con1.error || ''));
       const listo = await espera(async () => { const d = await mes(hoy.slice(0, 7)); return de(d, 49).saldo === de(antes, 49).saldo - 1234 && d.vivo && d; });
@@ -649,7 +653,7 @@ try {
         const otra = { usuario: 'otra', clave: 'Clave + rara&=ñ' };
         await api('conectar-foto', mi.llave, {}); ok((await api('conectar', mi.llave, { letras: 'ABCDEF', usuario: 'otra' })).e === 400, 'usuario sin clave no se intenta');
         const c1 = await api('conectar', mi.llave, { letras: 'ABCDEF', ...otra }); ok(c1.ok && PG.quien === 'otra/' + otra.clave && !JSON.stringify(c1).includes('rara'), 'entra con otro usuario y la clave no vuelve en la respuesta');
-        await api('conectar-foto', mi.llave, {}); ok((await api('conectar', mi.llave, { letras: 'ABCDEF' })).ok && PG.quien === 'otra/' + otra.clave, 'la próxima vez ya solo pide las letras');
+        ok((await api('conectar-foto', ke, {})).cuenta === true && (await api('conectar', ke, { letras: 'ABCDEF' })).ok && PG.quien === 'otra/' + otra.clave, 'la próxima vez a Kelwin ya solo le pide las letras');
       }
       ok(PG.pide.every((y) => y.startsWith('GET ') || y === 'POST /User/Login'), 'en POS Gold solo lee');
       for (const n of dejar ? [] : [7001, 7002]) { bd.prepare('DELETE FROM pos WHERE documento=?').run('TRC ' + n); }
